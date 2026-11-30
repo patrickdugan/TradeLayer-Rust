@@ -28,3 +28,8 @@ See tests/crypto_migration_policy.rs. Its receipts are explicitly synthetic bool
 - Implement reviewed adapters only after the current supply-chain gate and authentication prerequisites are satisfied.
 - Run a separate test-network exercise with explicit chain identity, durable recovery, replay and invalid-signature controls. Mainnet remains outside scope.
 - Coordinate chain-consensus changes and wallet/hardware support separately; no activation or security claim follows from this draft.
+
+## CRR-07: File-backed checkpoint experiment
+Run `python3 tests/test_crr_checkpoint.py -v` on a POSIX host. The seven local regression tests passed before commit; the tested blob is `ec794dc1afa1579daa3766d8decd7bd3c575dad3`. The experiment uses a private temporary directory, a fixed-width synthetic network/generation/digest head, a persistent advisory lock inode, staging-file fsync, same-directory atomic replacement and directory fsync. Child processes exit abruptly at three write boundaries. Recovery checks exact equality against an independently supplied trusted head before removing abandoned staging bytes. Stale writers, concurrent owners, malformed heads and invalid generations are rejected.
+
+These are process-exit observations on one local POSIX filesystem. They do not prove power-loss durability, provide authenticated checkpoint storage, establish the independently trusted head, or implement a migration of the actual Rust ledger. The lock assumes cooperating writers and a private directory. An error or ambiguous commit requires external reconciliation before retry. The test model has no wallet, signing or network access.
