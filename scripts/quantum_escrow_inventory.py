@@ -39,7 +39,7 @@ def classify(row: dict[str, str]) -> dict:
         raise ValueError("invalid signing threshold")
     base = EXPOSURE[kind]
     visibility = ("already_revealed" if disclosed else base)
-    if reused and base == "at_spend":
+    if reused and not disclosed and base == "at_spend":
         visibility = "reuse_requires_key_history_audit"
     return {
         "utxo_id": row["utxo_id"], "chain": row["chain"], "script_type": kind,
