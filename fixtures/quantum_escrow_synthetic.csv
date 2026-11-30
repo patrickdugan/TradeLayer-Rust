@@ -1,0 +1,6 @@
+utxo_id,chain,script_type,public_key_previously_revealed,key_reused,recovery_path,required_signers,total_signers
+fixture-btc-taproot,bitcoin,p2tr,false,false,timelock-script-path,2,3
+fixture-btc-segwit,bitcoin,p2wpkh,false,false,standard-wallet-recovery,1,1
+fixture-ltc-keyreuse,litecoin,p2pkh,true,true,hardware-multisig,2,3
+fixture-doge-p2pk,dogecoin,p2pk,false,false,legacy-key,1,1
+fixture-bitvm,bitcoin,p2wsh,false,false,presigned-refund-and-dispute,2,2

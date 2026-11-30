@@ -1,0 +1,17 @@
+name: Quantum escrow metadata inventory
+on:
+  pull_request:
+    paths: ['scripts/quantum_escrow_inventory.py', 'fixtures/quantum_escrow_synthetic.csv', 'tests/test_quantum_escrow_inventory.py', 'tests/test_compare_execution_receipts.py', 'scripts/compare_execution_receipts.py', 'fixtures/bench/atlas_matched_synthetic.jsonl', '.github/workflows/quantum-escrow-inventory.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install pytest
+      - run: python -m pytest tests/test_quantum_escrow_inventory.py tests/test_compare_execution_receipts.py -q
