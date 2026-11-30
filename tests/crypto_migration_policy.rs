@@ -277,3 +277,80 @@ fn invalid_receipts_and_overflow_are_atomic() {
     assert_eq!(state.admit(revision(before)), Err(Reject::Overflow));
     assert_eq!(state, before);
 }
+
+#[test]
+fn staged_recovery_preserves_freeze_and_exact_proposal() {
+    let mut state = State::new(TESTNET4, 1).unwrap();
+    let active = state;
+    let old_revision = revision(state);
+    state.freeze().unwrap();
+    let frozen = state;
+    let plan = proposal(state);
+    state.stage(plan, 2).unwrap();
+    let staged = state;
+    assert_eq!(recover(active, staged), Err(Reject::Recovery));
+    assert_eq!(recover(frozen, staged), Err(Reject::Recovery));
+    let mut restored = recover(staged, staged).unwrap();
+    assert_eq!(restored.admit(old_revision), Err(Reject::Phase));
+    assert_eq!(restored.commit(plan, true, false), Err(Reject::Receipt));
+    assert_eq!(restored, staged);
+    restored.commit(plan, true, true).unwrap();
+    assert_eq!(recover(staged, restored), Err(Reject::Recovery));
+    assert_eq!(restored.commit(plan, true, true), Err(Reject::Phase));
+    assert_eq!(restored.epoch, 2);
+    assert_eq!(restored.checkpoint, plan.new_checkpoint);
+}
+
+#[test]
+fn recovery_rejects_network_and_state_field_substitution() {
+    let trusted = State::new(REGTEST, 1).unwrap();
+    let candidates = [
+        State {
+            network: TESTNET4,
+            ..trusted
+        },
+        State {
+            generation: 1,
+            ..trusted
+        },
+        State {
+            epoch: 2,
+            ..trusted
+        },
+        State {
+            suite: 2,
+            ..trusted
+        },
+        State {
+            next_sequence: 1,
+            ..trusted
+        },
+        State {
+            checkpoint: [9; 32],
+            ..trusted
+        },
+    ];
+    for candidate in candidates {
+        assert_eq!(recover(candidate, trusted), Err(Reject::Recovery));
+    }
+}
+
+#[test]
+fn exhaustion_cannot_partially_stage_or_commit() {
+    let mut state = State::new(REGTEST, 1).unwrap();
+    state.freeze().unwrap();
+    let plan = proposal(state);
+    state.epoch = u64::MAX;
+    let before = state;
+    assert_eq!(state.stage(plan, 2), Err(Reject::Overflow));
+    assert_eq!(state, before);
+
+    let mut state = State::new(REGTEST, 1).unwrap();
+    state.freeze().unwrap();
+    let plan = proposal(state);
+    state.stage(plan, 2).unwrap();
+    state.generation = u64::MAX;
+    let before = state;
+    assert_eq!(state.commit(plan, true, true), Err(Reject::Overflow));
+    assert_eq!(state, before);
+}
