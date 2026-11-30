@@ -12,8 +12,14 @@ if (( $# > 1 )); then
   exit 2
 fi
 
+# CI's tests, release and wasm_binding jobs open with the zero-crate gate.
+python3 scripts/check_rust_supply_chain.py
+
+# cargo fmt hands every target root (lib, 16 bins, 300 tests) to one rustfmt
+# command, which exceeds the Windows command-line limit (os error 206). Check
+# the same roots in batches; rustfmt follows their mod declarations as cargo fmt does.
+printf '%s\0' src/lib.rs src/bin/*.rs tests/*.rs | xargs -0 -n 64 rustfmt --check --edition 2021
 # Cargo fmt omits files brought in through include!; check them independently.
-cargo fmt --all -- --check
 rustfmt --check --edition 2021 \
   src/registry_snapshot_impl.rs src/execution_snapshot_impl.rs \
   src/ledger_channels_impl.rs src/ledger_settlement_impl.rs \
@@ -22,7 +28,7 @@ rustfmt --check --edition 2021 \
   src/spot_snapshot_impl.rs src/joint_snapshot_impl.rs \
   src/trade_history_position_impl.rs src/volume_index_source_impl.rs \
   src/source_contract_accounting_impl.rs src/source_contract_aux_impl.rs src/source_contract_fee_impl.rs src/source_contract_oracle_impl.rs \
-  src/economic_block_stage_impl.rs src/economic_consensus_impl.rs \
+  src/economic_block_stage_impl.rs src/economic_audit_impl.rs src/economic_history_impl.rs src/economic_window_impl.rs src/economic_consensus_impl.rs \
   src/economic_source_catalog_impl.rs src/economic_source_catalog_snapshot_impl.rs \
   src/economic_source_send_impl.rs src/economic_source_oracle_impl.rs \
   src/economic_native_impl.rs src/economic_insurance_impl.rs src/economic_insurance_snapshot_impl.rs \

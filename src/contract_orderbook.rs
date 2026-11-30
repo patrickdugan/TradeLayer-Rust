@@ -12,7 +12,7 @@ use core::{cmp::Ordering, fmt};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_CONTRACT_ORDERS: usize = 4096;
-pub const MAX_CONTRACT_ORDER_IDS: usize = 65_536;
+pub const MAX_CONTRACT_ORDER_IDS: usize = 524_288;
 pub const MAX_ORDER_DECIMAL_DIGITS: usize = 40;
 pub const MAX_ORDER_DECIMAL_SCALE: u32 = 20;
 pub const MAX_ORDER_HEIGHT: u64 = 9_007_199_254_740_991;
@@ -152,6 +152,28 @@ pub struct ContractOrderbook {
     seen: BTreeSet<TxId>,
     next_sequence: u64,
     processed_through: Option<u64>,
+    id_limit: IdLimit,
+}
+
+/// Retained-id bound of one book. It is the consensus constant outside of tests
+/// and is never compared, serialized or printed.
+#[derive(Clone, Copy)]
+struct IdLimit(usize);
+impl Default for IdLimit {
+    fn default() -> Self {
+        Self(MAX_CONTRACT_ORDER_IDS)
+    }
+}
+impl PartialEq for IdLimit {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl Eq for IdLimit {}
+impl fmt::Debug for IdLimit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "IdLimit")
+    }
 }
 
 impl ContractOrderbook {
@@ -164,10 +186,16 @@ impl ContractOrderbook {
             seen: BTreeSet::new(),
             next_sequence: 0,
             processed_through: None,
+            id_limit: IdLimit::default(),
         }
     }
     pub fn contract(&self) -> ContractId {
         self.contract
+    }
+    /// Test hook: a smaller retained-id bound than the consensus constant.
+    #[cfg(test)]
+    pub(crate) fn set_id_limit_for_test(&mut self, limit: usize) {
+        self.id_limit = IdLimit(limit);
     }
     pub fn queued(&self) -> &[Order] {
         &self.queued
@@ -234,36 +262,15 @@ impl ContractOrderbook {
             return Err(BookError::InvalidSnapshot);
         }
         let seen: BTreeSet<_> = snapshot.seen.iter().copied().collect();
-        let mut live = BTreeSet::new();
-        for order in snapshot
-            .queued
-            .iter()
-            .chain(&snapshot.drained)
-            .chain(snapshot.resting.iter().map(|o| &o.order))
-        {
-            validate_order(order, snapshot.contract)?;
-            if !seen.contains(&order.txid) || !live.insert(order.txid) {
-                return Err(BookError::InvalidSnapshot);
-            }
-        }
-        if snapshot
-            .queued
-            .iter()
-            .chain(&snapshot.drained)
-            .any(|o| snapshot.processed_through.is_some_and(|h| o.height <= h))
-        {
-            return Err(BookError::InvalidSnapshot);
-        }
-        for o in &snapshot.resting {
-            positive(&o.remaining)?;
-            nonnegative(&o.reserve_quantity)?;
-            if o.sequence >= snapshot.next_sequence
-                || o.reserve_quantity > o.remaining
-                || o.remaining > number(&o.order.quantity)?.max(o.order.quantity.clone())
-            {
-                return Err(BookError::InvalidSnapshot);
-            }
-        }
+        Self::check_contents(
+            snapshot.contract,
+            &snapshot.queued,
+            &snapshot.drained,
+            &snapshot.resting,
+            &seen,
+            snapshot.next_sequence,
+            snapshot.processed_through,
+        )?;
         Ok(Self {
             contract: snapshot.contract,
             queued: snapshot.queued,
@@ -272,7 +279,76 @@ impl ContractOrderbook {
             seen,
             next_sequence: snapshot.next_sequence,
             processed_through: snapshot.processed_through,
+            id_limit: IdLimit::default(),
         })
+    }
+    /// Order-level checks shared by `from_snapshot` and `verify_structure_unverified`.
+    fn check_contents(
+        contract: ContractId,
+        queued: &[Order],
+        drained: &[Order],
+        resting: &[RestingOrder],
+        seen: &BTreeSet<TxId>,
+        next_sequence: u64,
+        processed_through: Option<u64>,
+    ) -> Result<()> {
+        let mut live = BTreeSet::new();
+        for order in queued
+            .iter()
+            .chain(drained)
+            .chain(resting.iter().map(|o| &o.order))
+        {
+            validate_order(order, contract)?;
+            if !seen.contains(&order.txid) || !live.insert(order.txid) {
+                return Err(BookError::InvalidSnapshot);
+            }
+        }
+        if queued
+            .iter()
+            .chain(drained)
+            .any(|o| processed_through.is_some_and(|h| o.height <= h))
+        {
+            return Err(BookError::InvalidSnapshot);
+        }
+        for o in resting {
+            positive(&o.remaining)?;
+            nonnegative(&o.reserve_quantity)?;
+            if o.sequence >= next_sequence
+                || o.reserve_quantity > o.remaining
+                || o.remaining > number(&o.order.quantity)?.max(o.order.quantity.clone())
+            {
+                return Err(BookError::InvalidSnapshot);
+            }
+        }
+        Ok(())
+    }
+    /// Number of distinct order ids ever admitted.
+    pub(crate) fn seen_count(&self) -> usize {
+        self.seen.len()
+    }
+    /// Exactly the checks `from_snapshot(self.snapshot())` applies, run in place:
+    /// a book is its own snapshot's reconstruction, so this is the same verdict
+    /// without copying the seen set, whose size grows with history.
+    pub(crate) fn verify_structure_unverified(&self) -> Result<()> {
+        if self.queued.len() + self.drained.len() + self.resting.len() > MAX_CONTRACT_ORDERS
+            || self.seen.len() > self.id_limit.0
+            || self.processed_through.is_some_and(|h| h > MAX_ORDER_HEIGHT)
+            || self
+                .resting
+                .windows(2)
+                .any(|w| w[0].sequence >= w[1].sequence)
+        {
+            return Err(BookError::InvalidSnapshot);
+        }
+        Self::check_contents(
+            self.contract,
+            &self.queued,
+            &self.drained,
+            &self.resting,
+            &self.seen,
+            self.next_sequence,
+            self.processed_through,
+        )
     }
     fn validate_new(&self, order: &Order) -> Result<()> {
         validate_order(order, self.contract)?;
@@ -283,7 +359,7 @@ impl ContractOrderbook {
             return Err(BookError::DuplicateInput);
         }
         if self.queued.len() + self.drained.len() + self.resting.len() >= MAX_CONTRACT_ORDERS
-            || self.seen.len() >= MAX_CONTRACT_ORDER_IDS
+            || self.seen.len() >= self.id_limit.0
         {
             return Err(BookError::Capacity);
         }

@@ -15,11 +15,12 @@ use crate::margin_map::{price_delta, MarginError, MarginMap, Position};
 use crate::network_profile::TradeLayerMainnet;
 use crate::tally::{calculate_match_fees, FeeBook, FeeRoute, MakerFlag, MatchFeeInput, TallyError};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 pub const MAX_ECONOMIC_INPUTS: usize = 4096;
 pub const MAX_ECONOMIC_RECEIPTS: usize = 8192;
 pub const MAX_ECONOMIC_POSITIONS: usize = 4096;
-pub const MAX_ECONOMIC_LEGS: u64 = 65_536;
+pub const MAX_ECONOMIC_LEGS: u64 = 1_048_576;
 pub const ATOMS_PER_TOKEN: u128 = 100_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +31,10 @@ pub enum SettlementPolicy {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EconomicConfig {
     pub network: TradeLayerMainnet,
+    /// The tip the first applied block extends. Heights are absolute: the
+    /// first block is `anchor.height + 1`. A genesis anchor is
+    /// `EconomicConfig::genesis_anchor(network)`.
+    pub anchor: crate::chain::Tip,
     pub contract: ContractId,
     pub collateral: PropertyId,
     pub inverse: bool,
@@ -47,15 +52,25 @@ pub struct EconomicConfig {
     pub insurance: Option<InsuranceConfig>,
 }
 impl EconomicConfig {
+    /// The network genesis tip: the anchor of a chain that starts at height 0.
+    pub const fn genesis_anchor(network: TradeLayerMainnet) -> crate::chain::Tip {
+        crate::chain::Tip {
+            height: 0,
+            id: network.genesis(),
+        }
+    }
     pub fn validate(&self) -> Result<(), EconomicError> {
+        self.network
+            .check_genesis_if_applicable(self.anchor)
+            .map_err(|_| EconomicError::InvalidConfig)?;
+        if self.anchor.height >= crate::contract_orderbook::MAX_ORDER_HEIGHT {
+            return Err(EconomicError::InvalidConfig);
+        }
         if let Some(p) = &self.native_entitlements {
             p.validate().map_err(|_| EconomicError::InvalidConfig)?;
+            // The policy bootstraps from the tip the chain starts on.
             if p.network != self.network
-                || p.bootstrap
-                    != (crate::chain::Tip {
-                        height: 0,
-                        id: self.network.genesis(),
-                    })
+                || p.bootstrap != self.anchor
                 || p.is_coupon(self.collateral)
             {
                 return Err(EconomicError::InvalidConfig);
@@ -100,6 +115,19 @@ impl EconomicConfig {
             }
         }
         self.validate_insurance()?;
+        if let Some(zk) = self
+            .source_consensus
+            .as_ref()
+            .and_then(|s| s.zk_verify.as_ref())
+        {
+            if self.native_entitlements.is_some()
+                || self.contract_binding.is_some()
+                || self.insurance.is_some()
+                || zk.sink.as_str().starts_with('~')
+            {
+                return Err(EconomicError::InvalidConfig);
+            }
+        }
         Ok(())
     }
 }
@@ -217,7 +245,7 @@ type Result<T, E = EconomicError> = core::result::Result<T, E>;
 
 /// Metadata never owns a second Ledger. Every escrow balance below is a
 /// projection reconciled to `joint.ledger()` before publishing a block.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct EconomicState {
     config: EconomicConfig,
     joint: JointProtocolState,
@@ -232,6 +260,7 @@ pub struct EconomicState {
     insurance_custody_atoms: u128,
     unfunded_loss_atoms: u128,
     receipts: Vec<TradeReceipt>,
+    receipt_archive: ReceiptArchive,
     internal_sequence: u64,
     funding: FundingState,
     marking: MarkState,
@@ -250,6 +279,10 @@ pub struct EconomicState {
     native_entitlements: NativeEconomicState,
     replaying_native_history: bool,
     insurance: InsuranceState,
+    // Runtime-only audit cadence and watermarks; never part of Eq, Debug or snapshots.
+    audit: AuditRuntime,
+    // Runtime-only receipt log and history limits; never part of Eq, Debug or snapshots.
+    history: HistoryRuntime,
 }
 impl EconomicState {
     pub fn from_joint_unverified(
@@ -260,7 +293,7 @@ impl EconomicState {
     }
     fn from_joint_native_mode_unverified(
         config: EconomicConfig,
-        joint: JointProtocolState,
+        mut joint: JointProtocolState,
         replaying_native: bool,
     ) -> Result<Self> {
         config.validate()?;
@@ -321,6 +354,17 @@ impl EconomicState {
         } else {
             SourceConsensusState::default()
         };
+        // The retained bootstrap above is the pristine joint the deployment pinned; the policy
+        // is part of the chain's configuration from its first block.
+        if let Some(fee) = config
+            .source_consensus
+            .as_ref()
+            .and_then(|s| s.zk_verify.clone())
+        {
+            joint
+                .enable_zk_verify_v1(fee)
+                .map_err(|_| EconomicError::InvalidConfig)?;
+        }
         let state = Self {
             book: ContractOrderbook::new(config.contract),
             positions: MarginMap::new(config.contract),
@@ -335,6 +379,7 @@ impl EconomicState {
             insurance_custody_atoms: 0,
             unfunded_loss_atoms: 0,
             receipts: Vec::new(),
+            receipt_archive: ReceiptArchive::default(),
             internal_sequence: 0,
             funding: FundingState::default(),
             marking: MarkState::default(),
@@ -350,6 +395,8 @@ impl EconomicState {
             native_entitlements,
             replaying_native_history: replaying_native,
             insurance: InsuranceState::default(),
+            audit: AuditRuntime::default(),
+            history: HistoryRuntime::default(),
         };
         state.verify()?;
         Ok(state)
@@ -375,9 +422,6 @@ impl EconomicState {
     pub fn fees(&self) -> &FeeBook {
         &self.fees
     }
-    pub fn receipts(&self) -> &[TradeReceipt] {
-        &self.receipts
-    }
     pub fn margin_atoms(&self, owner: &AccountId) -> u128 {
         self.margins.get(owner).copied().unwrap_or(0)
     }
@@ -395,6 +439,23 @@ impl EconomicState {
     }
     pub fn finalized_height(&self) -> Option<u64> {
         self.joint.finalized_height()
+    }
+    /// The tip the first block extends; part of the configuration.
+    pub fn anchor(&self) -> crate::chain::Tip {
+        self.config.anchor
+    }
+    /// Height of the last applied block, or the anchor height before the first.
+    pub(crate) fn tip_height(&self) -> u64 {
+        self.finalized_height().unwrap_or(self.config.anchor.height)
+    }
+    /// Blocks applied since the anchor; every per-block frame vector has this
+    /// length and frame `i` holds height `anchor.height + i + 1`.
+    pub(crate) fn applied_blocks(&self) -> u64 {
+        self.tip_height().saturating_sub(self.config.anchor.height)
+    }
+    /// The absolute height of the frame at `index`.
+    pub(crate) fn frame_height(&self, index: usize) -> u64 {
+        self.config.anchor.height.saturating_add(index as u64 + 1)
     }
 
     /// Source queue order is preserved. Each admitted order is funded and all
@@ -471,7 +532,7 @@ impl EconomicState {
     }
 
     fn settle_match(&mut self, m: Match, height: u64) -> Result<()> {
-        if self.receipts.len() >= MAX_ECONOMIC_RECEIPTS {
+        if self.receipts.len() >= self.history.receipt_cap {
             return Err(EconomicError::Capacity);
         }
         let buyer_before = self.position(&m.buyer);
@@ -819,31 +880,104 @@ impl EconomicState {
         out.extend_from_slice(&self.config.collateral.get().to_be_bytes());
         out
     }
+    fn leg_domain(&self) -> Vec<u8> {
+        self.domain(b"leg")
+    }
     fn leg_id(&self, sequence: u64) -> TxId {
-        let mut bytes = self.domain(b"leg");
-        bytes.extend_from_slice(&sequence.to_be_bytes());
-        TxId::from_bytes(double_sha256(&bytes))
+        crate::ledger::internal_leg_id(&self.leg_domain(), sequence)
+    }
+    /// Native entitlement ledgers record each leg id in their own event
+    /// history, so they keep one ledger replay marker per leg.
+    fn legs_stored(&self) -> bool {
+        self.config.native_entitlements.is_some()
+    }
+    /// Internal legs are identified by the sequence high-water mark: leg `s`
+    /// is processed exactly when `s < internal_sequence`. Their ids live in
+    /// their own hash domain, which no external id is drawn from, so the
+    /// ledger and joint replay sets hold no marker for them.
+    fn leg_is_processed(&self, sequence: u64) -> bool {
+        if self.legs_stored() {
+            return self.ledger().is_processed(self.leg_id(sequence));
+        }
+        sequence < self.internal_sequence
     }
     fn transfer(&mut self, from: AccountId, to: AccountId, atoms: u128) -> Result<()> {
         if atoms == 0 {
             return Ok(());
         }
-        if self.internal_sequence >= MAX_ECONOMIC_LEGS {
+        self.apply_leg(self.internal_sequence, from, to, atoms)
+    }
+    /// Applies internal leg `sequence`, which must be the next unprocessed one.
+    fn apply_leg(
+        &mut self,
+        sequence: u64,
+        from: AccountId,
+        to: AccountId,
+        atoms: u128,
+    ) -> Result<()> {
+        if self.leg_is_processed(sequence) {
+            return Err(EconomicError::Joint(JointError::Replay(
+                self.leg_id(sequence),
+            )));
+        }
+        if sequence >= MAX_ECONOMIC_LEGS {
             return Err(EconomicError::Capacity);
         }
-        self.joint.apply_economic_transfer_unverified(
-            self.leg_id(self.internal_sequence),
-            self.config.collateral,
-            from.clone(),
-            to.clone(),
-            atoms,
-        )?;
-        self.record_amm_cash_leg(self.internal_sequence, &from, &to, atoms)?;
+        if sequence != self.internal_sequence {
+            return Err(EconomicError::Invariant);
+        }
+        if self.legs_stored() {
+            self.joint.apply_economic_transfer_unverified(
+                self.leg_id(sequence),
+                self.config.collateral,
+                from.clone(),
+                to.clone(),
+                atoms,
+            )?;
+        } else {
+            self.joint.apply_economic_leg_unverified(
+                self.leg_id(sequence),
+                self.config.collateral,
+                from.clone(),
+                to.clone(),
+                atoms,
+            )?;
+        }
+        self.record_amm_cash_leg(sequence, &from, &to, atoms)?;
         self.internal_sequence += 1;
         Ok(())
     }
+    /// A state decoded from the earlier layout carries its leg ids among the
+    /// ledger's replay markers. They move out when the snapshot is decoded and
+    /// the ledger re-encodes them until the first block, after which the state
+    /// writes the layout that holds only the sequence.
+    fn take_stored_legs_unverified(&mut self) -> Result<()> {
+        if self.legs_stored() {
+            return Ok(());
+        }
+        let domain = self.leg_domain();
+        if self
+            .joint
+            .take_stored_legs_unverified(&domain, self.internal_sequence)
+        {
+            Ok(())
+        } else {
+            Err(EconomicError::Invariant)
+        }
+    }
+    pub fn migrate_leg_history_unverified(&mut self) {
+        self.joint.forget_stored_legs_unverified();
+    }
 
     pub fn verify(&self) -> Result<()> {
+        self.verify_audit(None).map(|_| ())
+    }
+
+    /// The complete audit when `delta` is `None`. With a delta it runs the live
+    /// checks and extends the history checks over the block's additions only;
+    /// see `economic_audit_impl.rs`. The complete audit returns the accepted
+    /// contract replay, when it ran one.
+    fn verify_audit(&self, delta: Option<&AuditDelta<'_>>) -> Result<Option<Box<EconomicState>>> {
         if self.catalog_inner_source_verified != self.catalog_inner_oracle.is_some()
             || (self.catalog_inner_source_verified
                 && (self.config.source_consensus.is_some()
@@ -853,11 +987,22 @@ impl EconomicState {
             return Err(EconomicError::Invariant);
         }
         self.config.validate()?;
+        if self
+            .finalized_height()
+            .is_some_and(|h| h <= self.config.anchor.height)
+        {
+            return Err(EconomicError::Invariant);
+        }
         self.verify_native_entitlements()?;
-        self.verify_contract_binding()?;
+        let replay = self.verify_contract_binding_audit(delta)?;
         self.verify_source_consensus()?;
+        self.verify_zk_policy()?;
         self.verify_insurance()?;
-        self.joint.verify_for_economic_owner_unverified()?;
+        if delta.is_none() {
+            // A delta audit runs after `finalize_block_for_economic_unverified`,
+            // which audited this exact joint state, ids and ledger included.
+            self.joint.verify_for_economic_owner_unverified()?;
+        }
         self.verify_funding()?;
         self.verify_marks()?;
         self.verify_liquidations()?;
@@ -867,7 +1012,7 @@ impl EconomicState {
             || self.ledger().property(self.config.collateral).is_none()
             || self.book.contract() != self.config.contract
             || self.positions.contract() != self.config.contract
-            || self.receipts.len() > MAX_ECONOMIC_RECEIPTS
+            || self.receipts.len() > self.history.receipt_cap
             || self.positions.positions().count() > MAX_ECONOMIC_POSITIONS
             || self.internal_sequence > MAX_ECONOMIC_LEGS
             || !self.book.queued().is_empty()
@@ -876,47 +1021,66 @@ impl EconomicState {
         {
             return Err(EconomicError::Invariant);
         }
-        let book = ContractOrderbook::from_snapshot(self.book.snapshot())?;
-        if book != self.book {
-            return Err(EconomicError::Invariant);
-        }
-        let mut inputs: BTreeSet<_> = self.book.snapshot().seen.into_iter().collect();
-        for id in self.source_metadata_ids()? {
-            if !inputs.insert(id) {
+        if let Some(delta) = delta {
+            self.book.verify_structure_unverified()?;
+            self.verify_input_ids_delta(delta)?;
+            self.verify_legs_delta(delta)?;
+        } else {
+            let book = ContractOrderbook::from_snapshot(self.book.snapshot())?;
+            if book != self.book {
                 return Err(EconomicError::Invariant);
             }
-        }
-        for contract in &self.contract_binding.contracts {
-            if !inputs.insert(contract.creation_txid) {
+            let mut inputs: BTreeSet<_> = self.book.snapshot().seen.into_iter().collect();
+            for id in self.source_metadata_ids()? {
+                if !inputs.insert(id) {
+                    return Err(EconomicError::Invariant);
+                }
+            }
+            for contract in &self.contract_binding.contracts {
+                if !inputs.insert(contract.creation_txid) {
+                    return Err(EconomicError::Invariant);
+                }
+            }
+            for id in &self.cancel_ids {
+                if !inputs.insert(*id) {
+                    return Err(EconomicError::Invariant);
+                }
+            }
+            for receipt in self
+                .amm
+                .frames
+                .iter()
+                .flat_map(|frame| &frame.capital_receipts)
+            {
+                if !inputs.insert(receipt.txid) {
+                    return Err(EconomicError::Invariant);
+                }
+            }
+            for receipt in &self.insurance.receipts {
+                if !inputs.insert(receipt.input.txid) {
+                    return Err(EconomicError::Invariant);
+                }
+            }
+            if &inputs != self.joint.economic_input_ids_unverified() {
                 return Err(EconomicError::Invariant);
             }
-        }
-        for id in &self.cancel_ids {
-            if !inputs.insert(*id) {
+            // Every leg below the sequence is processed by definition. A state
+            // decoded from the earlier layout still encodes its leg ids, and
+            // they must be exactly the legs below the sequence.
+            if self
+                .joint
+                .stored_leg_count_unverified()
+                .is_some_and(|stored| stored != self.internal_sequence)
+            {
                 return Err(EconomicError::Invariant);
             }
-        }
-        for receipt in self
-            .amm
-            .frames
-            .iter()
-            .flat_map(|frame| &frame.capital_receipts)
-        {
-            if !inputs.insert(receipt.txid) {
-                return Err(EconomicError::Invariant);
-            }
-        }
-        for receipt in &self.insurance.receipts {
-            if !inputs.insert(receipt.input.txid) {
-                return Err(EconomicError::Invariant);
-            }
-        }
-        if &inputs != self.joint.economic_input_ids_unverified() {
-            return Err(EconomicError::Invariant);
-        }
-        for sequence in 0..self.internal_sequence {
-            if !self.ledger().is_processed(self.leg_id(sequence)) {
-                return Err(EconomicError::Invariant);
+            // Native entitlement ledgers keep one replay marker per leg.
+            if self.legs_stored() {
+                for sequence in 0..self.internal_sequence {
+                    if !self.leg_is_processed(sequence) {
+                        return Err(EconomicError::Invariant);
+                    }
+                }
             }
         }
         let mut expected = BTreeMap::new();
@@ -997,7 +1161,11 @@ impl EconomicState {
         {
             return Err(EconomicError::Invariant);
         }
-        FeeBook::from_snapshot(self.fees.snapshot())?;
+        if let Some(delta) = delta {
+            self.fees.verify_after_mark(&delta.before.fees)?;
+        } else {
+            FeeBook::from_snapshot(self.fees.snapshot())?;
+        }
         track(
             self.escrow(b"fees", &[])?,
             self.fees.expected_custody_atoms(key)?,
@@ -1051,10 +1219,15 @@ impl EconomicState {
         self.ious
             .snapshot_bytes()
             .map_err(|_| EconomicError::InvalidSnapshot)?;
-        let mut last = 0;
-        let mut collected = 0;
-        let mut paid = 0;
-        let mut bad_debt = 0;
+        if let Some(delta) = delta {
+            self.verify_receipts_delta(delta)?;
+            return Ok(replay);
+        }
+        self.verify_receipt_archive()?;
+        let mut last = self.receipt_archive.last_height;
+        let mut collected = self.receipt_archive.collected_atoms;
+        let mut paid = self.receipt_archive.paid_atoms;
+        let mut bad_debt = self.receipt_archive.unfunded_loss_atoms;
         for event in &self.marking.events {
             if !matches!(event.kind, MarkEventKind::Trade { .. }) {
                 collected = add(collected, event.collected_loss_atoms)?;
@@ -1064,19 +1237,7 @@ impl EconomicState {
         }
         let (expected_fees, expected_insurance) = self.expected_economic_fees()?;
         for receipt in &self.receipts {
-            if receipt.height < last
-                || receipt.height == 0
-                || self.finalized_height().is_none_or(|h| receipt.height > h)
-                || !self.book.has_seen(receipt.buy_txid)
-                || !self.book.has_seen(receipt.sell_txid)
-                || receipt.buy_txid == receipt.sell_txid
-                || receipt.quantity <= Decimal::zero()
-                || receipt.price <= Decimal::zero()
-            {
-                return Err(EconomicError::Invariant);
-            }
-            bounded(&receipt.quantity)?;
-            bounded(&receipt.price)?;
+            self.check_receipt(receipt, last)?;
             collected = add(collected, receipt.collected_loss_atoms)?;
             paid = add(paid, receipt.paid_claim_atoms)?;
             bad_debt = add(bad_debt, receipt.unfunded_loss_atoms)?;
@@ -1100,7 +1261,8 @@ impl EconomicState {
         {
             return Err(EconomicError::Invariant);
         }
-        Ok(())
+        self.verify_receipt_log()?;
+        Ok(replay)
     }
 }
 
@@ -1159,6 +1321,9 @@ fn atoms_exact(value: &Decimal) -> Result<u128> {
     Ok(atoms)
 }
 
+include!("economic_audit_impl.rs");
+include!("economic_history_impl.rs");
+include!("economic_window_impl.rs");
 include!("economic_snapshot_impl.rs");
 include!("economic_funding_impl.rs");
 include!("economic_mark_impl.rs");
@@ -1174,10 +1339,20 @@ include!("economic_source_send_impl.rs");
 include!("economic_source_oracle_impl.rs");
 include!("economic_source_catalog_impl.rs");
 include!("economic_source_catalog_snapshot_impl.rs");
+include!("economic_zk_impl.rs");
 
 include!("economic_native_impl.rs");
 include!("economic_insurance_impl.rs");
 include!("economic_insurance_snapshot_impl.rs");
 #[cfg(test)]
+#[path = "economic_audit_tests.rs"]
+mod economic_audit_tests;
+#[cfg(test)]
+#[path = "economic_history_tests.rs"]
+mod economic_history_tests;
+#[cfg(test)]
 #[path = "economic_insurance_poison_tests.rs"]
 mod economic_insurance_poison_tests;
+#[cfg(test)]
+#[path = "economic_legs_tests.rs"]
+mod economic_legs_tests;

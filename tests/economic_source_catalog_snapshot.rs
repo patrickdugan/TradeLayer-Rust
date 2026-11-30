@@ -168,6 +168,7 @@ fn fixture(native: bool, label: &str) -> (EconomicState, EconomicConfig, BTreeSe
     };
     let config = EconomicConfig {
         network,
+        anchor: EconomicConfig::genesis_anchor(network),
         contract: 1.try_into().unwrap(),
         collateral,
         inverse: false,
@@ -183,6 +184,7 @@ fn fixture(native: bool, label: &str) -> (EconomicState, EconomicConfig, BTreeSe
         native_entitlements: native_policy,
         insurance: None,
         source_consensus: Some(SourceConsensusConfig {
+            zk_verify: None,
             bootstrap_commitment: EconomicState::source_bootstrap_commitment(&joint).unwrap(),
             policy: SourceConsensusPolicy::ConservingSequentialV1,
             catalog_bootstrap_commitment: Some(source_catalogs::bootstrap_commitment(

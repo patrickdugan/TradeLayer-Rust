@@ -466,6 +466,27 @@ pub fn dispatch<B: ServiceBackend>(
                 unsigned(&required(request, "id")?, u64::from(u32::MAX), true)?,
             ],
         ),
+        // Not a pinned-listener route: ZkVerifyV1 statement receipts, by program and/or sender.
+        (true, _, "tl_getzkreceipts") => {
+            let program = match field(request, "programId")? {
+                Some(v) if v.as_json() != "null" => {
+                    let raw = text(&v, 64, false)?;
+                    if raw.len() != 64 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return invalid();
+                    }
+                    string(&raw.to_ascii_lowercase())?
+                }
+                _ => RpcValue::null(),
+            };
+            let sender = match field(request, "address")? {
+                Some(v) if v.as_json() != "null" => address(&v)?,
+                _ => RpcValue::null(),
+            };
+            if program.as_json() == "null" && sender.as_json() == "null" {
+                return invalid();
+            }
+            ("registry.zk_receipts", vec![program, sender])
+        }
         (true, _, "tl_getissuanceintents") => {
             ("issuance.intents", vec![baddress(request, "address")?])
         }
@@ -505,6 +526,11 @@ pub fn dispatch<B: ServiceBackend>(
                 ],
             )
         }
+        // Node RPC methods of the patched Litecoin Core, not listener routes: the pinned
+        // listener sources define neither. They parse their address and report the
+        // typed unsupported error; see docs/LISTENERD.md.
+        (true, _, "tl_check_kyc") => ("node.check_kyc", vec![balance_address(request)?]),
+        (true, _, "tl_check_commits") => ("node.check_commits", vec![balance_address(request)?]),
         (true, _, "tl_loadwallet") => ("wallet.load", vec![]),
         (true, _, "tl_getchannel") => ("channel.get", vec![baddress(request, "params")?]),
         (true, _, "tl_createrawtx_opreturn") => {

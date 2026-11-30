@@ -87,6 +87,8 @@ pub mod legacy_validity_audit; // Pinned validity.js source Type0/7/8/9 predicat
 pub mod liquidation_audit; // Stage 25E1 read-only maintenance, bankruptcy and insurance-deficit preflight.
 pub mod liquidation_input_gate; // Stage 25G read-only current-block provenance and mandatory authorization gap.
 pub mod liquidation_source_characterization; // Source-pinned read-only AMM priority and avg-vs-mark audit.
+pub mod listener_config; // Strict listenerd config and expected-head tokens; no authority, no defaults.
+pub mod listener_demo; // Labelled demo history for tradelayer-listenerd; synthetic ids, nothing chain-derived.
 pub mod litecoin_evidence; // Stage 23C raw-byte Litecoin evidence checks and replay gate; read-only.
 pub mod margin_map; // Local position accounting; authenticated collateral orchestration external.
 pub mod margin_map_source_owner; // Literal source instance maps and position identity.
@@ -151,6 +153,9 @@ pub mod wire; // Read-only legacy ASCII format analysis; never auto-fallback.
 pub mod wire_v1;
 pub mod withdrawal_parity; // Read-only JS-like deferred queue oracle for differential tests.
 pub mod zk_batch; // zkTL/Cairo claim inspection; no proof verification or mutation. // Proposed versioned binary format.
+pub mod zk_deposit; // M16 deposit attestation parser and replay set (off-consensus; docs/ZK_DEPOSIT_PROOFS.md).
+pub mod zk_nova; // Zero-dependency verifier for nova-snark 0.76 CompressedSNARK (Pallas/Vesta, Spartan ppsnark + IPA).
+pub mod zk_verify; // In-protocol ZK verification phase 1 (ZkVerifyV1): type 36, program registry, receipts.
 
 /// Highest transaction type dispatched by the historical JavaScript
 /// implementation when this scaffold was created.
@@ -227,9 +232,11 @@ pub mod bitcoin_witness_binding;
 
 pub mod bitcoin_p2wsh_verify;
 
+pub mod admission; // Read-only authenticated candidates from one observed raw block.
+pub mod admission_rpc;
 pub mod bitcoin_block_input;
 pub mod bitcoin_standard_input;
-pub mod bitcoin_supported_transaction;
+pub mod bitcoin_supported_transaction; // Parent outputs from Core getblock verbosity 3.
 
 pub mod compact_journal;
 #[cfg(test)]
@@ -256,3 +263,8 @@ pub mod source_main_step_kernel;
 pub mod source_rich_value;
 
 pub mod fees;
+
+pub mod node_config; // Strict source-consensus section of the tradelayer-node config.
+pub mod node_ingest; // Authenticated candidates to source blocks; fork rollback.
+pub mod node_runner; // Observe, admit, apply and serve in one process.
+pub mod node_service; // Loopback listener API that owns the node's economic chain.

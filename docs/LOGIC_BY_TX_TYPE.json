@@ -30,7 +30,7 @@
     },
     {
       "path": "src/economic_validity.rs",
-      "sha256": "83dfbcf683ae993678f75462557d1e753dbb9c01ca347ed2b97cf490c4ae7a44",
+      "sha256": "7bac72ab4bc450130c5218bd09ee54bf104fc19b72b8aee6ddbf1361c3f469ce",
       "lfNormalized": true
     },
     {
@@ -70,7 +70,7 @@
     },
     {
       "path": "src/consensus_source.rs",
-      "sha256": "b40ced0f9f707f0c6c13b7d9450f249f3a67034f74749b9ac5524efece772912",
+      "sha256": "fa1995978c1462766478c0d6555d84fa3cd1cfe39208702b3c5a6e0962a47dfa",
       "lfNormalized": true
     },
     {
@@ -80,12 +80,12 @@
     },
     {
       "path": "src/economic_source_catalog_impl.rs",
-      "sha256": "64beec9b7e48e1ecee9181257ebed80ddc735ff47068ebd2b764d862e81e4332",
+      "sha256": "67b16063a91eb109400e88b9903d9da8cab270685a6b424431834b86b6f0e685",
       "lfNormalized": true
     },
     {
       "path": "src/economic_source_catalog_snapshot_impl.rs",
-      "sha256": "2a434550d3b662c58cf563d6b64b92b602d5763ba2836b5ef9c2bdb3d411a708",
+      "sha256": "09d34397fa5fbca4115bb2fdc756441cb479f57ed3c7fdcb1e46c5564bbf8670",
       "lfNormalized": true
     },
     {
@@ -105,22 +105,22 @@
     },
     {
       "path": "src/economic_funding_impl.rs",
-      "sha256": "5384b5d5d55a7a76ccd9500a54ce9d0afd9004af1296eba8d2b725b43cb37be4",
+      "sha256": "d054a64d2638a58aafbb2f5412c63fed4b1394be566f9d391596d479b3b4ffc8",
       "lfNormalized": true
     },
     {
       "path": "src/economic_mark_impl.rs",
-      "sha256": "12f231d15fe856cd2652d50b07667ae393c43d5f9c60f4556f7a4688d1636d2e",
+      "sha256": "74c70d8401a0812ed2276ba58feedea9f3c0895101aa0db5cf44116ca913bba3",
       "lfNormalized": true
     },
     {
       "path": "src/economic_contract_impl.rs",
-      "sha256": "603ffa53c777c0b76d8036c0768beb368b71e34b22f0f51f16f8b6e50e1f09d3",
+      "sha256": "8b10e802d93f18cf6cb460b62d67d05f51338d779e5d0519cf59049f3e3fb53d",
       "lfNormalized": true
     },
     {
       "path": "src/economic_chain.rs",
-      "sha256": "06665bda6c29d7e43023677f96921cc27c2efeeb8e928197eef16369f9567170",
+      "sha256": "d4f51443013bcd6d765f87efcb7731255db0a8b335b3279977191bd793705b95",
       "lfNormalized": true
     },
     {
@@ -476,7 +476,7 @@
     {
       "path": "src/bitcoin_standard_input.rs",
       "lfNormalized": true,
-      "sha256": "fbf5c77da3658183d0270af46b87ebd1b4a1a1a9b2a9bad9b8be50dbc2b8c1f3"
+      "sha256": "4cc330a1747fd5fac4193fab5605fbc3a2860de5cbeb8628bf80548b68328a2d"
     },
     {
       "path": "src/bitcoin_block_input.rs",
@@ -525,7 +525,7 @@
     },
     {
       "path": "src/lib.rs",
-      "sha256": "196af6a7d647492375818e331d0c28cc76697a29c79b72106e1d3512506147ef",
+      "sha256": "366f721fdfee51812fdbbec9186b3af997cb008128a5eead093c13a787ba3253",
       "lfNormalized": true
     },
     {

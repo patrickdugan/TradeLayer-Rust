@@ -225,6 +225,7 @@ fn fixture(scene: &Scene) -> EconomicState {
     let owners = SourceCatalogOwners::new(properties, ClearlistSourceOwner::new());
     let config = EconomicConfig {
         network,
+        anchor: EconomicConfig::genesis_anchor(network),
         contract: 1.try_into().unwrap(),
         collateral: p(7),
         inverse: false,
@@ -240,6 +241,7 @@ fn fixture(scene: &Scene) -> EconomicState {
         native_entitlements: native,
         insurance: None,
         source_consensus: Some(SourceConsensusConfig {
+            zk_verify: None,
             bootstrap_commitment: EconomicState::source_bootstrap_commitment(&joint).unwrap(),
             catalog_bootstrap_commitment: Some(catalog_commitment(
                 &owners.checkpoint_bytes().unwrap(),

@@ -102,6 +102,7 @@ fn base() -> (EconomicConfig, JointProtocolState, SourceCatalogOwners) {
     .unwrap();
     let config = EconomicConfig {
         network: TradeLayerMainnet::Bitcoin,
+        anchor: EconomicConfig::genesis_anchor(TradeLayerMainnet::Bitcoin),
         contract: 1.try_into().unwrap(),
         collateral: p(7),
         inverse: false,
@@ -127,6 +128,7 @@ fn base() -> (EconomicConfig, JointProtocolState, SourceCatalogOwners) {
 fn fixture() -> EconomicState {
     let (mut config, joint, owners) = base();
     config.source_consensus = Some(SourceConsensusConfig {
+        zk_verify: None,
         bootstrap_commitment: EconomicState::source_bootstrap_commitment(&joint).unwrap(),
         policy: SourceConsensusPolicy::ConservingSequentialV1,
         catalog_bootstrap_commitment: Some(bootstrap_commitment(

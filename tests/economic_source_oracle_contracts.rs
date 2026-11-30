@@ -127,6 +127,7 @@ fn fixture_with_policy(policy: SourceConsensusPolicy) -> EconomicState {
         .with_oracles(OracleSourceOwner::new());
     let config = EconomicConfig {
         network,
+        anchor: EconomicConfig::genesis_anchor(network),
         contract: 1.try_into().unwrap(),
         collateral: p(),
         inverse: false,
@@ -154,6 +155,7 @@ fn fixture_with_policy(policy: SourceConsensusPolicy) -> EconomicState {
         native_entitlements: None,
         insurance: None,
         source_consensus: Some(SourceConsensusConfig {
+            zk_verify: None,
             bootstrap_commitment: EconomicState::source_bootstrap_commitment(&joint).unwrap(),
             catalog_bootstrap_commitment: Some(bootstrap_commitment(
                 &catalogs.checkpoint_bytes().unwrap(),

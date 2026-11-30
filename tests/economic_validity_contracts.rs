@@ -112,6 +112,7 @@ fn pristine(
     let input = creation(inverse, notional);
     let config = EconomicConfig {
         network: TradeLayerMainnet::Bitcoin,
+        anchor: EconomicConfig::genesis_anchor(TradeLayerMainnet::Bitcoin),
         contract: 1.try_into().unwrap(),
         collateral: p(),
         inverse,
@@ -536,6 +537,7 @@ fn original_source_policy_keeps_the_three_dependencies_unavailable() {
     let pristine = pristine(false, "1", 1000, 1000);
     let mut config = pristine.config().clone();
     config.source_consensus = Some(SourceConsensusConfig {
+        zk_verify: None,
         bootstrap_commitment: EconomicState::source_bootstrap_commitment(pristine.joint()).unwrap(),
         policy: SourceConsensusPolicy::ConservingSequentialV1,
         catalog_bootstrap_commitment: None,

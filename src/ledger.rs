@@ -364,6 +364,37 @@ fn checked_move_for_property(
     })
 }
 
+/// Runtime-only record of the internal leg ids that a snapshot of the earlier
+/// layout stored among the replay markers. The ids leave `processed` when the
+/// snapshot is decoded and return to the encoding until the owner's first
+/// block, so that such a snapshot re-encodes byte for byte. It is never part of
+/// `Eq` or `Debug`.
+#[derive(Clone, Default)]
+struct StoredLegs(Option<StoredLegIds>);
+#[derive(Clone)]
+struct StoredLegIds {
+    /// The hash input before the sequence: the owner's leg domain.
+    domain: Vec<u8>,
+    count: u64,
+}
+impl PartialEq for StoredLegs {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl Eq for StoredLegs {}
+impl fmt::Debug for StoredLegs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("StoredLegs")
+    }
+}
+
+/// The id of internal leg `sequence` in the leg domain `domain`.
+pub(crate) fn internal_leg_id(domain: &[u8], sequence: u64) -> TxId {
+    let mut bytes = domain.to_vec();
+    bytes.extend_from_slice(&sequence.to_be_bytes());
+    TxId::from_bytes(crate::hash256::double_sha256(&bytes))
+}
 /// Sorted vector columns and the remaining BTree collections provide stable
 /// iteration and structural equality independent of HashMap seeds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -378,6 +409,7 @@ pub struct Ledger {
     processed: BTreeSet<TxId>,
     channel_revisions: BTreeMap<AccountId, EnrolledChannelRevision>,
     native: Option<NativeState>,
+    stored_legs: StoredLegs,
 }
 
 impl Ledger {
@@ -454,6 +486,78 @@ impl Ledger {
 
     pub fn is_processed(&self, txid: TxId) -> bool {
         self.processed.contains(&txid)
+    }
+
+    /// Apply one internal leg of the economic owner. The leg is identified by
+    /// the owner's sequence high-water mark, not by a replay marker, so it
+    /// leaves nothing in `processed`; `leg` only labels native events. Atomic
+    /// like `apply`.
+    pub(crate) fn apply_internal_leg_unverified(
+        &mut self,
+        leg: TxId,
+        op: Operation,
+    ) -> Result<(), LedgerError> {
+        crate::atomic_batch::stage_validate_commit(self, |pending| {
+            pending.execute(leg, op)?;
+            pending.verify_conservation()?;
+            if pending.native.is_some() {
+                pending
+                    .snapshot_bytes_verified()
+                    .map_err(native_application_snapshot)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Takes the internal leg ids `0..count` of the leg domain out of a decoded
+    /// ledger that stored them as replay markers (the earlier layout). A ledger
+    /// without the id of leg 0 is already in the current layout. The removed ids
+    /// are remembered so that the ledger re-encodes in the layout it came in
+    /// until `forget_stored_legs_unverified`.
+    pub(crate) fn take_stored_legs_unverified(&mut self, domain: &[u8], count: u64) -> bool {
+        if count == 0 || !self.processed.contains(&internal_leg_id(domain, 0)) {
+            return true;
+        }
+        for sequence in 0..count {
+            if !self.processed.remove(&internal_leg_id(domain, sequence)) {
+                return false;
+            }
+        }
+        self.stored_legs = StoredLegs(Some(StoredLegIds {
+            domain: domain.to_vec(),
+            count,
+        }));
+        true
+    }
+
+    /// The number of leg ids the ledger still encodes as replay markers.
+    pub(crate) fn stored_leg_count_unverified(&self) -> Option<u64> {
+        self.stored_legs.0.as_ref().map(|stored| stored.count)
+    }
+
+    pub(crate) fn forget_stored_legs_unverified(&mut self) {
+        self.stored_legs = StoredLegs(None);
+    }
+
+    /// Encode the first `count` legs of `domain` as replay markers again.
+    pub(crate) fn remember_stored_legs_unverified(&mut self, domain: &[u8], count: u64) {
+        self.stored_legs = StoredLegs(Some(StoredLegIds {
+            domain: domain.to_vec(),
+            count,
+        }));
+    }
+
+    /// Replay markers as the snapshot encodes them: `processed`, plus the leg
+    /// ids of a ledger decoded from the earlier layout, in ascending order.
+    fn encoded_markers(&self) -> std::borrow::Cow<'_, BTreeSet<TxId>> {
+        match &self.stored_legs.0 {
+            None => std::borrow::Cow::Borrowed(&self.processed),
+            Some(stored) => {
+                let mut all = self.processed.clone();
+                all.extend((0..stored.count).map(|s| internal_leg_id(&stored.domain, s)));
+                std::borrow::Cow::Owned(all)
+            }
+        }
     }
 
     pub fn processed_count(&self) -> usize {
@@ -1003,11 +1107,20 @@ impl Ledger {
     }
 
     fn ordinary_snapshot_bytes_verified(&self) -> Result<Vec<u8>, SnapshotError> {
+        self.ordinary_snapshot_bytes_with_limit(MAX_SNAPSHOT_ENTRIES)
+    }
+    fn ordinary_snapshot_bytes_with_limit(
+        &self,
+        processed_limit: usize,
+    ) -> Result<Vec<u8>, SnapshotError> {
         use crate::codec::{with_crc, MAX_CHECKPOINT_BYTES};
+        let markers = self.encoded_markers();
+        if markers.len() > processed_limit {
+            return Err(SnapshotError::InvalidFormat("too many ledger records"));
+        }
         if [
             self.properties.len(),
             self.available.len(),
-            self.processed.len(),
             self.channels.len(),
             self.pending_withdrawals.len(),
             self.pending_net_settlements.len(),
@@ -1052,8 +1165,8 @@ impl Ledger {
             push_account(&mut bytes, account);
             bytes.extend_from_slice(&amount.to_be_bytes());
         }
-        bytes.extend_from_slice(&(self.processed.len() as u32).to_be_bytes());
-        for txid in &self.processed {
+        bytes.extend_from_slice(&(markers.len() as u32).to_be_bytes());
+        for txid in markers.iter() {
             bytes.extend_from_slice(&txid.as_bytes());
         }
         if channel_version {
@@ -1069,6 +1182,30 @@ impl Ledger {
             return Err(SnapshotError::InvalidFormat("ledger checkpoint too large"));
         }
         with_crc(bytes).map_err(|_| SnapshotError::InvalidFormat("ledger checkpoint too large"))
+    }
+
+    /// The checkpoint of a ledger embedded in the economic owner. Every internal
+    /// leg of the owner leaves one replay marker, so the marker list has the
+    /// larger `MAX_ECONOMIC_PROCESSED_ENTRIES` bound here; every other table keeps
+    /// its ordinary bound and the standalone ledger checkpoint is unchanged.
+    pub(crate) fn snapshot_bytes_economic(&self) -> Result<Vec<u8>, SnapshotError> {
+        self.verify_conservation()
+            .map_err(SnapshotError::InvalidLedger)?;
+        if self.native.is_some() {
+            return self.native_snapshot_bytes_verified();
+        }
+        self.ordinary_snapshot_bytes_with_limit(MAX_ECONOMIC_PROCESSED_ENTRIES)
+    }
+    pub(crate) fn from_snapshot_bytes_economic(input: &[u8]) -> Result<Self, SnapshotError> {
+        let mut budget = RevisionVerifyBudget {
+            processed_limit: MAX_ECONOMIC_PROCESSED_ENTRIES,
+            ..Default::default()
+        };
+        let state = Self::decode_snapshot_channel_scoped(input, None, 0, &mut budget)?;
+        state
+            .verify_native_state()
+            .map_err(SnapshotError::InvalidLedger)?;
+        Ok(state)
     }
 
     /// Decode only canonical ascending records. Unknown format versions,
@@ -1159,7 +1296,16 @@ impl Ledger {
             last = Some(key.clone());
             state.available.insert(key, amount);
         }
-        let count = revision_snapshot_count(&mut reader, expected.map(|_| &mut *budget))?;
+        let processed_limit = if budget.processed_limit == 0 {
+            MAX_SNAPSHOT_ENTRIES
+        } else {
+            budget.processed_limit
+        };
+        let count = revision_snapshot_count_limited(
+            &mut reader,
+            processed_limit,
+            expected.map(|_| &mut *budget),
+        )?;
         let mut last: Option<TxId> = None;
         for _ in 0..count {
             let id = TxId::from_bytes(reader.fixed::<32>().map_err(snapshot_codec_error)?);
@@ -1199,6 +1345,9 @@ impl Ledger {
 }
 
 const MAX_SNAPSHOT_ENTRIES: usize = 100_000;
+/// Replay-marker bound of a ledger embedded in the economic owner, whose internal
+/// legs each leave a marker. The byte budget of the checkpoint still applies.
+const MAX_ECONOMIC_PROCESSED_ENTRIES: usize = 2_097_152;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SnapshotError {

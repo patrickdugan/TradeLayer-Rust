@@ -94,6 +94,7 @@ fn fixture() -> EconomicState {
     let owners = initial_catalog();
     let config = EconomicConfig {
         network: TradeLayerMainnet::Bitcoin,
+        anchor: EconomicConfig::genesis_anchor(TradeLayerMainnet::Bitcoin),
         contract: 1.try_into().unwrap(),
         collateral: p(7),
         inverse: false,
@@ -109,6 +110,7 @@ fn fixture() -> EconomicState {
         native_entitlements: None,
         insurance: None,
         source_consensus: Some(SourceConsensusConfig {
+            zk_verify: None,
             bootstrap_commitment: EconomicState::source_bootstrap_commitment(&joint).unwrap(),
             policy: SourceConsensusPolicy::ConservingSequentialV1,
             catalog_bootstrap_commitment: Some(bootstrap_commitment(

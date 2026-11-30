@@ -684,14 +684,17 @@ impl EconomicState {
                 return Err(EconomicError::Invariant);
             }
         } else {
-            entries.extend(self.receipts.iter().map(|r| {
+            // Receipts that left the state are folded into the archive's book.
+            let mut book = self.receipt_archive.fees.clone();
+            let insurance = book.accrue_all_unchecked(self.receipts.iter().map(|r| {
                 (
                     self.config.collateral,
                     self.config.fee_route,
                     r.retained_fee_atoms,
                     r.height,
                 )
-            }));
+            }))?;
+            return Ok((book, add(insurance, self.receipt_archive.insurance_atoms)?));
         }
         Ok(FeeBook::from_accruals(entries)?)
     }
@@ -818,7 +821,7 @@ impl EconomicState {
         let mut total_fills = 0usize;
         for (ordinal, event) in self.liquidation.events.iter().enumerate() {
             self.participant_owner(&event.owner)?;
-            if event.height == 0
+            if event.height <= self.config.anchor.height
                 || self.finalized_height().is_none_or(|h| event.height > h)
                 || event.id != self.liquidation_id(event.height, &event.owner)
                 || !seen.insert(event.id)

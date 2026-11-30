@@ -61,6 +61,7 @@ fn fixture(network: Network, source: bool) -> EconomicChain {
         native_entitlements: None,
         insurance: None,
         network,
+        anchor: EconomicConfig::genesis_anchor(network),
         contract: 1.try_into().unwrap(),
         collateral: property(),
         inverse: false,
@@ -74,6 +75,7 @@ fn fixture(network: Network, source: bool) -> EconomicChain {
         amm: None,
         contract_binding: None,
         source_consensus: source.then(|| SourceConsensusConfig {
+            zk_verify: None,
             catalog_bootstrap_commitment: None,
             bootstrap_commitment: EconomicState::source_bootstrap_commitment(&joint).unwrap(),
             policy: SourceConsensusPolicy::ConservingSequentialV1,

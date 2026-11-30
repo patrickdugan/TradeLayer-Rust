@@ -19,6 +19,10 @@ const ECONOMIC_MARK_MAGIC: &[u8; 5] = b"TLEC\x03";
 const ECONOMIC_LIQUIDATION_MAGIC: &[u8; 5] = b"TLEC\x04";
 const ECONOMIC_AMM_MAGIC: &[u8; 5] = b"TLEC\x05";
 const ECONOMIC_CONTRACT_MAGIC: &[u8; 5] = b"TLEC\x06";
+/// Set on the network tag byte of an encoded configuration whose anchor is not
+/// the network genesis; the anchor height and block id follow the genesis
+/// hash. A genesis-anchored configuration encodes exactly as it always has.
+const ECONOMIC_ANCHOR_FLAG: u8 = 0x80;
 const MAX_FUNDED_AMM_QUOTES: usize = 2;
 const MAX_ECONOMIC_DECIMAL_TEXT: usize = 128;
 
@@ -218,8 +222,13 @@ fn econ_read_embedded<'a>(reader: &mut Cursor<'a>) -> Result<&'a [u8]> {
 }
 
 fn econ_write_config(out: &mut EconomicWriter, config: &EconomicConfig) -> Result<()> {
-    out.byte(config.network.tag())?;
+    let anchored = config.anchor != EconomicConfig::genesis_anchor(config.network);
+    out.byte(config.network.tag() | if anchored { ECONOMIC_ANCHOR_FLAG } else { 0 })?;
     out.put(&config.network.genesis().0)?;
+    if anchored {
+        out.u64(config.anchor.height)?;
+        out.put(&config.anchor.id.0)?;
+    }
     out.u32(config.contract.get())?;
     out.u32(config.collateral.get())?;
     out.byte(u8::from(config.inverse))?;
@@ -287,16 +296,31 @@ fn econ_read_config(
     has_amm: bool,
     has_binding: bool,
 ) -> Result<EconomicConfig> {
-    let network = TradeLayerMainnet::from_tag(reader.u8().map_err(|_| econ_snapshot_bad())?)
+    let tag = reader.u8().map_err(|_| econ_snapshot_bad())?;
+    let network = TradeLayerMainnet::from_tag(tag & !ECONOMIC_ANCHOR_FLAG)
         .map_err(|_| econ_snapshot_bad())?;
     if reader.fixed::<32>().map_err(|_| econ_snapshot_bad())? != network.genesis().0 {
         return Err(econ_snapshot_bad());
     }
+    let anchor = if tag & ECONOMIC_ANCHOR_FLAG != 0 {
+        let anchor = crate::chain::Tip {
+            height: econ_read_u64(reader)?,
+            id: crate::chain::BlockId(reader.fixed().map_err(|_| econ_snapshot_bad())?),
+        };
+        // The flag marks a non-genesis anchor; the genesis form has no flag.
+        if anchor == EconomicConfig::genesis_anchor(network) {
+            return Err(econ_snapshot_bad());
+        }
+        anchor
+    } else {
+        EconomicConfig::genesis_anchor(network)
+    };
     let mut config = EconomicConfig {
         insurance: None,
         source_consensus: None,
         native_entitlements: None,
         network,
+        anchor,
         contract: econ_read_contract(reader)?,
         collateral: econ_read_property(reader)?,
         inverse: econ_read_bool(reader)?,
@@ -554,6 +578,69 @@ fn econ_read_positions(reader: &mut Cursor<'_>) -> Result<MarginMap> {
     Ok(positions)
 }
 
+fn econ_write_receipt(out: &mut EconomicWriter, receipt: &TradeReceipt) -> Result<()> {
+    out.u64(receipt.height)?;
+    out.txid(receipt.buy_txid)?;
+    out.txid(receipt.sell_txid)?;
+    for value in [
+        &receipt.quantity,
+        &receipt.price,
+        &receipt.buyer_pnl,
+        &receipt.seller_pnl,
+    ] {
+        out.decimal(value)?;
+    }
+    for atoms in [
+        receipt.retained_fee_atoms,
+        receipt.collected_loss_atoms,
+        receipt.paid_claim_atoms,
+        receipt.unfunded_loss_atoms,
+    ] {
+        out.atoms(atoms)?;
+    }
+    Ok(())
+}
+fn econ_read_receipt(reader: &mut Cursor<'_>) -> Result<TradeReceipt> {
+    Ok(TradeReceipt {
+        height: econ_read_u64(reader)?,
+        buy_txid: econ_read_txid(reader)?,
+        sell_txid: econ_read_txid(reader)?,
+        quantity: econ_read_decimal(reader)?,
+        price: econ_read_decimal(reader)?,
+        buyer_pnl: econ_read_decimal(reader)?,
+        seller_pnl: econ_read_decimal(reader)?,
+        retained_fee_atoms: econ_read_atoms(reader)?,
+        collected_loss_atoms: econ_read_atoms(reader)?,
+        paid_claim_atoms: econ_read_atoms(reader)?,
+        unfunded_loss_atoms: econ_read_atoms(reader)?,
+    })
+}
+fn econ_write_receipt_archive(out: &mut EconomicWriter, archive: &ReceiptArchive) -> Result<()> {
+    out.u64(archive.count)?;
+    out.u64(archive.last_height)?;
+    out.put(&archive.hash)?;
+    for atoms in [
+        archive.collected_atoms,
+        archive.paid_atoms,
+        archive.unfunded_loss_atoms,
+        archive.insurance_atoms,
+    ] {
+        out.atoms(atoms)?;
+    }
+    econ_write_fees(out, &archive.fees)
+}
+fn econ_read_receipt_archive(reader: &mut Cursor<'_>) -> Result<ReceiptArchive> {
+    Ok(ReceiptArchive {
+        count: econ_read_u64(reader)?,
+        last_height: econ_read_u64(reader)?,
+        hash: reader.fixed().map_err(|_| econ_snapshot_bad())?,
+        collected_atoms: econ_read_atoms(reader)?,
+        paid_atoms: econ_read_atoms(reader)?,
+        unfunded_loss_atoms: econ_read_atoms(reader)?,
+        insurance_atoms: econ_read_atoms(reader)?,
+        fees: econ_read_fees(reader)?,
+    })
+}
 fn econ_write_queued_fee(out: &mut EconomicWriter, q: QueuedFee) -> Result<()> {
     out.u64(q.block)?;
     out.fee_key(q.key)?;
@@ -2263,6 +2350,9 @@ fn econ_write_registry_action(
             out.byte(7)?;
             out.u32(*oracle_id)
         }
+        // ZkVerifyV1 lives in the joint owner; the economic history format has no tag for it,
+        // so it is not representable here and the format is unchanged.
+        RegistryAction::RegisterZkProgram { .. } => Err(econ_snapshot_bad()),
     }
 }
 fn econ_read_registry_action(
@@ -2662,8 +2752,29 @@ impl EconomicState {
             return self.source_snapshot_bytes();
         }
         self.verify()?;
+        self.snapshot_bytes_encode(true)
+    }
+
+    /// Encodes the complete state without auditing it first. The block finisher
+    /// calls this after its own live and history checks; it is valid only for
+    /// configurations that `snapshot_bytes` routes to the plain owner encoder.
+    pub(crate) fn snapshot_bytes_after_audit(&self) -> Result<Vec<u8>> {
+        self.snapshot_bytes_encode(false)
+    }
+
+    fn snapshot_bytes_encode(&self, audit_joint: bool) -> Result<Vec<u8>> {
         let has_binding = self.config.contract_binding.is_some();
-        let mut out = EconomicWriter(if has_binding {
+        // A state that has archived receipts uses the bounded-history layout.
+        // Every state that has not keeps the layout it always had, byte for byte.
+        let archived = self.receipt_archive.count != 0;
+        if archived && self.config.marking.is_some() {
+            return Err(EconomicError::Invariant);
+        }
+        let mut out = EconomicWriter(if archived {
+            let mut magic = ECONOMIC_HISTORY_MAGIC.to_vec();
+            magic.push(u8::from(self.config.funding.is_some()));
+            magic
+        } else if has_binding {
             ECONOMIC_CONTRACT_MAGIC.to_vec()
         } else if self.config.amm.is_some() {
             ECONOMIC_AMM_MAGIC.to_vec()
@@ -2677,12 +2788,12 @@ impl EconomicState {
             ECONOMIC_STATE_MAGIC.to_vec()
         });
         econ_write_config(&mut out, &self.config)?;
-        out.embedded(
-            &self
-                .joint
-                .snapshot_for_economic_bytes()
-                .map_err(|_| econ_snapshot_bad())?,
-        )?;
+        let joint_bytes = if audit_joint {
+            self.joint.snapshot_for_economic_bytes()
+        } else {
+            self.joint.snapshot_for_economic_bytes_after_audit()
+        };
+        out.embedded(&joint_bytes.map_err(|_| econ_snapshot_bad())?)?;
         econ_write_book(&mut out, &self.book)?;
         econ_write_positions(&mut out, &self.positions)?;
         out.embedded(
@@ -2725,25 +2836,10 @@ impl EconomicState {
         }
         out.count(self.receipts.len(), MAX_ECONOMIC_RECEIPTS)?;
         for receipt in &self.receipts {
-            out.u64(receipt.height)?;
-            out.txid(receipt.buy_txid)?;
-            out.txid(receipt.sell_txid)?;
-            for value in [
-                &receipt.quantity,
-                &receipt.price,
-                &receipt.buyer_pnl,
-                &receipt.seller_pnl,
-            ] {
-                out.decimal(value)?;
-            }
-            for atoms in [
-                receipt.retained_fee_atoms,
-                receipt.collected_loss_atoms,
-                receipt.paid_claim_atoms,
-                receipt.unfunded_loss_atoms,
-            ] {
-                out.atoms(atoms)?;
-            }
+            econ_write_receipt(&mut out, receipt)?;
+        }
+        if archived {
+            econ_write_receipt_archive(&mut out, &self.receipt_archive)?;
         }
         out.u64(self.internal_sequence)?;
         if self.config.funding.is_some() {
@@ -2829,22 +2925,28 @@ impl EconomicState {
         let mut reader = Cursor::new(raw);
         let version = reader.fixed::<5>().map_err(|_| econ_snapshot_bad())?;
         let has_binding = version == *ECONOMIC_CONTRACT_MAGIC;
-        let (has_funding, has_marking, has_liquidation, has_amm) =
-            if version == *ECONOMIC_STATE_MAGIC {
-                (false, false, false, false)
-            } else if version == *ECONOMIC_FUNDING_MAGIC {
-                (true, false, false, false)
-            } else if version == *ECONOMIC_MARK_MAGIC {
-                (false, true, false, false)
-            } else if version == *ECONOMIC_LIQUIDATION_MAGIC {
-                (false, true, true, false)
-            } else if version == *ECONOMIC_AMM_MAGIC {
-                (false, true, true, true)
-            } else if has_binding {
-                (false, true, false, false)
-            } else {
-                return Err(econ_snapshot_bad());
-            };
+        let has_history = version == *ECONOMIC_HISTORY_MAGIC;
+        let (has_funding, has_marking, has_liquidation, has_amm) = if has_history {
+            match reader.u8().map_err(|_| econ_snapshot_bad())? {
+                0 => (false, false, false, false),
+                1 => (true, false, false, false),
+                _ => return Err(econ_snapshot_bad()),
+            }
+        } else if version == *ECONOMIC_STATE_MAGIC {
+            (false, false, false, false)
+        } else if version == *ECONOMIC_FUNDING_MAGIC {
+            (true, false, false, false)
+        } else if version == *ECONOMIC_MARK_MAGIC {
+            (false, true, false, false)
+        } else if version == *ECONOMIC_LIQUIDATION_MAGIC {
+            (false, true, true, false)
+        } else if version == *ECONOMIC_AMM_MAGIC {
+            (false, true, true, true)
+        } else if has_binding {
+            (false, true, false, false)
+        } else {
+            return Err(econ_snapshot_bad());
+        };
         let config = econ_read_config(
             &mut reader,
             has_funding,
@@ -2919,20 +3021,18 @@ impl EconomicState {
         let count = econ_read_count(&mut reader, MAX_ECONOMIC_RECEIPTS)?;
         let mut receipts = Vec::new();
         for _ in 0..count {
-            receipts.push(TradeReceipt {
-                height: econ_read_u64(&mut reader)?,
-                buy_txid: econ_read_txid(&mut reader)?,
-                sell_txid: econ_read_txid(&mut reader)?,
-                quantity: econ_read_decimal(&mut reader)?,
-                price: econ_read_decimal(&mut reader)?,
-                buyer_pnl: econ_read_decimal(&mut reader)?,
-                seller_pnl: econ_read_decimal(&mut reader)?,
-                retained_fee_atoms: econ_read_atoms(&mut reader)?,
-                collected_loss_atoms: econ_read_atoms(&mut reader)?,
-                paid_claim_atoms: econ_read_atoms(&mut reader)?,
-                unfunded_loss_atoms: econ_read_atoms(&mut reader)?,
-            });
+            receipts.push(econ_read_receipt(&mut reader)?);
         }
+        let receipt_archive = if has_history {
+            let archive = econ_read_receipt_archive(&mut reader)?;
+            // The layout exists only to carry a non-empty archive.
+            if archive.count == 0 {
+                return Err(econ_snapshot_bad());
+            }
+            archive
+        } else {
+            ReceiptArchive::default()
+        };
         let internal_sequence = econ_read_u64(&mut reader)?;
         let funding = if config.funding.is_some() {
             econ_read_funding(&mut reader)?
@@ -2964,7 +3064,8 @@ impl EconomicState {
             ContractBindingState::default()
         };
         reader.end().map_err(|_| econ_snapshot_bad())?;
-        let result = Self {
+        let history = HistoryRuntime::pruned_at(&receipt_archive);
+        let mut result = Self {
             config,
             joint,
             book,
@@ -2979,6 +3080,8 @@ impl EconomicState {
             insurance: InsuranceState::default(),
             unfunded_loss_atoms,
             receipts,
+            receipt_archive,
+            history,
             internal_sequence,
             funding,
             marking,
@@ -2993,7 +3096,9 @@ impl EconomicState {
             catalog_inner_source_verified: false,
             native_entitlements: NativeEconomicState::default(),
             replaying_native_history: false,
+            audit: AuditRuntime::default(),
         };
+        result.take_stored_legs_unverified()?;
         result.verify()?;
         if result.snapshot_bytes()?.as_slice() != bytes {
             return Err(econ_snapshot_bad());
@@ -3313,6 +3418,7 @@ mod funding_codec_compat_tests {
             insurance: None,
             source_consensus: None,
             network: TradeLayerMainnet::Bitcoin,
+            anchor: EconomicConfig::genesis_anchor(TradeLayerMainnet::Bitcoin),
             contract: 1.try_into().unwrap(),
             collateral: 7.try_into().unwrap(),
             inverse: false,

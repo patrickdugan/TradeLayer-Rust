@@ -19,6 +19,7 @@ fn config(policy: NativeEntitlementPolicy) -> EconomicConfig {
     EconomicConfig {
         insurance: None,
         network: policy.network,
+        anchor: EconomicConfig::genesis_anchor(policy.network),
         contract: ContractId::try_from(1).unwrap(),
         collateral: p(1),
         inverse: false,
@@ -258,6 +259,7 @@ fn source_execution_composes_native_snapshot_but_forbids_explicit_target_inputs(
     };
     let (mut s, mut c) = ready(TradeLayerMainnet::Bitcoin);
     c.source_consensus = Some(SourceConsensusConfig {
+        zk_verify: None,
         catalog_bootstrap_commitment: None,
         bootstrap_commitment: EconomicState::source_bootstrap_commitment(s.joint()).unwrap(),
         policy: SourceConsensusPolicy::ConservingSequentialV1,
@@ -532,6 +534,6 @@ fn valid_crc_branch_splice_cannot_retroactively_insert_native_input_history() {
             inputs: vec![],
         })
         .unwrap();
-    let forged = replace_embedded(&chain.checkpoint_bytes().unwrap(), &old, &replacement);
+    let forged = replace_embedded(&chain.checkpoint_bytes_v1().unwrap(), &old, &replacement);
     assert!(EconomicChain::from_checkpoint_bytes(&forged, cfg, chain.tip()).is_err());
 }

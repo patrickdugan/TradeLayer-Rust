@@ -54,6 +54,7 @@ fn config(network: TradeLayerMainnet) -> EconomicChainConfig {
             native_entitlements: None,
             insurance: None,
             network,
+            anchor: EconomicConfig::genesis_anchor(network),
             contract: ContractId::try_from(1).unwrap(),
             collateral: p(),
             inverse: false,
@@ -213,6 +214,7 @@ fn actual_catalog_state() -> EconomicState {
     let owners = SourceCatalogOwners::new(properties, clearlists);
     let mut economics = base.config().economics.clone();
     economics.source_consensus = Some(SourceConsensusConfig {
+        zk_verify: None,
         bootstrap_commitment: EconomicState::source_bootstrap_commitment(&joint).unwrap(),
         policy: SourceConsensusPolicy::ConservingSequentialV1,
         catalog_bootstrap_commitment: Some(bootstrap_commitment(

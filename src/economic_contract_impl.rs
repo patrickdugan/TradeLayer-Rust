@@ -461,19 +461,21 @@ impl EconomicState {
         }
         Ok(())
     }
-    fn verify_contract_binding(&self) -> Result<()> {
+    /// Complete audit of the accepted-contract journal. Returns the replayed
+    /// state when it re-executed the frames, so the next block can extend it.
+    fn verify_contract_binding_full(&self) -> Result<Option<Box<EconomicState>>> {
         let Some(config) = &self.config.contract_binding else {
             return if self.contract_binding == ContractBindingState::default()
                 && !self.replaying_contract_history
             {
-                Ok(())
+                Ok(None)
             } else {
                 Err(EconomicError::Invariant)
             };
         };
         self.contract_record_budget()?;
         if contract_bootstrap_hash(&self.contract_binding.bootstrap) != config.bootstrap_commitment
-            || self.contract_binding.frames.len() as u64 != self.finalized_height().unwrap_or(0)
+            || self.contract_binding.frames.len() as u64 != self.applied_blocks()
         {
             return Err(EconomicError::Invariant);
         }
@@ -481,8 +483,8 @@ impl EconomicState {
         for (index, contract) in self.contract_binding.contracts.iter().enumerate() {
             if contract.definition.id.get() as usize != index + 1
                 || !ids.insert(contract.creation_txid)
-                || contract.height == 0
-                || contract.height > self.finalized_height().unwrap_or(0)
+                || contract.height <= self.config.anchor.height
+                || contract.height > self.tip_height()
             {
                 return Err(EconomicError::Invariant);
             }
@@ -491,7 +493,8 @@ impl EconomicState {
             }
         }
         for (index, frame) in self.contract_binding.frames.iter().enumerate() {
-            if frame.height != index as u64 + 1 || frame.inputs.len() > MAX_ECONOMIC_INPUTS {
+            if frame.height != self.frame_height(index) || frame.inputs.len() > MAX_ECONOMIC_INPUTS
+            {
                 return Err(EconomicError::Invariant);
             }
         }
@@ -502,7 +505,7 @@ impl EconomicState {
             || self.catalog_inner_source_verified
             || self.config.source_consensus.is_some()
         {
-            return Ok(());
+            return Ok(None);
         }
         let bootstrap = self
             .decode_joint_bootstrap(&self.contract_binding.bootstrap)
@@ -514,9 +517,11 @@ impl EconomicState {
             if bootstrap != self.joint || !self.contract_binding.contracts.is_empty() {
                 return Err(EconomicError::Invariant);
             }
-            return Ok(());
+            return Ok(None);
         }
         let mut replay = Self::from_joint_unverified(self.config.clone(), bootstrap)?;
+        // The replay is the reference execution: it audits every block completely.
+        replay.audit.policy = AuditPolicy::EveryBlock;
         replay.replaying_contract_history = true;
         for frame in &self.contract_binding.frames {
             replay.apply_block_unverified(frame.height, frame.inputs.clone())?;
@@ -525,6 +530,6 @@ impl EconomicState {
         if replay != *self {
             return Err(EconomicError::Invariant);
         }
-        Ok(())
+        Ok(Some(Box::new(replay)))
     }
 }
