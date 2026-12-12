@@ -5137,4 +5137,279 @@ theorem native_locate_reports_exact_indexed_presence
         simp [nativeLocateResult, nativeIndexedKeyMatches, atIndex]
       · simp [nativeLocateResult, nativeIndexedKeyMatches, atIndex, equal]
 
+
+/-!
+## Stage 22: Espresso Vault accounting, one-time PQSB reservation, and namespace isolation
+
+This section proves abstract conservation, lifecycle monotonicity, one-time
+PQSB pool reservation stickiness across reorgs, and per-network namespace
+isolation for the Bitcoin-only TradeLayer Espresso Vault accounting model
+(`src/espresso_vault.rs`). Real Bitcoin script execution, SHA-256 digests,
+Rust BTreeMap ordering, and external PQSB co-authorization security remain
+external to this Lean model.
+-/
+
+def maxBtcSats : Nat := 2100000000000000
+
+structure EspressoVaultView where
+  credited : Nat
+  confirmedPayouts : Nat
+  confirmedFees : Nat
+  available : Nat
+  reserved : Nat
+  pending : Nat
+  remainingReserve : Nat
+
+def EspressoVaultConserved (v : EspressoVaultView) : Prop :=
+  v.credited = v.confirmedPayouts + v.confirmedFees + v.remainingReserve ∧
+  v.remainingReserve = v.available + v.reserved + v.pending ∧
+  v.credited ≤ maxBtcSats
+
+def espressoEmptyVault : EspressoVaultView :=
+  { credited := 0, confirmedPayouts := 0, confirmedFees := 0,
+    available := 0, reserved := 0, pending := 0, remainingReserve := 0 }
+
+theorem espresso_empty_vault_conserved :
+    EspressoVaultConserved espressoEmptyVault := by
+  simp [EspressoVaultConserved, espressoEmptyVault, maxBtcSats]
+
+def espressoCreditDeposit (v : EspressoVaultView) (amount : Nat) : EspressoVaultView :=
+  { v with
+    credited := v.credited + amount,
+    available := v.available + amount,
+    remainingReserve := v.remainingReserve + amount }
+
+theorem espresso_deposit_preserves_conservation
+    (v : EspressoVaultView) (amount : Nat)
+    (good : EspressoVaultConserved v)
+    (fits : v.credited + amount ≤ maxBtcSats) :
+    EspressoVaultConserved (espressoCreditDeposit v amount) := by
+  rcases good with ⟨hSupply, hLiab, _⟩
+  refine ⟨?_, ?_, fits⟩
+  · dsimp [espressoCreditDeposit]
+    omega
+  · dsimp [espressoCreditDeposit]
+    omega
+
+def espressoReserveCollateral (v : EspressoVaultView) (amount : Nat) : EspressoVaultView :=
+  { v with
+    available := v.available - amount,
+    reserved := v.reserved + amount }
+
+theorem espresso_reserve_collateral_preserves_conservation
+    (v : EspressoVaultView) (amount : Nat)
+    (good : EspressoVaultConserved v)
+    (funded : amount ≤ v.available) :
+    EspressoVaultConserved (espressoReserveCollateral v amount) ∧
+    (espressoReserveCollateral v amount).available +
+      (espressoReserveCollateral v amount).reserved =
+      v.available + v.reserved := by
+  rcases good with ⟨hSupply, hLiab, hCap⟩
+  refine ⟨⟨?_, ?_, hCap⟩, ?_⟩
+  · dsimp [espressoReserveCollateral]
+    omega
+  · dsimp [espressoReserveCollateral]
+    omega
+  · dsimp [espressoReserveCollateral]
+    omega
+
+def espressoReleaseCollateral (v : EspressoVaultView) (amount : Nat) : EspressoVaultView :=
+  { v with
+    available := v.available + amount,
+    reserved := v.reserved - amount }
+
+theorem espresso_release_collateral_preserves_conservation
+    (v : EspressoVaultView) (amount : Nat)
+    (good : EspressoVaultConserved v)
+    (funded : amount ≤ v.reserved) :
+    EspressoVaultConserved (espressoReleaseCollateral v amount) ∧
+    (espressoReleaseCollateral v amount).available +
+      (espressoReleaseCollateral v amount).reserved =
+      v.available + v.reserved := by
+  rcases good with ⟨hSupply, hLiab, hCap⟩
+  refine ⟨⟨?_, ?_, hCap⟩, ?_⟩
+  · dsimp [espressoReleaseCollateral]
+    omega
+  · dsimp [espressoReleaseCollateral]
+    omega
+  · dsimp [espressoReleaseCollateral]
+    omega
+
+theorem espresso_available_transfer_preserves_total
+    (participants : List Nat) (avail : Nat → Nat)
+    (sender recipient amount : Nat)
+    (unique : participants.Nodup)
+    (senderIn : sender ∈ participants)
+    (recipientIn : recipient ∈ participants)
+    (distinct : sender ≠ recipient)
+    (funded : amount ≤ avail sender) :
+    columnTotal participants (columnMove avail sender recipient amount) =
+      columnTotal participants avail :=
+  column_move_preserves_total participants avail sender recipient amount
+    unique senderIn recipientIn distinct funded
+
+def espressoPrepareEpoch (v : EspressoVaultView) (payout fee : Nat) : EspressoVaultView :=
+  { v with
+    available := v.available - (payout + fee),
+    pending := v.pending + (payout + fee) }
+
+theorem espresso_prepare_epoch_preserves_conservation
+    (v : EspressoVaultView) (payout fee : Nat)
+    (good : EspressoVaultConserved v)
+    (funded : payout + fee ≤ v.available) :
+    EspressoVaultConserved (espressoPrepareEpoch v payout fee) := by
+  rcases good with ⟨hSupply, hLiab, hCap⟩
+  refine ⟨?_, ?_, hCap⟩
+  · dsimp [espressoPrepareEpoch]
+    omega
+  · dsimp [espressoPrepareEpoch]
+    omega
+
+def espressoConfirmEpochRollover
+    (v : EspressoVaultView) (funding payout fee residual : Nat) : EspressoVaultView :=
+  { v with
+    confirmedPayouts := v.confirmedPayouts + payout,
+    confirmedFees := v.confirmedFees + fee,
+    pending := v.pending - (payout + fee),
+    remainingReserve := v.remainingReserve - funding + residual }
+
+theorem espresso_confirm_epoch_rollover_preserves_conservation
+    (v : EspressoVaultView) (funding payout fee residual : Nat)
+    (good : EspressoVaultConserved v)
+    (exactRollover : funding = payout + fee + residual)
+    (utxoAvailable : funding ≤ v.remainingReserve)
+    (pendingCovers : payout + fee ≤ v.pending) :
+    EspressoVaultConserved (espressoConfirmEpochRollover v funding payout fee residual) := by
+  rcases good with ⟨hSupply, hLiab, hCap⟩
+  refine ⟨?_, ?_, hCap⟩
+  · dsimp [espressoConfirmEpochRollover]
+    omega
+  · dsimp [espressoConfirmEpochRollover]
+    omega
+
+def espressoReorgUnconfirmEpoch
+    (v : EspressoVaultView) (funding payout fee residual : Nat) : EspressoVaultView :=
+  { v with
+    confirmedPayouts := v.confirmedPayouts - payout,
+    confirmedFees := v.confirmedFees - fee,
+    pending := v.pending + (payout + fee),
+    remainingReserve := v.remainingReserve - residual + funding }
+
+theorem espresso_reorg_unconfirm_epoch_preserves_conservation
+    (v : EspressoVaultView) (funding payout fee residual : Nat)
+    (good : EspressoVaultConserved v)
+    (exactRollover : funding = payout + fee + residual)
+    (payoutsCover : payout ≤ v.confirmedPayouts)
+    (feesCover : fee ≤ v.confirmedFees)
+    (residualPresent : residual ≤ v.remainingReserve) :
+    EspressoVaultConserved (espressoReorgUnconfirmEpoch v funding payout fee residual) := by
+  rcases good with ⟨hSupply, hLiab, hCap⟩
+  refine ⟨?_, ?_, hCap⟩
+  · dsimp [espressoReorgUnconfirmEpoch]
+    omega
+  · dsimp [espressoReorgUnconfirmEpoch]
+    omega
+
+/-- Six explicit TradeLayer Espresso withdrawal lifecycle states. -/
+inductive EspressoWithdrawalPhase where
+  | prepared
+  | proofVerified
+  | policyApproved
+  | authorized
+  | confirmed
+  | reconciled
+  deriving DecidableEq
+
+def espressoPhaseRank : EspressoWithdrawalPhase → Nat
+  | .prepared => 0
+  | .proofVerified => 1
+  | .policyApproved => 2
+  | .authorized => 3
+  | .confirmed => 4
+  | .reconciled => 5
+
+inductive EspressoForwardStep : EspressoWithdrawalPhase → EspressoWithdrawalPhase → Prop where
+  | verifyProof : EspressoForwardStep .prepared .proofVerified
+  | approvePolicy : EspressoForwardStep .proofVerified .policyApproved
+  | recordAuthorization : EspressoForwardStep .policyApproved .authorized
+  | confirmOnChain : EspressoForwardStep .authorized .confirmed
+  | reconcileReserve : EspressoForwardStep .confirmed .reconciled
+
+theorem espresso_forward_step_strictly_increases_rank
+    (a b : EspressoWithdrawalPhase)
+    (step : EspressoForwardStep a b) :
+    espressoPhaseRank b = espressoPhaseRank a + 1 := by
+  cases step <;> rfl
+
+theorem espresso_cannot_skip_proof_to_authorized :
+    ¬ EspressoForwardStep .prepared .authorized := by
+  intro h
+  cases h
+
+theorem espresso_cannot_skip_policy_to_authorized :
+    ¬ EspressoForwardStep .proofVerified .authorized := by
+  intro h
+  cases h
+
+/-- One-time PQSB commitment-pool reservation stickiness across Bitcoin reorgs. -/
+inductive PqsbPoolSlot where
+  | free
+  | reserved (fingerprint : Nat)
+  | confirmed (fingerprint : Nat)
+  | quarantined
+  deriving DecidableEq
+
+def pqsbReserveSlot (slot : PqsbPoolSlot) (fp : Nat) : Option PqsbPoolSlot :=
+  match slot with
+  | .free => some (.reserved fp)
+  | .reserved prior => if prior = fp then some (.reserved prior) else none
+  | .confirmed prior => if prior = fp then some (.confirmed prior) else none
+  | .quarantined => none
+
+def pqsbOnReorg (slot : PqsbPoolSlot) : PqsbPoolSlot :=
+  match slot with
+  | .confirmed fp => .reserved fp
+  | other => other
+
+theorem pqsb_reorg_never_frees_confirmed (fp : Nat) :
+    pqsbOnReorg (.confirmed fp) ≠ .free := by
+  simp [pqsbOnReorg]
+
+theorem pqsb_reorg_rejects_conflicting_fingerprint
+    (fp fp' : Nat) (conflict : fp' ≠ fp) :
+    pqsbReserveSlot (pqsbOnReorg (.confirmed fp)) fp' = none := by
+  have neq : fp ≠ fp' := Ne.symm conflict
+  simp [pqsbOnReorg, pqsbReserveSlot, neq]
+
+theorem pqsb_reorg_allows_idempotent_rebroadcast (fp : Nat) :
+    pqsbReserveSlot (pqsbOnReorg (.confirmed fp)) fp = some (.reserved fp) := by
+  simp [pqsbOnReorg, pqsbReserveSlot]
+
+theorem pqsb_quarantined_rejects_all (fp : Nat) :
+    pqsbReserveSlot .quarantined fp = none := by
+  rfl
+
+/-- Separate Bitcoin network accounting namespaces (`regtest` vs `signet`). -/
+inductive EspressoNetwork where
+  | regtest
+  | signet
+  deriving DecidableEq
+
+def EspressoNamespacedLedger := EspressoNetwork → EspressoVaultView
+
+def espressoUpdateNetwork
+    (ledger : EspressoNamespacedLedger)
+    (net : EspressoNetwork)
+    (next : EspressoVaultView) : EspressoNamespacedLedger :=
+  fun query => if query = net then next else ledger query
+
+theorem espresso_network_isolation
+    (ledger : EspressoNamespacedLedger)
+    (netA netB : EspressoNetwork)
+    (next : EspressoVaultView)
+    (separate : netA ≠ netB) :
+    espressoUpdateNetwork ledger netA next netB = ledger netB := by
+  have neq : netB ≠ netA := Ne.symm separate
+  simp [espressoUpdateNetwork, neq]
+
 end TradeLayerFormal

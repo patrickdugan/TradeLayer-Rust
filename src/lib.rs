@@ -62,6 +62,7 @@ pub mod economic_reporting; // Exact immutable execution reports from the verifi
 pub mod economic_spot_prices; // Exact directed fill prices and VWAP from the original owner.
 pub mod economic_state_oracle; // Canonical sole-owner export for an external proof-checking consumer.
 pub mod economic_validity; // Actual immutable owner reads for source rules.
+pub mod espresso_vault; // Dependency-free Espresso Vaults accounting, settlement statements & co-auth lifecycle.
 pub mod execution; // Prototype unified registry+ledger replay; input unverified.
 pub mod funding; // Fractional source funding math and conserving payment plans.
 pub mod funding_audit; // Stage 24B read-only signed funding and conservation projections.
