@@ -1,0 +1,1343 @@
+{
+  "espresso_vaults_interface_version": "espresso-vaults/v1",
+  "qualification": {
+    "full_tradelayer_economic_validity_proved": false,
+    "post_quantum_certified": false,
+    "production_qualified": false,
+    "public_signet_broadcast_approved": false,
+    "security_qualification": "UNVERIFIED"
+  },
+  "rpc_version": "tl-espresso-rpc/v1",
+  "schema": "tl-espresso-rpc-compatibility-vectors/v1",
+  "vectors": [
+    {
+      "expected_http_status": 401,
+      "expected_response": {
+        "error": {
+          "code": -32001,
+          "message": "missing or invalid Bearer authentication token"
+        },
+        "id": null,
+        "jsonrpc": "2.0"
+      },
+      "name": "neg_unauthenticated_401",
+      "request": {
+        "id": 1,
+        "jsonrpc": "2.0",
+        "method": "tl_getespressocapabilities",
+        "params": {}
+      },
+      "role": "none"
+    },
+    {
+      "expected_http_status": 403,
+      "expected_response": {
+        "error": {
+          "code": -32003,
+          "data": {
+            "error_code": "FORBIDDEN_READ_ONLY_TOKEN"
+          },
+          "message": "method 'tl_createespressovault' requires operator Bearer token"
+        },
+        "id": 2,
+        "jsonrpc": "2.0"
+      },
+      "name": "neg_read_role_cannot_create_vault_403",
+      "request": {
+        "id": 2,
+        "jsonrpc": "2.0",
+        "method": "tl_createespressovault",
+        "params": {
+          "network": "bitcoin-regtest"
+        }
+      },
+      "role": "read"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "error": {
+          "code": -32602,
+          "data": {
+            "error_code": "KEY_MATERIAL_FORBIDDEN_IN_TRADELAYER_RPC"
+          },
+          "message": "forbidden key/secret material field 'private_key': key management must remain external to TradeLayer"
+        },
+        "id": 3,
+        "jsonrpc": "2.0"
+      },
+      "name": "neg_forbidden_private_key_field",
+      "request": {
+        "id": 3,
+        "jsonrpc": "2.0",
+        "method": "tl_createespressovault",
+        "params": {
+          "network": "bitcoin-regtest",
+          "private_key": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "role": "operator"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "error": {
+          "code": -32602,
+          "data": {
+            "error_code": "UNSUPPORTED_NETWORK"
+          },
+          "message": "UnsupportedNetwork"
+        },
+        "id": 4,
+        "jsonrpc": "2.0"
+      },
+      "name": "neg_unsupported_non_bitcoin_network",
+      "request": {
+        "id": 4,
+        "jsonrpc": "2.0",
+        "method": "tl_createespressovault",
+        "params": {
+          "counted_ops": 201,
+          "dispute_window_blocks": 6,
+          "initial_commitment_pool_digest": "c02f122c62eea7331367cde1afcaa4cce1e7383d9c8992eb13b3f5f5fd4015ad",
+          "initial_script_pubkey_hex": "0020163bfceeacd9adfa8e1a0800b8f1c462e92a5a5db08b8641b0853df06ac514c4",
+          "max_fee_sats": 10000,
+          "max_reserve_age_blocks": 6,
+          "min_confirmations": 1,
+          "network": "litecoin-mainnet",
+          "policy_profile": "utxoref-espresso-pqsb-v1",
+          "pqsb_layout": "pqsb_l64",
+          "vault_id": "bad_ltc",
+          "witness_script_bytes": 2686,
+          "witness_stack_items": 44
+        }
+      },
+      "role": "operator"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "id": 5,
+        "jsonrpc": "2.0",
+        "result": {
+          "authentication": {
+            "key_management": "external_to_tradelayer",
+            "loopback_only_default": true,
+            "read_and_operator_roles": true,
+            "scheme": "bearer"
+          },
+          "bitcoin_only": true,
+          "bounds": {
+            "max_consensus_block_weight": 4000000,
+            "max_consensus_p2wsh_item_bytes": 520,
+            "max_consensus_p2wsh_script_bytes": 10000,
+            "max_consensus_p2wsh_witness_items": 1000,
+            "max_funding_utxos_per_epoch": 32,
+            "max_json_depth": 12,
+            "max_money_sats": 2100000000000000,
+            "max_payouts_per_epoch": 64,
+            "max_request_bytes": 65536,
+            "max_script_ops_consensus": 201,
+            "max_standard_p2wsh_script_bytes": 3600,
+            "max_standard_p2wsh_witness_items": 100,
+            "min_dust_sats": 330
+          },
+          "default_custody_profile": "utxoref-taproot-v2",
+          "espresso_vaults_interface_version": "espresso-vaults/v1",
+          "lifecycle_states": [
+            "prepared",
+            "proof_verified",
+            "policy_approved",
+            "authorized",
+            "confirmed",
+            "reconciled"
+          ],
+          "methods": [
+            "tl_getespressocapabilities",
+            "tl_createespressovault",
+            "tl_getespressovault",
+            "tl_getespressobalance",
+            "tl_getespressodeposits",
+            "tl_prepareespressowithdrawal",
+            "tl_getespressosettlementproof",
+            "tl_requestespressocosign",
+            "tl_getespressocosignstatus",
+            "tl_getespressowithdrawalstatus",
+            "tl_getespressoreconciliation"
+          ],
+          "qualification": {
+            "full_tradelayer_economic_validity_proved": false,
+            "post_quantum_certified": false,
+            "production_qualified": false,
+            "public_signet_broadcast_approved": false,
+            "security_qualification": "UNVERIFIED"
+          },
+          "rpc_version": "tl-espresso-rpc/v1",
+          "signet_policy": {
+            "broadcast_allowed": false,
+            "custom_signet_miner_direct_testing_permitted": true,
+            "read_only": true,
+            "scope_gate_status": "PUBLIC_SIGNET_READ_ONLY_CUSTOM_BIP325_SIGNET_ENABLED"
+          },
+          "statement_schema": "tl-espresso-withdrawal-epoch-statement/v1",
+          "supported_networks": [
+            "bitcoin-regtest",
+            "bitcoin-signet",
+            "bitcoin-signet-custom"
+          ],
+          "supported_profiles": [
+            "utxoref-taproot-v2",
+            "utxoref-espresso-pqsb-v1",
+            "utxoref-espresso-inline-m1-v1"
+          ],
+          "test_fixture_driver_methods": [
+            "tl_espresso_approve_policy",
+            "tl_espresso_handle_reorg",
+            "tl_espresso_observe_deposit",
+            "tl_espresso_reconcile_epoch",
+            "tl_espresso_record_confirmation",
+            "tl_espresso_record_proof_verdict",
+            "tl_espresso_record_restart",
+            "tl_espresso_release_collateral",
+            "tl_espresso_reserve_collateral",
+            "tl_espresso_transfer_balance",
+            "tl_espresso_verify_deposit_merkle"
+          ],
+          "test_fixture_mode": true
+        }
+      },
+      "name": "01_tl_getespressocapabilities",
+      "request": {
+        "id": 5,
+        "jsonrpc": "2.0",
+        "method": "tl_getespressocapabilities",
+        "params": {}
+      },
+      "role": "read"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "id": 6,
+        "jsonrpc": "2.0",
+        "result": {
+          "active_utxo_count": 0,
+          "active_utxos": [],
+          "counted_ops": 201,
+          "deposit_count": 0,
+          "dispute_window_blocks": 6,
+          "epoch_count": 0,
+          "espresso_vaults_interface_version": "espresso-vaults/v1",
+          "initial_commitment_pool_digest": "c02f122c62eea7331367cde1afcaa4cce1e7383d9c8992eb13b3f5f5fd4015ad",
+          "initial_script_pubkey_hex": "0020163bfceeacd9adfa8e1a0800b8f1c462e92a5a5db08b8641b0853df06ac514c4",
+          "inline_pqsb_guardian_enforced_by_consensus": false,
+          "last_observed_height": 0,
+          "max_fee_sats": 10000,
+          "max_reserve_age_blocks": 6,
+          "merkle_verified_deposit_count": 0,
+          "min_confirmations": 1,
+          "network": "bitcoin-regtest",
+          "policy_digest": "3df3d3699ac549d250d203eb2013b61359db88364714524240391759d1f62350",
+          "policy_profile": "utxoref-espresso-pqsb-v1",
+          "pqsb_layout": "pqsb_l64_2686b_201ops_separated_domain",
+          "public_broadcast_permitted": true,
+          "qualification": {
+            "covenant_cross_input_binding_enforced": false,
+            "full_tradelayer_economic_validity_proved": false,
+            "post_quantum_certified": false,
+            "production_qualified": false,
+            "public_signet_broadcast_approved": false,
+            "security_qualification": "UNVERIFIED"
+          },
+          "remaining_reserve_sats": 0,
+          "reorg_count": 0,
+          "requires_miner_direct_inclusion": false,
+          "restart_count": 0,
+          "rpc_version": "tl-espresso-rpc/v1",
+          "total_confirmed_fees_sats": 0,
+          "total_confirmed_withdrawals_sats": 0,
+          "total_credited_deposits_sats": 0,
+          "vault_id": "compat_v1",
+          "witness_script_bytes": 2686,
+          "witness_stack_items": 44
+        }
+      },
+      "name": "02_tl_createespressovault",
+      "request": {
+        "id": 6,
+        "jsonrpc": "2.0",
+        "method": "tl_createespressovault",
+        "params": {
+          "counted_ops": 201,
+          "dispute_window_blocks": 6,
+          "initial_commitment_pool_digest": "c02f122c62eea7331367cde1afcaa4cce1e7383d9c8992eb13b3f5f5fd4015ad",
+          "initial_script_pubkey_hex": "0020163bfceeacd9adfa8e1a0800b8f1c462e92a5a5db08b8641b0853df06ac514c4",
+          "max_fee_sats": 10000,
+          "max_reserve_age_blocks": 6,
+          "min_confirmations": 1,
+          "network": "bitcoin-regtest",
+          "policy_profile": "utxoref-espresso-pqsb-v1",
+          "pqsb_layout": "pqsb_l64_2686b_201ops_separated_domain",
+          "vault_id": "compat_v1",
+          "witness_script_bytes": 2686,
+          "witness_stack_items": 44
+        }
+      },
+      "role": "operator"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "id": 7,
+        "jsonrpc": "2.0",
+        "result": {
+          "active_utxo_count": 0,
+          "active_utxos": [],
+          "counted_ops": 201,
+          "deposit_count": 0,
+          "dispute_window_blocks": 6,
+          "epoch_count": 0,
+          "espresso_vaults_interface_version": "espresso-vaults/v1",
+          "initial_commitment_pool_digest": "c02f122c62eea7331367cde1afcaa4cce1e7383d9c8992eb13b3f5f5fd4015ad",
+          "initial_script_pubkey_hex": "0020163bfceeacd9adfa8e1a0800b8f1c462e92a5a5db08b8641b0853df06ac514c4",
+          "inline_pqsb_guardian_enforced_by_consensus": false,
+          "last_observed_height": 0,
+          "max_fee_sats": 10000,
+          "max_reserve_age_blocks": 6,
+          "merkle_verified_deposit_count": 0,
+          "min_confirmations": 1,
+          "network": "bitcoin-regtest",
+          "policy_digest": "3df3d3699ac549d250d203eb2013b61359db88364714524240391759d1f62350",
+          "policy_profile": "utxoref-espresso-pqsb-v1",
+          "pqsb_layout": "pqsb_l64_2686b_201ops_separated_domain",
+          "public_broadcast_permitted": true,
+          "qualification": {
+            "covenant_cross_input_binding_enforced": false,
+            "full_tradelayer_economic_validity_proved": false,
+            "post_quantum_certified": false,
+            "production_qualified": false,
+            "public_signet_broadcast_approved": false,
+            "security_qualification": "UNVERIFIED"
+          },
+          "remaining_reserve_sats": 0,
+          "reorg_count": 0,
+          "requires_miner_direct_inclusion": false,
+          "restart_count": 0,
+          "rpc_version": "tl-espresso-rpc/v1",
+          "total_confirmed_fees_sats": 0,
+          "total_confirmed_withdrawals_sats": 0,
+          "total_credited_deposits_sats": 0,
+          "vault_id": "compat_v1",
+          "witness_script_bytes": 2686,
+          "witness_stack_items": 44
+        }
+      },
+      "name": "03_tl_getespressovault",
+      "request": {
+        "id": 7,
+        "jsonrpc": "2.0",
+        "method": "tl_getespressovault",
+        "params": {
+          "network": "bitcoin-regtest",
+          "vault_id": "compat_v1"
+        }
+      },
+      "role": "read"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "id": 8,
+        "jsonrpc": "2.0",
+        "result": {
+          "account_id": "alice",
+          "amount_sats": 500000,
+          "block_hash": "33f03f1a76087975a881d5dd0157615f2c1847c2a16aae5834b639379e94e918",
+          "block_height": 105,
+          "commitment_pool_digest": "c02f122c62eea7331367cde1afcaa4cce1e7383d9c8992eb13b3f5f5fd4015ad",
+          "confirmations": 1,
+          "credited_at_height": 105,
+          "deposit_id": "cdep_1",
+          "observed_at_height": 105,
+          "outpoint": "63e33133bdfa87a12f5e8de306b1f4d01ce29b91c3ede729735d6afd985c8064:0",
+          "script_pubkey_hex": "0020163bfceeacd9adfa8e1a0800b8f1c462e92a5a5db08b8641b0853df06ac514c4",
+          "status": "credited",
+          "txid": "63e33133bdfa87a12f5e8de306b1f4d01ce29b91c3ede729735d6afd985c8064",
+          "vout": 0
+        }
+      },
+      "name": "fixture_observe_deposit",
+      "request": {
+        "id": 8,
+        "jsonrpc": "2.0",
+        "method": "tl_espresso_observe_deposit",
+        "params": {
+          "account_id": "alice",
+          "amount_sats": 500000,
+          "block_hash": "33f03f1a76087975a881d5dd0157615f2c1847c2a16aae5834b639379e94e918",
+          "block_height": 105,
+          "commitment_pool_digest": "c02f122c62eea7331367cde1afcaa4cce1e7383d9c8992eb13b3f5f5fd4015ad",
+          "current_height": 105,
+          "deposit_id": "cdep_1",
+          "network": "bitcoin-regtest",
+          "script_pubkey_hex": "0020163bfceeacd9adfa8e1a0800b8f1c462e92a5a5db08b8641b0853df06ac514c4",
+          "txid": "63e33133bdfa87a12f5e8de306b1f4d01ce29b91c3ede729735d6afd985c8064",
+          "vault_id": "compat_v1",
+          "vout": 0
+        }
+      },
+      "role": "operator"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "id": 9,
+        "jsonrpc": "2.0",
+        "result": {
+          "deposit_count": 1,
+          "deposits": [
+            {
+              "account_id": "alice",
+              "amount_sats": 500000,
+              "block_hash": "33f03f1a76087975a881d5dd0157615f2c1847c2a16aae5834b639379e94e918",
+              "block_height": 105,
+              "commitment_pool_digest": "c02f122c62eea7331367cde1afcaa4cce1e7383d9c8992eb13b3f5f5fd4015ad",
+              "confirmations": 1,
+              "credited_at_height": 105,
+              "deposit_id": "cdep_1",
+              "observed_at_height": 105,
+              "outpoint": "63e33133bdfa87a12f5e8de306b1f4d01ce29b91c3ede729735d6afd985c8064:0",
+              "script_pubkey_hex": "0020163bfceeacd9adfa8e1a0800b8f1c462e92a5a5db08b8641b0853df06ac514c4",
+              "status": "credited",
+              "txid": "63e33133bdfa87a12f5e8de306b1f4d01ce29b91c3ede729735d6afd985c8064",
+              "vout": 0
+            }
+          ],
+          "network": "bitcoin-regtest",
+          "qualification": {
+            "covenant_cross_input_binding_enforced": false,
+            "full_tradelayer_economic_validity_proved": false,
+            "post_quantum_certified": false,
+            "production_qualified": false,
+            "public_signet_broadcast_approved": false,
+            "security_qualification": "UNVERIFIED"
+          },
+          "total_credited_deposits_sats": 500000,
+          "vault_id": "compat_v1"
+        }
+      },
+      "name": "04_tl_getespressodeposits",
+      "request": {
+        "id": 9,
+        "jsonrpc": "2.0",
+        "method": "tl_getespressodeposits",
+        "params": {
+          "network": "bitcoin-regtest",
+          "vault_id": "compat_v1"
+        }
+      },
+      "role": "read"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "id": 10,
+        "jsonrpc": "2.0",
+        "result": {
+          "account": {
+            "account_id": "alice",
+            "available_collateral_sats": 500000,
+            "confirmed_withdrawal_sats": 0,
+            "pending_withdrawal_sats": 0,
+            "reserved_obligations_sats": 0,
+            "total_live_liability_sats": 500000
+          },
+          "network": "bitcoin-regtest",
+          "qualification": {
+            "covenant_cross_input_binding_enforced": false,
+            "full_tradelayer_economic_validity_proved": false,
+            "post_quantum_certified": false,
+            "production_qualified": false,
+            "public_signet_broadcast_approved": false,
+            "security_qualification": "UNVERIFIED"
+          },
+          "vault_id": "compat_v1"
+        }
+      },
+      "name": "05_tl_getespressobalance",
+      "request": {
+        "id": 10,
+        "jsonrpc": "2.0",
+        "method": "tl_getespressobalance",
+        "params": {
+          "account_id": "alice",
+          "network": "bitcoin-regtest",
+          "vault_id": "compat_v1"
+        }
+      },
+      "role": "read"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "id": 11,
+        "jsonrpc": "2.0",
+        "result": {
+          "coauth": null,
+          "confirmed_block_hash": null,
+          "confirmed_height": null,
+          "confirmed_txid": null,
+          "epoch_id": 1,
+          "fee_payer_account": "alice",
+          "fee_sats": 2500,
+          "funding_outpoints": [
+            {
+              "outpoint": "63e33133bdfa87a12f5e8de306b1f4d01ce29b91c3ede729735d6afd985c8064:0",
+              "txid": "63e33133bdfa87a12f5e8de306b1f4d01ce29b91c3ede729735d6afd985c8064",
+              "vout": 0
+            }
+          ],
+          "funding_total_sats": 500000,
+          "payout_total_sats": 200000,
+          "payouts": [
+            {
+              "account_id": "alice",
+              "amount_sats": 200000,
+              "destination_address": "bcrt1qcompat00000000000000000000000000000",
+              "destination_script_pubkey_hex": "00146942acd3364f3af89a29ccced660a8e2c80ee0f2",
+              "request_id": "cwd_1"
+            }
+          ],
+          "qualification": {
+            "covenant_cross_input_binding_enforced": false,
+            "full_tradelayer_economic_validity_proved": false,
+            "post_quantum_certified": false,
+            "production_qualified": false,
+            "public_signet_broadcast_approved": false,
+            "security_qualification": "UNVERIFIED"
+          },
+          "reorg_count": 0,
+          "residual": {
+            "amount_sats": 297500,
+            "destination_commitment_pool_digest": "2af03d4f018689fc1c6a55596465328444be8f975dd4ea43c19dc9f9e2c57e66",
+            "destination_domain_id": "compat_pool_2",
+            "destination_script_pubkey_hex": "002026b27eafbe20c21482fd9ea87e429efb190d2bee4aca16884de9bc3b0b27782c"
+          },
+          "state": "prepared",
+          "statement": {
+            "checkpoint": {
+              "checkpoint_hash": "f237030323324a20a9cc81cd28630a1d815b166ef93e1d82ee0c5eb0cd589912",
+              "finalized_height": 106,
+              "ledger_snapshot_hash": "f2eb1cc9a6900388e822825bad922a396098de55b50d3920c7aa771f14d18ac4",
+              "signer_key_id": "tl_cp_key_1",
+              "state_root_hex": "601fc56ee75aa1af05e6898578097fec85e7d15f24e734e55d7c51f7188d6f8e"
+            },
+            "claims": {
+              "deposit_merkle_inclusion_verified": false,
+              "ledger_replay_economic_validity_verified": true,
+              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings; ledger_replay_economic_validity_verified confirms real tradelayer_core::ledger::Ledger replay bisimulation and conservation; deposit_merkle_inclusion_verified confirms 80-byte Bitcoin/Signet header + SHA-256d Merkle branches; full multi-block succinct chain ZK economic validity remains false.",
+              "tradelayer_economic_validity_verified": false,
+              "tradelayer_ledger_snapshot_sha256": "eb06c39ee3258ab3c4dedd152c9a522ce602681842e0a3759ea1b23ac65454af",
+              "utxoref_conformance_verified": false
+            },
+            "epoch_id": 1,
+            "fee_sats": 2500,
+            "funding_root": "f604ae828887c45e55cdaa9a175bcfd44cecf7e524f9d9ae1e2225f32332f907",
+            "funding_total_sats": 500000,
+            "network": "bitcoin-regtest",
+            "outputs_hash": "fecf8f657a7c6201619f2b984d96b8d1ba2095a6a7fa37166566a3bdb381bf31",
+            "payout_root": "e212d257ff8e46c7b3e33cba98278010fbe245781fb82773f824b0cb41453d4a",
+            "payout_total_sats": 200000,
+            "proof_backend_id": null,
+            "proof_verdict_digest": null,
+            "proposal_digest": "2b1e129d58eb2f10491a75fb86eb2439cb3e6842054ba5b2d98e4b33772c72d3",
+            "qualification": {
+              "covenant_cross_input_binding_enforced": false,
+              "full_tradelayer_economic_validity_proved": false,
+              "post_quantum_certified": false,
+              "production_qualified": false,
+              "public_signet_broadcast_approved": false,
+              "security_qualification": "UNVERIFIED"
+            },
+            "residual": {
+              "amount_sats": 297500,
+              "destination_commitment_pool_digest": "2af03d4f018689fc1c6a55596465328444be8f975dd4ea43c19dc9f9e2c57e66",
+              "destination_domain_id": "compat_pool_2",
+              "destination_script_pubkey_hex": "002026b27eafbe20c21482fd9ea87e429efb190d2bee4aca16884de9bc3b0b27782c"
+            },
+            "schema": "tl-espresso-withdrawal-epoch-statement/v1",
+            "statement_digest": "9624ee48c166bc9eaf49643cc034250d8cc91f6b885060469d0b017810bfa8f1",
+            "statement_id": "tl-espresso:bitcoin-regtest:compat_v1:epoch-1",
+            "vault_id": "compat_v1",
+            "vault_policy_digest": "3df3d3699ac549d250d203eb2013b61359db88364714524240391759d1f62350",
+            "vault_policy_version": "utxoref-espresso-pqsb-v1"
+          }
+        }
+      },
+      "name": "06_tl_prepareespressowithdrawal",
+      "request": {
+        "id": 11,
+        "jsonrpc": "2.0",
+        "method": "tl_prepareespressowithdrawal",
+        "params": {
+          "checkpoint": {
+            "checkpoint_hash": "f237030323324a20a9cc81cd28630a1d815b166ef93e1d82ee0c5eb0cd589912",
+            "finalized_height": 106,
+            "ledger_snapshot_hash": "f2eb1cc9a6900388e822825bad922a396098de55b50d3920c7aa771f14d18ac4",
+            "signer_key_id": "tl_cp_key_1",
+            "state_root_hex": "601fc56ee75aa1af05e6898578097fec85e7d15f24e734e55d7c51f7188d6f8e"
+          },
+          "current_height": 106,
+          "epoch_id": 1,
+          "fee_payer_account": "alice",
+          "fee_sats": 2500,
+          "funding_outpoints": [
+            {
+              "txid": "63e33133bdfa87a12f5e8de306b1f4d01ce29b91c3ede729735d6afd985c8064",
+              "vout": 0
+            }
+          ],
+          "network": "bitcoin-regtest",
+          "payouts": [
+            {
+              "account_id": "alice",
+              "amount_sats": 200000,
+              "destination_address": "bcrt1qcompat00000000000000000000000000000",
+              "destination_script_pubkey_hex": "00146942acd3364f3af89a29ccced660a8e2c80ee0f2",
+              "request_id": "cwd_1"
+            }
+          ],
+          "residual_commitment_pool_digest": "2af03d4f018689fc1c6a55596465328444be8f975dd4ea43c19dc9f9e2c57e66",
+          "residual_domain_id": "compat_pool_2",
+          "residual_script_pubkey_hex": "002026b27eafbe20c21482fd9ea87e429efb190d2bee4aca16884de9bc3b0b27782c",
+          "vault_id": "compat_v1"
+        }
+      },
+      "role": "operator"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "id": 12,
+        "jsonrpc": "2.0",
+        "result": {
+          "coauth": null,
+          "confirmed_block_hash": null,
+          "confirmed_height": null,
+          "confirmed_txid": null,
+          "epoch_id": 1,
+          "fee_payer_account": "alice",
+          "fee_sats": 2500,
+          "funding_outpoints": [
+            {
+              "outpoint": "63e33133bdfa87a12f5e8de306b1f4d01ce29b91c3ede729735d6afd985c8064:0",
+              "txid": "63e33133bdfa87a12f5e8de306b1f4d01ce29b91c3ede729735d6afd985c8064",
+              "vout": 0
+            }
+          ],
+          "funding_total_sats": 500000,
+          "payout_total_sats": 200000,
+          "payouts": [
+            {
+              "account_id": "alice",
+              "amount_sats": 200000,
+              "destination_address": "bcrt1qcompat00000000000000000000000000000",
+              "destination_script_pubkey_hex": "00146942acd3364f3af89a29ccced660a8e2c80ee0f2",
+              "request_id": "cwd_1"
+            }
+          ],
+          "qualification": {
+            "covenant_cross_input_binding_enforced": false,
+            "full_tradelayer_economic_validity_proved": false,
+            "post_quantum_certified": false,
+            "production_qualified": false,
+            "public_signet_broadcast_approved": false,
+            "security_qualification": "UNVERIFIED"
+          },
+          "reorg_count": 0,
+          "residual": {
+            "amount_sats": 297500,
+            "destination_commitment_pool_digest": "2af03d4f018689fc1c6a55596465328444be8f975dd4ea43c19dc9f9e2c57e66",
+            "destination_domain_id": "compat_pool_2",
+            "destination_script_pubkey_hex": "002026b27eafbe20c21482fd9ea87e429efb190d2bee4aca16884de9bc3b0b27782c"
+          },
+          "state": "proof_verified",
+          "statement": {
+            "checkpoint": {
+              "checkpoint_hash": "f237030323324a20a9cc81cd28630a1d815b166ef93e1d82ee0c5eb0cd589912",
+              "finalized_height": 106,
+              "ledger_snapshot_hash": "f2eb1cc9a6900388e822825bad922a396098de55b50d3920c7aa771f14d18ac4",
+              "signer_key_id": "tl_cp_key_1",
+              "state_root_hex": "601fc56ee75aa1af05e6898578097fec85e7d15f24e734e55d7c51f7188d6f8e"
+            },
+            "claims": {
+              "deposit_merkle_inclusion_verified": false,
+              "ledger_replay_economic_validity_verified": true,
+              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings; ledger_replay_economic_validity_verified confirms real tradelayer_core::ledger::Ledger replay bisimulation and conservation; deposit_merkle_inclusion_verified confirms 80-byte Bitcoin/Signet header + SHA-256d Merkle branches; full multi-block succinct chain ZK economic validity remains false.",
+              "tradelayer_economic_validity_verified": false,
+              "tradelayer_ledger_snapshot_sha256": "eb06c39ee3258ab3c4dedd152c9a522ce602681842e0a3759ea1b23ac65454af",
+              "utxoref_conformance_verified": true
+            },
+            "epoch_id": 1,
+            "fee_sats": 2500,
+            "funding_root": "f604ae828887c45e55cdaa9a175bcfd44cecf7e524f9d9ae1e2225f32332f907",
+            "funding_total_sats": 500000,
+            "network": "bitcoin-regtest",
+            "outputs_hash": "fecf8f657a7c6201619f2b984d96b8d1ba2095a6a7fa37166566a3bdb381bf31",
+            "payout_root": "e212d257ff8e46c7b3e33cba98278010fbe245781fb82773f824b0cb41453d4a",
+            "payout_total_sats": 200000,
+            "proof_backend_id": "espressovm_whir_and_sidecar",
+            "proof_verdict_digest": "866551bfdc0eb06fe99e1d892b5ddeb09236cab2c97381661863794ffded6965",
+            "proposal_digest": "2b1e129d58eb2f10491a75fb86eb2439cb3e6842054ba5b2d98e4b33772c72d3",
+            "qualification": {
+              "covenant_cross_input_binding_enforced": false,
+              "full_tradelayer_economic_validity_proved": false,
+              "post_quantum_certified": false,
+              "production_qualified": false,
+              "public_signet_broadcast_approved": false,
+              "security_qualification": "UNVERIFIED"
+            },
+            "residual": {
+              "amount_sats": 297500,
+              "destination_commitment_pool_digest": "2af03d4f018689fc1c6a55596465328444be8f975dd4ea43c19dc9f9e2c57e66",
+              "destination_domain_id": "compat_pool_2",
+              "destination_script_pubkey_hex": "002026b27eafbe20c21482fd9ea87e429efb190d2bee4aca16884de9bc3b0b27782c"
+            },
+            "schema": "tl-espresso-withdrawal-epoch-statement/v1",
+            "statement_digest": "9624ee48c166bc9eaf49643cc034250d8cc91f6b885060469d0b017810bfa8f1",
+            "statement_id": "tl-espresso:bitcoin-regtest:compat_v1:epoch-1",
+            "vault_id": "compat_v1",
+            "vault_policy_digest": "3df3d3699ac549d250d203eb2013b61359db88364714524240391759d1f62350",
+            "vault_policy_version": "utxoref-espresso-pqsb-v1"
+          }
+        }
+      },
+      "name": "fixture_record_proof_verdict",
+      "request": {
+        "id": 12,
+        "jsonrpc": "2.0",
+        "method": "tl_espresso_record_proof_verdict",
+        "params": {
+          "accepted": true,
+          "epoch_id": 1,
+          "expected_statement_digest": "9624ee48c166bc9eaf49643cc034250d8cc91f6b885060469d0b017810bfa8f1",
+          "network": "bitcoin-regtest",
+          "proof_backend_id": "espressovm_whir_and_sidecar",
+          "proof_verdict_digest": "866551bfdc0eb06fe99e1d892b5ddeb09236cab2c97381661863794ffded6965",
+          "vault_id": "compat_v1"
+        }
+      },
+      "role": "operator"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "id": 13,
+        "jsonrpc": "2.0",
+        "result": {
+          "coauth": null,
+          "confirmed_block_hash": null,
+          "confirmed_height": null,
+          "confirmed_txid": null,
+          "epoch_id": 1,
+          "fee_payer_account": "alice",
+          "fee_sats": 2500,
+          "funding_outpoints": [
+            {
+              "outpoint": "63e33133bdfa87a12f5e8de306b1f4d01ce29b91c3ede729735d6afd985c8064:0",
+              "txid": "63e33133bdfa87a12f5e8de306b1f4d01ce29b91c3ede729735d6afd985c8064",
+              "vout": 0
+            }
+          ],
+          "funding_total_sats": 500000,
+          "payout_total_sats": 200000,
+          "payouts": [
+            {
+              "account_id": "alice",
+              "amount_sats": 200000,
+              "destination_address": "bcrt1qcompat00000000000000000000000000000",
+              "destination_script_pubkey_hex": "00146942acd3364f3af89a29ccced660a8e2c80ee0f2",
+              "request_id": "cwd_1"
+            }
+          ],
+          "qualification": {
+            "covenant_cross_input_binding_enforced": false,
+            "full_tradelayer_economic_validity_proved": false,
+            "post_quantum_certified": false,
+            "production_qualified": false,
+            "public_signet_broadcast_approved": false,
+            "security_qualification": "UNVERIFIED"
+          },
+          "reorg_count": 0,
+          "residual": {
+            "amount_sats": 297500,
+            "destination_commitment_pool_digest": "2af03d4f018689fc1c6a55596465328444be8f975dd4ea43c19dc9f9e2c57e66",
+            "destination_domain_id": "compat_pool_2",
+            "destination_script_pubkey_hex": "002026b27eafbe20c21482fd9ea87e429efb190d2bee4aca16884de9bc3b0b27782c"
+          },
+          "state": "policy_approved",
+          "statement": {
+            "checkpoint": {
+              "checkpoint_hash": "f237030323324a20a9cc81cd28630a1d815b166ef93e1d82ee0c5eb0cd589912",
+              "finalized_height": 106,
+              "ledger_snapshot_hash": "f2eb1cc9a6900388e822825bad922a396098de55b50d3920c7aa771f14d18ac4",
+              "signer_key_id": "tl_cp_key_1",
+              "state_root_hex": "601fc56ee75aa1af05e6898578097fec85e7d15f24e734e55d7c51f7188d6f8e"
+            },
+            "claims": {
+              "deposit_merkle_inclusion_verified": false,
+              "ledger_replay_economic_validity_verified": true,
+              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings; ledger_replay_economic_validity_verified confirms real tradelayer_core::ledger::Ledger replay bisimulation and conservation; deposit_merkle_inclusion_verified confirms 80-byte Bitcoin/Signet header + SHA-256d Merkle branches; full multi-block succinct chain ZK economic validity remains false.",
+              "tradelayer_economic_validity_verified": false,
+              "tradelayer_ledger_snapshot_sha256": "eb06c39ee3258ab3c4dedd152c9a522ce602681842e0a3759ea1b23ac65454af",
+              "utxoref_conformance_verified": true
+            },
+            "epoch_id": 1,
+            "fee_sats": 2500,
+            "funding_root": "f604ae828887c45e55cdaa9a175bcfd44cecf7e524f9d9ae1e2225f32332f907",
+            "funding_total_sats": 500000,
+            "network": "bitcoin-regtest",
+            "outputs_hash": "fecf8f657a7c6201619f2b984d96b8d1ba2095a6a7fa37166566a3bdb381bf31",
+            "payout_root": "e212d257ff8e46c7b3e33cba98278010fbe245781fb82773f824b0cb41453d4a",
+            "payout_total_sats": 200000,
+            "proof_backend_id": "espressovm_whir_and_sidecar",
+            "proof_verdict_digest": "866551bfdc0eb06fe99e1d892b5ddeb09236cab2c97381661863794ffded6965",
+            "proposal_digest": "2b1e129d58eb2f10491a75fb86eb2439cb3e6842054ba5b2d98e4b33772c72d3",
+            "qualification": {
+              "covenant_cross_input_binding_enforced": false,
+              "full_tradelayer_economic_validity_proved": false,
+              "post_quantum_certified": false,
+              "production_qualified": false,
+              "public_signet_broadcast_approved": false,
+              "security_qualification": "UNVERIFIED"
+            },
+            "residual": {
+              "amount_sats": 297500,
+              "destination_commitment_pool_digest": "2af03d4f018689fc1c6a55596465328444be8f975dd4ea43c19dc9f9e2c57e66",
+              "destination_domain_id": "compat_pool_2",
+              "destination_script_pubkey_hex": "002026b27eafbe20c21482fd9ea87e429efb190d2bee4aca16884de9bc3b0b27782c"
+            },
+            "schema": "tl-espresso-withdrawal-epoch-statement/v1",
+            "statement_digest": "9624ee48c166bc9eaf49643cc034250d8cc91f6b885060469d0b017810bfa8f1",
+            "statement_id": "tl-espresso:bitcoin-regtest:compat_v1:epoch-1",
+            "vault_id": "compat_v1",
+            "vault_policy_digest": "3df3d3699ac549d250d203eb2013b61359db88364714524240391759d1f62350",
+            "vault_policy_version": "utxoref-espresso-pqsb-v1"
+          }
+        }
+      },
+      "name": "fixture_approve_policy",
+      "request": {
+        "id": 13,
+        "jsonrpc": "2.0",
+        "method": "tl_espresso_approve_policy",
+        "params": {
+          "current_height": 106,
+          "epoch_id": 1,
+          "network": "bitcoin-regtest",
+          "vault_id": "compat_v1"
+        }
+      },
+      "role": "operator"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "id": 14,
+        "jsonrpc": "2.0",
+        "result": {
+          "epoch_id": 1,
+          "statement": {
+            "checkpoint": {
+              "checkpoint_hash": "f237030323324a20a9cc81cd28630a1d815b166ef93e1d82ee0c5eb0cd589912",
+              "finalized_height": 106,
+              "ledger_snapshot_hash": "f2eb1cc9a6900388e822825bad922a396098de55b50d3920c7aa771f14d18ac4",
+              "signer_key_id": "tl_cp_key_1",
+              "state_root_hex": "601fc56ee75aa1af05e6898578097fec85e7d15f24e734e55d7c51f7188d6f8e"
+            },
+            "claims": {
+              "deposit_merkle_inclusion_verified": false,
+              "ledger_replay_economic_validity_verified": true,
+              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings; ledger_replay_economic_validity_verified confirms real tradelayer_core::ledger::Ledger replay bisimulation and conservation; deposit_merkle_inclusion_verified confirms 80-byte Bitcoin/Signet header + SHA-256d Merkle branches; full multi-block succinct chain ZK economic validity remains false.",
+              "tradelayer_economic_validity_verified": false,
+              "tradelayer_ledger_snapshot_sha256": "eb06c39ee3258ab3c4dedd152c9a522ce602681842e0a3759ea1b23ac65454af",
+              "utxoref_conformance_verified": true
+            },
+            "epoch_id": 1,
+            "fee_sats": 2500,
+            "funding_root": "f604ae828887c45e55cdaa9a175bcfd44cecf7e524f9d9ae1e2225f32332f907",
+            "funding_total_sats": 500000,
+            "network": "bitcoin-regtest",
+            "outputs_hash": "fecf8f657a7c6201619f2b984d96b8d1ba2095a6a7fa37166566a3bdb381bf31",
+            "payout_root": "e212d257ff8e46c7b3e33cba98278010fbe245781fb82773f824b0cb41453d4a",
+            "payout_total_sats": 200000,
+            "proof_backend_id": "espressovm_whir_and_sidecar",
+            "proof_verdict_digest": "866551bfdc0eb06fe99e1d892b5ddeb09236cab2c97381661863794ffded6965",
+            "proposal_digest": "2b1e129d58eb2f10491a75fb86eb2439cb3e6842054ba5b2d98e4b33772c72d3",
+            "qualification": {
+              "covenant_cross_input_binding_enforced": false,
+              "full_tradelayer_economic_validity_proved": false,
+              "post_quantum_certified": false,
+              "production_qualified": false,
+              "public_signet_broadcast_approved": false,
+              "security_qualification": "UNVERIFIED"
+            },
+            "residual": {
+              "amount_sats": 297500,
+              "destination_commitment_pool_digest": "2af03d4f018689fc1c6a55596465328444be8f975dd4ea43c19dc9f9e2c57e66",
+              "destination_domain_id": "compat_pool_2",
+              "destination_script_pubkey_hex": "002026b27eafbe20c21482fd9ea87e429efb190d2bee4aca16884de9bc3b0b27782c"
+            },
+            "schema": "tl-espresso-withdrawal-epoch-statement/v1",
+            "statement_digest": "9624ee48c166bc9eaf49643cc034250d8cc91f6b885060469d0b017810bfa8f1",
+            "statement_id": "tl-espresso:bitcoin-regtest:compat_v1:epoch-1",
+            "vault_id": "compat_v1",
+            "vault_policy_digest": "3df3d3699ac549d250d203eb2013b61359db88364714524240391759d1f62350",
+            "vault_policy_version": "utxoref-espresso-pqsb-v1"
+          },
+          "withdrawal_state": "policy_approved"
+        }
+      },
+      "name": "07_tl_getespressosettlementproof",
+      "request": {
+        "id": 14,
+        "jsonrpc": "2.0",
+        "method": "tl_getespressosettlementproof",
+        "params": {
+          "epoch_id": 1,
+          "network": "bitcoin-regtest",
+          "vault_id": "compat_v1"
+        }
+      },
+      "role": "read"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "id": 15,
+        "jsonrpc": "2.0",
+        "result": {
+          "coauth_request_id": "compat_coauth_1",
+          "epoch_id": 1,
+          "external_provider_id": "espresso_pqsb_external_signer_v1",
+          "key_management": "external_to_tradelayer",
+          "proposal_digest": "2b1e129d58eb2f10491a75fb86eb2439cb3e6842054ba5b2d98e4b33772c72d3",
+          "qualification": {
+            "covenant_cross_input_binding_enforced": false,
+            "full_tradelayer_economic_validity_proved": false,
+            "post_quantum_certified": false,
+            "production_qualified": false,
+            "public_signet_broadcast_approved": false,
+            "security_qualification": "UNVERIFIED"
+          },
+          "reason": "external_provider_authorized_immutable_proposal",
+          "status": "authorized",
+          "sticky_tx_fingerprint": "ce6f25250ffd9ff2ee3936295415780ad4b76bd3d9e3cc4e5e75f09e166db567"
+        }
+      },
+      "name": "08_tl_requestespressocosign",
+      "request": {
+        "id": 15,
+        "jsonrpc": "2.0",
+        "method": "tl_requestespressocosign",
+        "params": {
+          "coauth_request_id": "compat_coauth_1",
+          "epoch_id": 1,
+          "external_provider_id": "espresso_pqsb_external_signer_v1",
+          "network": "bitcoin-regtest",
+          "proposal_digest": "2b1e129d58eb2f10491a75fb86eb2439cb3e6842054ba5b2d98e4b33772c72d3",
+          "tx_fingerprint": "ce6f25250ffd9ff2ee3936295415780ad4b76bd3d9e3cc4e5e75f09e166db567",
+          "vault_id": "compat_v1"
+        }
+      },
+      "role": "operator"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "id": 16,
+        "jsonrpc": "2.0",
+        "result": {
+          "coauth_request_id": "compat_coauth_1",
+          "epoch_id": 1,
+          "external_provider_id": "espresso_pqsb_external_signer_v1",
+          "key_management": "external_to_tradelayer",
+          "proposal_digest": "2b1e129d58eb2f10491a75fb86eb2439cb3e6842054ba5b2d98e4b33772c72d3",
+          "qualification": {
+            "covenant_cross_input_binding_enforced": false,
+            "full_tradelayer_economic_validity_proved": false,
+            "post_quantum_certified": false,
+            "production_qualified": false,
+            "public_signet_broadcast_approved": false,
+            "security_qualification": "UNVERIFIED"
+          },
+          "reason": "external_provider_authorized_immutable_proposal",
+          "status": "authorized",
+          "sticky_tx_fingerprint": "ce6f25250ffd9ff2ee3936295415780ad4b76bd3d9e3cc4e5e75f09e166db567"
+        }
+      },
+      "name": "09_tl_getespressocosignstatus",
+      "request": {
+        "id": 16,
+        "jsonrpc": "2.0",
+        "method": "tl_getespressocosignstatus",
+        "params": {
+          "coauth_request_id": "compat_coauth_1",
+          "network": "bitcoin-regtest",
+          "vault_id": "compat_v1"
+        }
+      },
+      "role": "read"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "id": 17,
+        "jsonrpc": "2.0",
+        "result": {
+          "coauth": {
+            "coauth_request_id": "compat_coauth_1",
+            "epoch_id": 1,
+            "external_provider_id": "espresso_pqsb_external_signer_v1",
+            "key_management": "external_to_tradelayer",
+            "proposal_digest": "2b1e129d58eb2f10491a75fb86eb2439cb3e6842054ba5b2d98e4b33772c72d3",
+            "qualification": {
+              "covenant_cross_input_binding_enforced": false,
+              "full_tradelayer_economic_validity_proved": false,
+              "post_quantum_certified": false,
+              "production_qualified": false,
+              "public_signet_broadcast_approved": false,
+              "security_qualification": "UNVERIFIED"
+            },
+            "reason": "external_provider_authorized_immutable_proposal",
+            "status": "authorized",
+            "sticky_tx_fingerprint": "ce6f25250ffd9ff2ee3936295415780ad4b76bd3d9e3cc4e5e75f09e166db567"
+          },
+          "confirmed_block_hash": "771c70153e76a52058592b846b1360b6375be45e7f40e83a5a715a4d1c8f9224",
+          "confirmed_height": 107,
+          "confirmed_txid": "0fcd8a9b115100fc6779a8a886f6232b89db46f43704079baf005d19cca7b41d",
+          "epoch_id": 1,
+          "fee_payer_account": "alice",
+          "fee_sats": 2500,
+          "funding_outpoints": [
+            {
+              "outpoint": "63e33133bdfa87a12f5e8de306b1f4d01ce29b91c3ede729735d6afd985c8064:0",
+              "txid": "63e33133bdfa87a12f5e8de306b1f4d01ce29b91c3ede729735d6afd985c8064",
+              "vout": 0
+            }
+          ],
+          "funding_total_sats": 500000,
+          "payout_total_sats": 200000,
+          "payouts": [
+            {
+              "account_id": "alice",
+              "amount_sats": 200000,
+              "destination_address": "bcrt1qcompat00000000000000000000000000000",
+              "destination_script_pubkey_hex": "00146942acd3364f3af89a29ccced660a8e2c80ee0f2",
+              "request_id": "cwd_1"
+            }
+          ],
+          "qualification": {
+            "covenant_cross_input_binding_enforced": false,
+            "full_tradelayer_economic_validity_proved": false,
+            "post_quantum_certified": false,
+            "production_qualified": false,
+            "public_signet_broadcast_approved": false,
+            "security_qualification": "UNVERIFIED"
+          },
+          "reorg_count": 0,
+          "residual": {
+            "amount_sats": 297500,
+            "destination_commitment_pool_digest": "2af03d4f018689fc1c6a55596465328444be8f975dd4ea43c19dc9f9e2c57e66",
+            "destination_domain_id": "compat_pool_2",
+            "destination_script_pubkey_hex": "002026b27eafbe20c21482fd9ea87e429efb190d2bee4aca16884de9bc3b0b27782c"
+          },
+          "state": "confirmed",
+          "statement": {
+            "checkpoint": {
+              "checkpoint_hash": "f237030323324a20a9cc81cd28630a1d815b166ef93e1d82ee0c5eb0cd589912",
+              "finalized_height": 106,
+              "ledger_snapshot_hash": "f2eb1cc9a6900388e822825bad922a396098de55b50d3920c7aa771f14d18ac4",
+              "signer_key_id": "tl_cp_key_1",
+              "state_root_hex": "601fc56ee75aa1af05e6898578097fec85e7d15f24e734e55d7c51f7188d6f8e"
+            },
+            "claims": {
+              "deposit_merkle_inclusion_verified": false,
+              "ledger_replay_economic_validity_verified": true,
+              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings; ledger_replay_economic_validity_verified confirms real tradelayer_core::ledger::Ledger replay bisimulation and conservation; deposit_merkle_inclusion_verified confirms 80-byte Bitcoin/Signet header + SHA-256d Merkle branches; full multi-block succinct chain ZK economic validity remains false.",
+              "tradelayer_economic_validity_verified": false,
+              "tradelayer_ledger_snapshot_sha256": "eb06c39ee3258ab3c4dedd152c9a522ce602681842e0a3759ea1b23ac65454af",
+              "utxoref_conformance_verified": true
+            },
+            "epoch_id": 1,
+            "fee_sats": 2500,
+            "funding_root": "f604ae828887c45e55cdaa9a175bcfd44cecf7e524f9d9ae1e2225f32332f907",
+            "funding_total_sats": 500000,
+            "network": "bitcoin-regtest",
+            "outputs_hash": "fecf8f657a7c6201619f2b984d96b8d1ba2095a6a7fa37166566a3bdb381bf31",
+            "payout_root": "e212d257ff8e46c7b3e33cba98278010fbe245781fb82773f824b0cb41453d4a",
+            "payout_total_sats": 200000,
+            "proof_backend_id": "espressovm_whir_and_sidecar",
+            "proof_verdict_digest": "866551bfdc0eb06fe99e1d892b5ddeb09236cab2c97381661863794ffded6965",
+            "proposal_digest": "2b1e129d58eb2f10491a75fb86eb2439cb3e6842054ba5b2d98e4b33772c72d3",
+            "qualification": {
+              "covenant_cross_input_binding_enforced": false,
+              "full_tradelayer_economic_validity_proved": false,
+              "post_quantum_certified": false,
+              "production_qualified": false,
+              "public_signet_broadcast_approved": false,
+              "security_qualification": "UNVERIFIED"
+            },
+            "residual": {
+              "amount_sats": 297500,
+              "destination_commitment_pool_digest": "2af03d4f018689fc1c6a55596465328444be8f975dd4ea43c19dc9f9e2c57e66",
+              "destination_domain_id": "compat_pool_2",
+              "destination_script_pubkey_hex": "002026b27eafbe20c21482fd9ea87e429efb190d2bee4aca16884de9bc3b0b27782c"
+            },
+            "schema": "tl-espresso-withdrawal-epoch-statement/v1",
+            "statement_digest": "9624ee48c166bc9eaf49643cc034250d8cc91f6b885060469d0b017810bfa8f1",
+            "statement_id": "tl-espresso:bitcoin-regtest:compat_v1:epoch-1",
+            "vault_id": "compat_v1",
+            "vault_policy_digest": "3df3d3699ac549d250d203eb2013b61359db88364714524240391759d1f62350",
+            "vault_policy_version": "utxoref-espresso-pqsb-v1"
+          }
+        }
+      },
+      "name": "fixture_record_confirmation",
+      "request": {
+        "id": 17,
+        "jsonrpc": "2.0",
+        "method": "tl_espresso_record_confirmation",
+        "params": {
+          "block_hash": "771c70153e76a52058592b846b1360b6375be45e7f40e83a5a715a4d1c8f9224",
+          "block_height": 107,
+          "epoch_id": 1,
+          "network": "bitcoin-regtest",
+          "txid": "0fcd8a9b115100fc6779a8a886f6232b89db46f43704079baf005d19cca7b41d",
+          "vault_id": "compat_v1"
+        }
+      },
+      "role": "operator"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "id": 18,
+        "jsonrpc": "2.0",
+        "result": {
+          "active_utxo_count": 1,
+          "available_collateral_sats": 297500,
+          "confirmed_fees_sats": 2500,
+          "confirmed_withdrawals_sats": 200000,
+          "credited_deposits_sats": 500000,
+          "current_height": 107,
+          "exact_conservation": true,
+          "network": "bitcoin-regtest",
+          "observed_at_height": 107,
+          "pending_settlements_sats": 0,
+          "policy_version": "utxoref-espresso-pqsb-v1",
+          "qualification": {
+            "covenant_cross_input_binding_enforced": false,
+            "full_tradelayer_economic_validity_proved": false,
+            "post_quantum_certified": false,
+            "production_qualified": false,
+            "public_signet_broadcast_approved": false,
+            "security_qualification": "UNVERIFIED"
+          },
+          "reconciliation_hash": "d4347696f64e6d55880afc85b820f02386c15817dc75fa49ef394469cb1f35ab",
+          "remaining_reserve_sats": 297500,
+          "reserved_obligations_sats": 0,
+          "solvent": true,
+          "stale": false,
+          "vault_id": "compat_v1"
+        }
+      },
+      "name": "fixture_reconcile_epoch",
+      "request": {
+        "id": 18,
+        "jsonrpc": "2.0",
+        "method": "tl_espresso_reconcile_epoch",
+        "params": {
+          "current_height": 107,
+          "epoch_id": 1,
+          "network": "bitcoin-regtest",
+          "vault_id": "compat_v1"
+        }
+      },
+      "role": "operator"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "id": 19,
+        "jsonrpc": "2.0",
+        "result": {
+          "coauth": {
+            "coauth_request_id": "compat_coauth_1",
+            "epoch_id": 1,
+            "external_provider_id": "espresso_pqsb_external_signer_v1",
+            "key_management": "external_to_tradelayer",
+            "proposal_digest": "2b1e129d58eb2f10491a75fb86eb2439cb3e6842054ba5b2d98e4b33772c72d3",
+            "qualification": {
+              "covenant_cross_input_binding_enforced": false,
+              "full_tradelayer_economic_validity_proved": false,
+              "post_quantum_certified": false,
+              "production_qualified": false,
+              "public_signet_broadcast_approved": false,
+              "security_qualification": "UNVERIFIED"
+            },
+            "reason": "external_provider_authorized_immutable_proposal",
+            "status": "authorized",
+            "sticky_tx_fingerprint": "ce6f25250ffd9ff2ee3936295415780ad4b76bd3d9e3cc4e5e75f09e166db567"
+          },
+          "confirmed_block_hash": "771c70153e76a52058592b846b1360b6375be45e7f40e83a5a715a4d1c8f9224",
+          "confirmed_height": 107,
+          "confirmed_txid": "0fcd8a9b115100fc6779a8a886f6232b89db46f43704079baf005d19cca7b41d",
+          "epoch_id": 1,
+          "fee_payer_account": "alice",
+          "fee_sats": 2500,
+          "funding_outpoints": [
+            {
+              "outpoint": "63e33133bdfa87a12f5e8de306b1f4d01ce29b91c3ede729735d6afd985c8064:0",
+              "txid": "63e33133bdfa87a12f5e8de306b1f4d01ce29b91c3ede729735d6afd985c8064",
+              "vout": 0
+            }
+          ],
+          "funding_total_sats": 500000,
+          "payout_total_sats": 200000,
+          "payouts": [
+            {
+              "account_id": "alice",
+              "amount_sats": 200000,
+              "destination_address": "bcrt1qcompat00000000000000000000000000000",
+              "destination_script_pubkey_hex": "00146942acd3364f3af89a29ccced660a8e2c80ee0f2",
+              "request_id": "cwd_1"
+            }
+          ],
+          "qualification": {
+            "covenant_cross_input_binding_enforced": false,
+            "full_tradelayer_economic_validity_proved": false,
+            "post_quantum_certified": false,
+            "production_qualified": false,
+            "public_signet_broadcast_approved": false,
+            "security_qualification": "UNVERIFIED"
+          },
+          "reorg_count": 0,
+          "residual": {
+            "amount_sats": 297500,
+            "destination_commitment_pool_digest": "2af03d4f018689fc1c6a55596465328444be8f975dd4ea43c19dc9f9e2c57e66",
+            "destination_domain_id": "compat_pool_2",
+            "destination_script_pubkey_hex": "002026b27eafbe20c21482fd9ea87e429efb190d2bee4aca16884de9bc3b0b27782c"
+          },
+          "state": "reconciled",
+          "statement": {
+            "checkpoint": {
+              "checkpoint_hash": "f237030323324a20a9cc81cd28630a1d815b166ef93e1d82ee0c5eb0cd589912",
+              "finalized_height": 106,
+              "ledger_snapshot_hash": "f2eb1cc9a6900388e822825bad922a396098de55b50d3920c7aa771f14d18ac4",
+              "signer_key_id": "tl_cp_key_1",
+              "state_root_hex": "601fc56ee75aa1af05e6898578097fec85e7d15f24e734e55d7c51f7188d6f8e"
+            },
+            "claims": {
+              "deposit_merkle_inclusion_verified": false,
+              "ledger_replay_economic_validity_verified": true,
+              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings; ledger_replay_economic_validity_verified confirms real tradelayer_core::ledger::Ledger replay bisimulation and conservation; deposit_merkle_inclusion_verified confirms 80-byte Bitcoin/Signet header + SHA-256d Merkle branches; full multi-block succinct chain ZK economic validity remains false.",
+              "tradelayer_economic_validity_verified": false,
+              "tradelayer_ledger_snapshot_sha256": "eb06c39ee3258ab3c4dedd152c9a522ce602681842e0a3759ea1b23ac65454af",
+              "utxoref_conformance_verified": true
+            },
+            "epoch_id": 1,
+            "fee_sats": 2500,
+            "funding_root": "f604ae828887c45e55cdaa9a175bcfd44cecf7e524f9d9ae1e2225f32332f907",
+            "funding_total_sats": 500000,
+            "network": "bitcoin-regtest",
+            "outputs_hash": "fecf8f657a7c6201619f2b984d96b8d1ba2095a6a7fa37166566a3bdb381bf31",
+            "payout_root": "e212d257ff8e46c7b3e33cba98278010fbe245781fb82773f824b0cb41453d4a",
+            "payout_total_sats": 200000,
+            "proof_backend_id": "espressovm_whir_and_sidecar",
+            "proof_verdict_digest": "866551bfdc0eb06fe99e1d892b5ddeb09236cab2c97381661863794ffded6965",
+            "proposal_digest": "2b1e129d58eb2f10491a75fb86eb2439cb3e6842054ba5b2d98e4b33772c72d3",
+            "qualification": {
+              "covenant_cross_input_binding_enforced": false,
+              "full_tradelayer_economic_validity_proved": false,
+              "post_quantum_certified": false,
+              "production_qualified": false,
+              "public_signet_broadcast_approved": false,
+              "security_qualification": "UNVERIFIED"
+            },
+            "residual": {
+              "amount_sats": 297500,
+              "destination_commitment_pool_digest": "2af03d4f018689fc1c6a55596465328444be8f975dd4ea43c19dc9f9e2c57e66",
+              "destination_domain_id": "compat_pool_2",
+              "destination_script_pubkey_hex": "002026b27eafbe20c21482fd9ea87e429efb190d2bee4aca16884de9bc3b0b27782c"
+            },
+            "schema": "tl-espresso-withdrawal-epoch-statement/v1",
+            "statement_digest": "9624ee48c166bc9eaf49643cc034250d8cc91f6b885060469d0b017810bfa8f1",
+            "statement_id": "tl-espresso:bitcoin-regtest:compat_v1:epoch-1",
+            "vault_id": "compat_v1",
+            "vault_policy_digest": "3df3d3699ac549d250d203eb2013b61359db88364714524240391759d1f62350",
+            "vault_policy_version": "utxoref-espresso-pqsb-v1"
+          }
+        }
+      },
+      "name": "10_tl_getespressowithdrawalstatus",
+      "request": {
+        "id": 19,
+        "jsonrpc": "2.0",
+        "method": "tl_getespressowithdrawalstatus",
+        "params": {
+          "epoch_id": 1,
+          "network": "bitcoin-regtest",
+          "vault_id": "compat_v1"
+        }
+      },
+      "role": "read"
+    },
+    {
+      "expected_http_status": 200,
+      "expected_response": {
+        "id": 20,
+        "jsonrpc": "2.0",
+        "result": {
+          "active_utxo_count": 1,
+          "available_collateral_sats": 297500,
+          "confirmed_fees_sats": 2500,
+          "confirmed_withdrawals_sats": 200000,
+          "credited_deposits_sats": 500000,
+          "current_height": 107,
+          "exact_conservation": true,
+          "network": "bitcoin-regtest",
+          "observed_at_height": 107,
+          "pending_settlements_sats": 0,
+          "policy_version": "utxoref-espresso-pqsb-v1",
+          "qualification": {
+            "covenant_cross_input_binding_enforced": false,
+            "full_tradelayer_economic_validity_proved": false,
+            "post_quantum_certified": false,
+            "production_qualified": false,
+            "public_signet_broadcast_approved": false,
+            "security_qualification": "UNVERIFIED"
+          },
+          "reconciliation_hash": "d4347696f64e6d55880afc85b820f02386c15817dc75fa49ef394469cb1f35ab",
+          "remaining_reserve_sats": 297500,
+          "reserved_obligations_sats": 0,
+          "solvent": true,
+          "stale": false,
+          "vault_id": "compat_v1"
+        }
+      },
+      "name": "11_tl_getespressoreconciliation",
+      "request": {
+        "id": 20,
+        "jsonrpc": "2.0",
+        "method": "tl_getespressoreconciliation",
+        "params": {
+          "current_height": 107,
+          "network": "bitcoin-regtest",
+          "vault_id": "compat_v1"
+        }
+      },
+      "role": "read"
+    }
+  ]
+}
