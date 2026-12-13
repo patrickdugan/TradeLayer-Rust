@@ -20,9 +20,10 @@ use std::path::PathBuf;
 use std::process;
 
 use tradelayer_core::espresso_vault::{
-    AccountCollateral, ActiveVaultUtxo, CoAuthRequestRecord, DepositRecord, EspressoBitcoinNetwork,
-    EspressoVault, EspressoVaultError, EspressoVaultStore, OutpointRef, PrepareWithdrawalInput,
-    QualificationFlags, ReserveReconciliationReport, ResidualRolloverSpec, SettlementStatementV1,
+    AccountCollateral, ActiveVaultUtxo, CoAuthRequestRecord, DepositMerkleAudit, DepositRecord,
+    EspressoBitcoinNetwork, EspressoVault, EspressoVaultError, EspressoVaultStore,
+    LedgerEconomicAudit, OutpointRef, PrepareWithdrawalInput, QualificationFlags,
+    ReserveReconciliationReport, ResidualRolloverSpec, SettlementStatementV1,
     TradeLayerCheckpointRef, VaultConfig, VaultPolicyProfile, WithdrawalEpochRecord,
     WithdrawalPayoutEntry, ESPRESSO_VAULTS_INTERFACE_VERSION, TL_ESPRESSO_RPC_VERSION,
     TL_ESPRESSO_STATEMENT_SCHEMA,
@@ -146,7 +147,7 @@ fn json_residual(r: &ResidualRolloverSpec) -> String {
 
 fn json_statement(s: &SettlementStatementV1) -> String {
     format!(
-        "{{\"schema\":{},\"statement_id\":{},\"network\":{},\"vault_id\":{},\"epoch_id\":{},\"vault_policy_version\":{},\"vault_policy_digest\":{},\"checkpoint\":{{\"checkpoint_hash\":{},\"finalized_height\":{},\"state_root_hex\":{},\"ledger_snapshot_hash\":{},\"signer_key_id\":{}}},\"funding_root\":{},\"funding_total_sats\":{},\"payout_root\":{},\"payout_total_sats\":{},\"outputs_hash\":{},\"residual\":{},\"fee_sats\":{},\"statement_digest\":{},\"proposal_digest\":{},\"claims\":{{\"utxoref_conformance_verified\":{},\"tradelayer_economic_validity_verified\":{},\"scope_note\":\"UTXORef conformance establishes withdrawal-epoch settlement bindings within its declared relation; full TradeLayer economic validity requires separate authenticated ledger verification.\"}},\"proof_backend_id\":{},\"proof_verdict_digest\":{},\"qualification\":{}}}",
+        "{{\"schema\":{},\"statement_id\":{},\"network\":{},\"vault_id\":{},\"epoch_id\":{},\"vault_policy_version\":{},\"vault_policy_digest\":{},\"checkpoint\":{{\"checkpoint_hash\":{},\"finalized_height\":{},\"state_root_hex\":{},\"ledger_snapshot_hash\":{},\"signer_key_id\":{}}},\"funding_root\":{},\"funding_total_sats\":{},\"payout_root\":{},\"payout_total_sats\":{},\"outputs_hash\":{},\"residual\":{},\"fee_sats\":{},\"statement_digest\":{},\"proposal_digest\":{},\"claims\":{{\"utxoref_conformance_verified\":{},\"tradelayer_economic_validity_verified\":{},\"ledger_replay_economic_validity_verified\":{},\"deposit_merkle_inclusion_verified\":{},\"tradelayer_ledger_snapshot_sha256\":{},\"scope_note\":\"UTXORef conformance establishes withdrawal-epoch settlement bindings; ledger_replay_economic_validity_verified confirms real tradelayer_core::ledger::Ledger replay bisimulation and conservation; deposit_merkle_inclusion_verified confirms 80-byte Bitcoin/Signet header + SHA-256d Merkle branches; full multi-block succinct chain ZK economic validity remains false.\"}},\"proof_backend_id\":{},\"proof_verdict_digest\":{},\"qualification\":{}}}",
         json_escape(TL_ESPRESSO_STATEMENT_SCHEMA),
         json_escape(&s.statement_id),
         json_escape(s.network.as_str()),
@@ -170,9 +171,49 @@ fn json_statement(s: &SettlementStatementV1) -> String {
         json_escape(&s.proposal_digest),
         s.utxoref_conformance_verified,
         s.tradelayer_economic_validity_verified,
+        s.ledger_replay_economic_validity_verified,
+        s.deposit_merkle_inclusion_verified,
+        json_opt_str(&s.tradelayer_ledger_snapshot_sha256),
         json_opt_str(&s.proof_backend_id),
         json_opt_str(&s.proof_verdict_digest),
         json_qualification(&QualificationFlags::unverified())
+    )
+}
+
+fn json_deposit_merkle_audit(a: &DepositMerkleAudit) -> String {
+    format!(
+        "{{\"deposit_id\":{},\"txid\":{},\"block_hash\":{},\"prev_block_hash\":{},\"merkle_root_hex\":{},\"tx_index\":{},\"branch_len\":{},\"header_verified\":{},\"merkle_inclusion_verified\":{},\"audit_digest\":{},\"qualification\":{}}}",
+        json_escape(&a.deposit_id),
+        json_escape(&a.txid),
+        json_escape(&a.block_hash),
+        json_escape(&a.prev_block_hash),
+        json_escape(&a.merkle_root_hex),
+        a.tx_index,
+        a.branch_len,
+        a.header_verified,
+        a.merkle_inclusion_verified,
+        json_escape(&a.audit_digest),
+        json_qualification(&QualificationFlags::unverified())
+    )
+}
+
+fn json_ledger_economic_audit(a: &LedgerEconomicAudit) -> String {
+    format!(
+        "{{\"network\":{},\"vault_id\":{},\"replayed_events\":{},\"ledger_ops_applied\":{},\"ledger_conservation_ok\":{},\"account_bisimulation_ok\":{},\"total_supply_sats\":{},\"remaining_reserve_sats\":{},\"tradelayer_ledger_snapshot_sha256\":{},\"credited_deposit_count\":{},\"merkle_verified_deposit_count\":{},\"all_credited_deposits_merkle_verified\":{},\"ledger_replay_economic_validity_verified\":{},\"qualification\":{}}}",
+        json_escape(a.network.as_str()),
+        json_escape(&a.vault_id),
+        a.replayed_events,
+        a.ledger_ops_applied,
+        a.ledger_conservation_ok,
+        a.account_bisimulation_ok,
+        a.total_supply_sats,
+        a.remaining_reserve_sats,
+        json_escape(&a.tradelayer_ledger_snapshot_sha256),
+        a.credited_deposit_count,
+        a.merkle_verified_deposit_count,
+        a.all_credited_deposits_merkle_verified,
+        a.ledger_replay_economic_validity_verified,
+        json_qualification(&a.qualification_flags)
     )
 }
 
@@ -259,7 +300,7 @@ fn json_vault(v: &EspressoVault) -> String {
     let utxos: Vec<String> = v.active_utxos.values().map(json_utxo).collect();
     let remaining: u64 = v.active_utxos.values().map(|u| u.amount_sats).sum();
     format!(
-        "{{\"rpc_version\":{},\"espresso_vaults_interface_version\":{},\"network\":{},\"vault_id\":{},\"policy_profile\":{},\"policy_digest\":{},\"pqsb_layout\":{},\"max_fee_sats\":{},\"min_confirmations\":{},\"dispute_window_blocks\":{},\"max_reserve_age_blocks\":{},\"witness_script_bytes\":{},\"counted_ops\":{},\"witness_stack_items\":{},\"initial_script_pubkey_hex\":{},\"initial_commitment_pool_digest\":{},\"public_broadcast_permitted\":{},\"active_utxos\":[{}],\"active_utxo_count\":{},\"deposit_count\":{},\"epoch_count\":{},\"total_credited_deposits_sats\":{},\"total_confirmed_withdrawals_sats\":{},\"total_confirmed_fees_sats\":{},\"remaining_reserve_sats\":{},\"last_observed_height\":{},\"restart_count\":{},\"reorg_count\":{},\"qualification\":{}}}",
+        "{{\"rpc_version\":{},\"espresso_vaults_interface_version\":{},\"network\":{},\"vault_id\":{},\"policy_profile\":{},\"policy_digest\":{},\"pqsb_layout\":{},\"max_fee_sats\":{},\"min_confirmations\":{},\"dispute_window_blocks\":{},\"max_reserve_age_blocks\":{},\"witness_script_bytes\":{},\"counted_ops\":{},\"witness_stack_items\":{},\"initial_script_pubkey_hex\":{},\"initial_commitment_pool_digest\":{},\"public_broadcast_permitted\":{},\"inline_pqsb_guardian_enforced_by_consensus\":{},\"requires_miner_direct_inclusion\":{},\"active_utxos\":[{}],\"active_utxo_count\":{},\"deposit_count\":{},\"merkle_verified_deposit_count\":{},\"epoch_count\":{},\"total_credited_deposits_sats\":{},\"total_confirmed_withdrawals_sats\":{},\"total_confirmed_fees_sats\":{},\"remaining_reserve_sats\":{},\"last_observed_height\":{},\"restart_count\":{},\"reorg_count\":{},\"qualification\":{}}}",
         json_escape(TL_ESPRESSO_RPC_VERSION),
         json_escape(ESPRESSO_VAULTS_INTERFACE_VERSION),
         json_escape(v.config.network.as_str()),
@@ -277,9 +318,12 @@ fn json_vault(v: &EspressoVault) -> String {
         json_escape(&v.config.initial_script_pubkey_hex),
         json_escape(&v.config.initial_commitment_pool_digest),
         v.config.network.public_broadcast_permitted(),
+        v.config.policy_profile.inline_pqsb_guardian_enforced_by_consensus(),
+        v.config.policy_profile.requires_miner_direct_inclusion(),
         utxos.join(","),
         v.active_utxos.len(),
         v.deposits.len(),
+        v.verified_deposit_merkle_proofs.len(),
         v.epochs.len(),
         v.total_credited_deposits_sats,
         v.total_confirmed_withdrawals_sats,
@@ -324,6 +368,8 @@ fn error_code(err: &EspressoVaultError) -> &'static str {
         EspressoVaultError::SignetBroadcastBlocked => "SIGNET_BROADCAST_BLOCKED",
         EspressoVaultError::StaleReserveSnapshot => "STALE_RESERVE_SNAPSHOT",
         EspressoVaultError::ReorgRollbackBlockedEncumbered => "REORG_ROLLBACK_BLOCKED_ENCUMBERED",
+        EspressoVaultError::MerkleProofInvalid => "MERKLE_PROOF_INVALID",
+        EspressoVaultError::LedgerReplayMismatch => "LEDGER_REPLAY_MISMATCH",
     }
 }
 
@@ -1071,6 +1117,57 @@ fn execute_op(store: &mut EspressoVaultStore, op: &str, fields: &[&str]) -> Exec
             };
             match vault.reconcile(current_height) {
                 Ok(rep) => ExecResult::success(json_reconciliation(&rep), false),
+                Err(e) => ExecResult::domain_err(e, false),
+            }
+        }
+        "VERIFY_DEPOSIT_MERKLE" => {
+            if fields.len() != 7 {
+                return ExecResult::parse_err("VERIFY_DEPOSIT_MERKLE expects 7 fields".to_owned());
+            }
+            let network = match EspressoBitcoinNetwork::parse(fields[0]) {
+                Ok(n) => n,
+                Err(e) => return ExecResult::domain_err(e, false),
+            };
+            let tx_index = match parse_u32(fields[4]) {
+                Ok(v) => v,
+                Err(e) => return ExecResult::parse_err(e),
+            };
+            let branch: Vec<String> = match parse_opt_str(fields[5]) {
+                None => Vec::new(),
+                Some(raw) => raw.split(',').map(|s| s.to_owned()).collect(),
+            };
+            let expected_prev = parse_opt_str(fields[6]);
+            let vault = match store.get_vault_mut(network, fields[1]) {
+                Ok(v) => v,
+                Err(e) => return ExecResult::domain_err(e, false),
+            };
+            match vault.verify_deposit_merkle_inclusion(
+                fields[2],
+                fields[3],
+                tx_index,
+                &branch,
+                expected_prev.as_deref(),
+            ) {
+                Ok(audit) => ExecResult::success(json_deposit_merkle_audit(&audit), true),
+                Err(e) => ExecResult::domain_err(e, false),
+            }
+        }
+        "VERIFY_LEDGER_ECONOMICS" => {
+            if fields.len() != 2 {
+                return ExecResult::parse_err(
+                    "VERIFY_LEDGER_ECONOMICS expects 2 fields".to_owned(),
+                );
+            }
+            let network = match EspressoBitcoinNetwork::parse(fields[0]) {
+                Ok(n) => n,
+                Err(e) => return ExecResult::domain_err(e, false),
+            };
+            let vault = match store.get_vault(network, fields[1]) {
+                Ok(v) => v,
+                Err(e) => return ExecResult::domain_err(e, false),
+            };
+            match vault.verify_tradelayer_ledger_economic_validity() {
+                Ok(audit) => ExecResult::success(json_ledger_economic_audit(&audit), false),
                 Err(e) => ExecResult::domain_err(e, false),
             }
         }

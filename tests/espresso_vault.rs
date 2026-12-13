@@ -468,3 +468,243 @@ fn conflicting_coauthorization_quarantines_one_time_pqsb_domain() {
         DisclosureDomainState::Quarantined
     );
 }
+
+fn hex_encode(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[test]
+fn inline_m1_custom_signet_ledger_replay_and_deposit_merkle_proofs() {
+    use tradelayer_core::espresso_vault::bitcoin_double_sha256;
+
+    let mut store = EspressoVaultStore::new();
+    let mut cfg = test_config(
+        EspressoBitcoinNetwork::BitcoinSignetCustom,
+        "sig-custom-m1-01",
+    );
+    cfg.policy_profile = VaultPolicyProfile::UtxoRefEspressoInlineM1V1;
+    cfg.pqsb_layout = "dual_pool_224_n74_inline_2of3_guardian_3679b_200ops".to_owned();
+    cfg.witness_script_bytes = 3_679;
+    cfg.counted_ops = 200;
+    cfg.witness_stack_items = 49;
+
+    // 3,679 B / 200 ops accepted under inline-M1 consensus profile
+    let created = store
+        .create_vault(cfg.clone())
+        .expect("inline M1 3679 B / 200 ops fits consensus bounds");
+    assert!(created
+        .config
+        .policy_profile
+        .inline_pqsb_guardian_enforced_by_consensus());
+    assert!(created
+        .config
+        .policy_profile
+        .requires_miner_direct_inclusion());
+    assert!(created.config.network.public_broadcast_permitted());
+
+    // Consensus ceilings (10,001 B or 202 ops) still rejected even under inline-M1
+    let mut over_bytes = cfg.clone();
+    over_bytes.vault_id = "sig-over-bytes".to_owned();
+    over_bytes.witness_script_bytes = 10_001;
+    assert_eq!(
+        store.create_vault(over_bytes),
+        Err(EspressoVaultError::StandardnessLimitExceeded)
+    );
+    let mut over_ops = cfg;
+    over_ops.vault_id = "sig-over-ops".to_owned();
+    over_ops.counted_ops = 202;
+    assert_eq!(
+        store.create_vault(over_ops),
+        Err(EspressoVaultError::StandardnessLimitExceeded)
+    );
+
+    // Build a real 2-level SHA-256d Merkle tree & 80-byte Bitcoin header for deposit at tx_index = 1
+    let coinbase_le = [0x11u8; 32];
+    let dep_txid_le = [0x22u8; 32];
+    let sib2_le = [0x33u8; 32];
+    let mut dep_txid_be = dep_txid_le;
+    dep_txid_be.reverse();
+    let dep_txid_hex = hex_encode(&dep_txid_be);
+
+    let mut coinbase_be = coinbase_le;
+    coinbase_be.reverse();
+    let coinbase_hex = hex_encode(&coinbase_be);
+
+    let mut sib2_be = sib2_le;
+    sib2_be.reverse();
+    let sib2_hex = hex_encode(&sib2_be);
+
+    let mut level0 = [0u8; 64];
+    level0[..32].copy_from_slice(&coinbase_le);
+    level0[32..].copy_from_slice(&dep_txid_le);
+    let left_node = bitcoin_double_sha256(&level0);
+
+    let mut level1 = [0u8; 64];
+    level1[..32].copy_from_slice(&left_node);
+    level1[32..].copy_from_slice(&sib2_le);
+    let merkle_root_le = bitcoin_double_sha256(&level1);
+
+    let prev_bh_le = [0x44u8; 32];
+    let mut prev_bh_be = prev_bh_le;
+    prev_bh_be.reverse();
+    let prev_bh_hex = hex_encode(&prev_bh_be);
+
+    let mut header = [0u8; 80];
+    header[0..4].copy_from_slice(&0x2000_0000u32.to_le_bytes());
+    header[4..36].copy_from_slice(&prev_bh_le);
+    header[36..68].copy_from_slice(&merkle_root_le);
+    header[68..72].copy_from_slice(&1_700_000_000u32.to_le_bytes());
+    header[72..76].copy_from_slice(&0x1e03_77aeu32.to_le_bytes());
+    header[76..80].copy_from_slice(&42u32.to_le_bytes());
+    let header_hex = hex_encode(&header);
+
+    let mut block_hash_be = bitcoin_double_sha256(&header);
+    block_hash_be.reverse();
+    let block_hash_hex = hex_encode(&block_hash_be);
+
+    let spk_e1 = format!("0020{}", "11".repeat(32));
+    let spk_e2 = format!("0020{}", "22".repeat(32));
+    let alice_spk = format!("0014{}", "a1".repeat(20));
+
+    let v = store
+        .get_vault_mut(
+            EspressoBitcoinNetwork::BitcoinSignetCustom,
+            "sig-custom-m1-01",
+        )
+        .unwrap();
+    v.observe_and_credit_deposit(
+        "dep-sig-alice",
+        "alice",
+        OutpointRef::new(&dep_txid_hex, 0).unwrap(),
+        500_000,
+        Some(105),
+        Some(&block_hash_hex),
+        &spk_e1,
+        &"aa".repeat(32),
+        105,
+    )
+    .unwrap();
+
+    // Negative controls: wrong tx_index, tampered sibling, tampered header byte
+    assert_eq!(
+        v.verify_deposit_merkle_inclusion(
+            "dep-sig-alice",
+            &header_hex,
+            0,
+            &[coinbase_hex.clone(), sib2_hex.clone()],
+            Some(&prev_bh_hex),
+        ),
+        Err(EspressoVaultError::MerkleProofInvalid)
+    );
+    assert_eq!(
+        v.verify_deposit_merkle_inclusion(
+            "dep-sig-alice",
+            &header_hex,
+            1,
+            &["ff".repeat(32), sib2_hex.clone()],
+            Some(&prev_bh_hex),
+        ),
+        Err(EspressoVaultError::MerkleProofInvalid)
+    );
+    let mut bad_hdr = header;
+    bad_hdr[79] ^= 0x01;
+    assert_eq!(
+        v.verify_deposit_merkle_inclusion(
+            "dep-sig-alice",
+            &hex_encode(&bad_hdr),
+            1,
+            &[coinbase_hex.clone(), sib2_hex.clone()],
+            Some(&prev_bh_hex),
+        ),
+        Err(EspressoVaultError::MerkleProofInvalid)
+    );
+
+    // Positive Merkle-header proof verification
+    let m_audit = v
+        .verify_deposit_merkle_inclusion(
+            "dep-sig-alice",
+            &header_hex,
+            1,
+            &[coinbase_hex, sib2_hex],
+            Some(&prev_bh_hex),
+        )
+        .expect("valid 80-byte header + SHA-256d Merkle branch");
+    assert!(m_audit.header_verified);
+    assert!(m_audit.merkle_inclusion_verified);
+    assert_eq!(m_audit.block_hash, block_hash_hex);
+
+    // Collateral operations + real TradeLayer Ledger replay audit
+    v.reserve_collateral("alice", 100_000).unwrap();
+    v.release_collateral("alice", 40_000).unwrap();
+    v.transfer_available_balance("alice", "bob", 120_000)
+        .unwrap();
+
+    let ep1 = v
+        .prepare_withdrawal_epoch(PrepareWithdrawalInput {
+            epoch_id: 1,
+            current_height: 106,
+            funding_outpoints: vec![OutpointRef::new(&dep_txid_hex, 0).unwrap()],
+            payouts: vec![WithdrawalPayoutEntry {
+                request_id: "wd-sig-1".to_owned(),
+                account_id: "bob".to_owned(),
+                destination_address: "tb1qbob".to_owned(),
+                destination_script_pubkey_hex: alice_spk,
+                amount_sats: 100_000,
+            }],
+            fee_sats: 2_500,
+            fee_payer_account: "alice".to_owned(),
+            residual_script_pubkey_hex: Some(spk_e2),
+            residual_commitment_pool_digest: Some("bb".repeat(32)),
+            residual_domain_id: Some("sig-custom-m1-01-e2".to_owned()),
+            checkpoint: checkpoint(106, "55"),
+        })
+        .unwrap();
+    assert!(ep1.statement.ledger_replay_economic_validity_verified);
+    assert!(ep1.statement.deposit_merkle_inclusion_verified);
+    assert!(ep1.statement.tradelayer_ledger_snapshot_sha256.is_some());
+    assert!(!ep1.statement.tradelayer_economic_validity_verified);
+
+    v.record_proof_verification(
+        1,
+        &ep1.statement.statement_digest,
+        "espressovm-pqgc05-flock-native",
+        &"d8".repeat(32),
+        true,
+    )
+    .unwrap();
+    v.approve_policy(1, 106).unwrap();
+
+    // Custom Signet allows co-auth while public Signet remains blocked
+    let coauth = v
+        .request_coauthorization(
+            1,
+            "coauth-sig-custom-1",
+            &ep1.statement.proposal_digest,
+            "espressovm-p2pool-v2",
+            Some(&"f8".repeat(32)),
+        )
+        .unwrap();
+    assert_eq!(coauth.status, CoAuthDecisionStatus::Authorized);
+
+    v.record_confirmed_withdrawal(1, &"e9".repeat(32), &"79".repeat(32), 107)
+        .unwrap();
+    let rec = v.reconcile_confirmed_epoch(1, 107).unwrap();
+    assert!(rec.exact_conservation);
+    assert_eq!(rec.remaining_reserve_sats, 397_500);
+
+    // Final TradeLayer Ledger replay audit after confirmed burn matches remaining reserve exactly
+    let final_audit = v
+        .verify_tradelayer_ledger_economic_validity()
+        .expect("post-settlement real Ledger replay audit");
+    assert!(final_audit.ledger_conservation_ok);
+    assert!(final_audit.account_bisimulation_ok);
+    assert!(final_audit.all_credited_deposits_merkle_verified);
+    assert_eq!(final_audit.total_supply_sats, 397_500);
+    assert_eq!(final_audit.remaining_reserve_sats, 397_500);
+    assert!(!final_audit.qualification_flags.production_qualified);
+    assert!(
+        !final_audit
+            .qualification_flags
+            .full_tradelayer_economic_validity_proved
+    );
+}

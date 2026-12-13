@@ -861,6 +861,165 @@ class TradeLayerEspressoRpcTests(unittest.TestCase):
         self.assertFalse(summary["proof_tradelayer_economic_verified"])
         self.assertFalse(summary["qualification"]["production_qualified"])
 
+    def test_inline_m1_custom_signet_merkle_and_ledger_economics_rpc(self) -> None:
+        import struct
+
+        def dsha256(data: bytes) -> bytes:
+            return hashlib.sha256(hashlib.sha256(data).digest()).digest()
+
+        pool1 = _h("m1-pool-1")
+        pool2 = _h("m1-pool-2")
+        spk1 = "0020" + _h("m1-spk-1")
+        spk2 = "0020" + _h("m1-spk-2")
+        alice_spk = "0014" + _h("m1-alice")[:40]
+
+        st, created = _rpc(
+            self.url,
+            self.OP_TOKEN,
+            "tl_createespressovault",
+            {
+                "network": "bitcoin-signet-custom",
+                "vault_id": "m1_sig_v1",
+                "policy_profile": "utxoref-espresso-inline-m1-v1",
+                "pqsb_layout": "dual_pool_224_n74_inline_2of3_guardian_3679b_200ops",
+                "max_fee_sats": 10_000,
+                "min_confirmations": 1,
+                "dispute_window_blocks": 6,
+                "max_reserve_age_blocks": 6,
+                "witness_script_bytes": 3679,
+                "counted_ops": 200,
+                "witness_stack_items": 49,
+                "initial_script_pubkey_hex": spk1,
+                "initial_commitment_pool_digest": pool1,
+            },
+        )
+        self.assertEqual(st, 200)
+        self.assertTrue(created["result"]["inline_pqsb_guardian_enforced_by_consensus"])
+        self.assertTrue(created["result"]["requires_miner_direct_inclusion"])
+        self.assertTrue(created["result"]["public_broadcast_permitted"])
+
+        # Synthetic 2-tx block (coinbase + deposit at tx_index=1)
+        cb_le = bytes.fromhex("11" * 32)
+        dep_le = bytes.fromhex("22" * 32)
+        dep_txid = dep_le[::-1].hex()
+        cb_txid = cb_le[::-1].hex()
+        merkle_root_le = dsha256(cb_le + dep_le)
+        prev_bh_le = bytes.fromhex("44" * 32)
+        prev_bh = prev_bh_le[::-1].hex()
+        hdr = (
+            struct.pack("<I", 0x20000000)
+            + prev_bh_le
+            + merkle_root_le
+            + struct.pack("<III", 1700000000, 0x1E0377AE, 7)
+        )
+        bh = dsha256(hdr)[::-1].hex()
+
+        _, dep_res = _rpc(
+            self.url,
+            self.OP_TOKEN,
+            "tl_espresso_observe_deposit",
+            {
+                "network": "bitcoin-signet-custom",
+                "vault_id": "m1_sig_v1",
+                "deposit_id": "dep_m1_1",
+                "account_id": "alice",
+                "txid": dep_txid,
+                "vout": 0,
+                "amount_sats": 400_000,
+                "block_height": 105,
+                "block_hash": bh,
+                "script_pubkey_hex": spk1,
+                "commitment_pool_digest": pool1,
+                "current_height": 105,
+            },
+        )
+        self.assertEqual(dep_res["result"]["status"], "credited")
+
+        # Tampered branch rejected
+        _, bad_m = _rpc(
+            self.url,
+            self.OP_TOKEN,
+            "tl_espresso_verify_deposit_merkle",
+            {
+                "network": "bitcoin-signet-custom",
+                "vault_id": "m1_sig_v1",
+                "deposit_id": "dep_m1_1",
+                "block_header_hex": hdr.hex(),
+                "tx_index": 1,
+                "merkle_branch": ["ff" * 32],
+                "expected_prev_block_hash": prev_bh,
+            },
+        )
+        self.assertEqual(bad_m["error"]["data"]["error_code"], "MERKLE_PROOF_INVALID")
+
+        # Valid 80-byte header + SHA-256d Merkle branch accepted
+        _, ok_m = _rpc(
+            self.url,
+            self.OP_TOKEN,
+            "tl_espresso_verify_deposit_merkle",
+            {
+                "network": "bitcoin-signet-custom",
+                "vault_id": "m1_sig_v1",
+                "deposit_id": "dep_m1_1",
+                "block_header_hex": hdr.hex(),
+                "tx_index": 1,
+                "merkle_branch": [cb_txid],
+                "expected_prev_block_hash": prev_bh,
+            },
+        )
+        self.assertTrue(ok_m["result"]["header_verified"])
+        self.assertTrue(ok_m["result"]["merkle_inclusion_verified"])
+
+        # Prepare epoch and verify real tradelayer_core::ledger::Ledger replay economics
+        _, ep = _rpc(
+            self.url,
+            self.OP_TOKEN,
+            "tl_prepareespressowithdrawal",
+            {
+                "network": "bitcoin-signet-custom",
+                "vault_id": "m1_sig_v1",
+                "epoch_id": 1,
+                "current_height": 106,
+                "funding_outpoints": [{"txid": dep_txid, "vout": 0}],
+                "payouts": [
+                    {
+                        "request_id": "m1_wd_1",
+                        "account_id": "alice",
+                        "destination_address": "tb1qalice00000000000000000000000000000000",
+                        "destination_script_pubkey_hex": alice_spk,
+                        "amount_sats": 100_000,
+                    }
+                ],
+                "fee_sats": 2_500,
+                "fee_payer_account": "alice",
+                "residual_script_pubkey_hex": spk2,
+                "residual_commitment_pool_digest": pool2,
+                "residual_domain_id": "m1_sig_v1_e2",
+                "checkpoint": {
+                    "checkpoint_hash": _h("m1-cp-1"),
+                    "finalized_height": 106,
+                    "state_root_hex": _h("m1-sr-1"),
+                    "ledger_snapshot_hash": _h("m1-ls-1"),
+                    "signer_key_id": "tl_cp_key_1",
+                },
+            },
+        )
+        claims = ep["result"]["statement"]["claims"]
+        self.assertTrue(claims["ledger_replay_economic_validity_verified"])
+        self.assertTrue(claims["deposit_merkle_inclusion_verified"])
+        self.assertFalse(claims["tradelayer_economic_validity_verified"])
+
+        _, econ = _rpc(
+            self.url,
+            self.READ_TOKEN,
+            "tl_espresso_verify_ledger_economics",
+            {"network": "bitcoin-signet-custom", "vault_id": "m1_sig_v1"},
+        )
+        self.assertTrue(econ["result"]["ledger_conservation_ok"])
+        self.assertTrue(econ["result"]["account_bisimulation_ok"])
+        self.assertTrue(econ["result"]["all_credited_deposits_merkle_verified"])
+        self.assertEqual(econ["result"]["total_supply_sats"], 400_000)
+
     def test_compatibility_vectors_match_live_server(self) -> None:
         vec_path = REPO_ROOT / "fixtures" / "espresso_rpc_compatibility_vectors.json"
         doc = json.loads(vec_path.read_text(encoding="utf-8"))

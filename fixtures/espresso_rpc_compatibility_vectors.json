@@ -128,6 +128,10 @@
           },
           "bitcoin_only": true,
           "bounds": {
+            "max_consensus_block_weight": 4000000,
+            "max_consensus_p2wsh_item_bytes": 520,
+            "max_consensus_p2wsh_script_bytes": 10000,
+            "max_consensus_p2wsh_witness_items": 1000,
             "max_funding_utxos_per_epoch": 32,
             "max_json_depth": 12,
             "max_money_sats": 2100000000000000,
@@ -171,17 +175,20 @@
           "rpc_version": "tl-espresso-rpc/v1",
           "signet_policy": {
             "broadcast_allowed": false,
+            "custom_signet_miner_direct_testing_permitted": true,
             "read_only": true,
-            "scope_gate_status": "READ_ONLY_PENDING_ESPRESSOVM_SCOPE_REVISION"
+            "scope_gate_status": "PUBLIC_SIGNET_READ_ONLY_CUSTOM_BIP325_SIGNET_ENABLED"
           },
           "statement_schema": "tl-espresso-withdrawal-epoch-statement/v1",
           "supported_networks": [
             "bitcoin-regtest",
-            "bitcoin-signet"
+            "bitcoin-signet",
+            "bitcoin-signet-custom"
           ],
           "supported_profiles": [
             "utxoref-taproot-v2",
-            "utxoref-espresso-pqsb-v1"
+            "utxoref-espresso-pqsb-v1",
+            "utxoref-espresso-inline-m1-v1"
           ],
           "test_fixture_driver_methods": [
             "tl_espresso_approve_policy",
@@ -193,7 +200,8 @@
             "tl_espresso_record_restart",
             "tl_espresso_release_collateral",
             "tl_espresso_reserve_collateral",
-            "tl_espresso_transfer_balance"
+            "tl_espresso_transfer_balance",
+            "tl_espresso_verify_deposit_merkle"
           ],
           "test_fixture_mode": true
         }
@@ -222,9 +230,11 @@
           "espresso_vaults_interface_version": "espresso-vaults/v1",
           "initial_commitment_pool_digest": "c02f122c62eea7331367cde1afcaa4cce1e7383d9c8992eb13b3f5f5fd4015ad",
           "initial_script_pubkey_hex": "0020163bfceeacd9adfa8e1a0800b8f1c462e92a5a5db08b8641b0853df06ac514c4",
+          "inline_pqsb_guardian_enforced_by_consensus": false,
           "last_observed_height": 0,
           "max_fee_sats": 10000,
           "max_reserve_age_blocks": 6,
+          "merkle_verified_deposit_count": 0,
           "min_confirmations": 1,
           "network": "bitcoin-regtest",
           "policy_digest": "3df3d3699ac549d250d203eb2013b61359db88364714524240391759d1f62350",
@@ -241,6 +251,7 @@
           },
           "remaining_reserve_sats": 0,
           "reorg_count": 0,
+          "requires_miner_direct_inclusion": false,
           "restart_count": 0,
           "rpc_version": "tl-espresso-rpc/v1",
           "total_confirmed_fees_sats": 0,
@@ -289,9 +300,11 @@
           "espresso_vaults_interface_version": "espresso-vaults/v1",
           "initial_commitment_pool_digest": "c02f122c62eea7331367cde1afcaa4cce1e7383d9c8992eb13b3f5f5fd4015ad",
           "initial_script_pubkey_hex": "0020163bfceeacd9adfa8e1a0800b8f1c462e92a5a5db08b8641b0853df06ac514c4",
+          "inline_pqsb_guardian_enforced_by_consensus": false,
           "last_observed_height": 0,
           "max_fee_sats": 10000,
           "max_reserve_age_blocks": 6,
+          "merkle_verified_deposit_count": 0,
           "min_confirmations": 1,
           "network": "bitcoin-regtest",
           "policy_digest": "3df3d3699ac549d250d203eb2013b61359db88364714524240391759d1f62350",
@@ -308,6 +321,7 @@
           },
           "remaining_reserve_sats": 0,
           "reorg_count": 0,
+          "requires_miner_direct_inclusion": false,
           "restart_count": 0,
           "rpc_version": "tl-espresso-rpc/v1",
           "total_confirmed_fees_sats": 0,
@@ -519,8 +533,11 @@
               "state_root_hex": "601fc56ee75aa1af05e6898578097fec85e7d15f24e734e55d7c51f7188d6f8e"
             },
             "claims": {
-              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings within its declared relation; full TradeLayer economic validity requires separate authenticated ledger verification.",
+              "deposit_merkle_inclusion_verified": false,
+              "ledger_replay_economic_validity_verified": true,
+              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings; ledger_replay_economic_validity_verified confirms real tradelayer_core::ledger::Ledger replay bisimulation and conservation; deposit_merkle_inclusion_verified confirms 80-byte Bitcoin/Signet header + SHA-256d Merkle branches; full multi-block succinct chain ZK economic validity remains false.",
               "tradelayer_economic_validity_verified": false,
+              "tradelayer_ledger_snapshot_sha256": "eb06c39ee3258ab3c4dedd152c9a522ce602681842e0a3759ea1b23ac65454af",
               "utxoref_conformance_verified": false
             },
             "epoch_id": 1,
@@ -654,8 +671,11 @@
               "state_root_hex": "601fc56ee75aa1af05e6898578097fec85e7d15f24e734e55d7c51f7188d6f8e"
             },
             "claims": {
-              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings within its declared relation; full TradeLayer economic validity requires separate authenticated ledger verification.",
+              "deposit_merkle_inclusion_verified": false,
+              "ledger_replay_economic_validity_verified": true,
+              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings; ledger_replay_economic_validity_verified confirms real tradelayer_core::ledger::Ledger replay bisimulation and conservation; deposit_merkle_inclusion_verified confirms 80-byte Bitcoin/Signet header + SHA-256d Merkle branches; full multi-block succinct chain ZK economic validity remains false.",
               "tradelayer_economic_validity_verified": false,
+              "tradelayer_ledger_snapshot_sha256": "eb06c39ee3258ab3c4dedd152c9a522ce602681842e0a3759ea1b23ac65454af",
               "utxoref_conformance_verified": true
             },
             "epoch_id": 1,
@@ -765,8 +785,11 @@
               "state_root_hex": "601fc56ee75aa1af05e6898578097fec85e7d15f24e734e55d7c51f7188d6f8e"
             },
             "claims": {
-              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings within its declared relation; full TradeLayer economic validity requires separate authenticated ledger verification.",
+              "deposit_merkle_inclusion_verified": false,
+              "ledger_replay_economic_validity_verified": true,
+              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings; ledger_replay_economic_validity_verified confirms real tradelayer_core::ledger::Ledger replay bisimulation and conservation; deposit_merkle_inclusion_verified confirms 80-byte Bitcoin/Signet header + SHA-256d Merkle branches; full multi-block succinct chain ZK economic validity remains false.",
               "tradelayer_economic_validity_verified": false,
+              "tradelayer_ledger_snapshot_sha256": "eb06c39ee3258ab3c4dedd152c9a522ce602681842e0a3759ea1b23ac65454af",
               "utxoref_conformance_verified": true
             },
             "epoch_id": 1,
@@ -833,8 +856,11 @@
               "state_root_hex": "601fc56ee75aa1af05e6898578097fec85e7d15f24e734e55d7c51f7188d6f8e"
             },
             "claims": {
-              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings within its declared relation; full TradeLayer economic validity requires separate authenticated ledger verification.",
+              "deposit_merkle_inclusion_verified": false,
+              "ledger_replay_economic_validity_verified": true,
+              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings; ledger_replay_economic_validity_verified confirms real tradelayer_core::ledger::Ledger replay bisimulation and conservation; deposit_merkle_inclusion_verified confirms 80-byte Bitcoin/Signet header + SHA-256d Merkle branches; full multi-block succinct chain ZK economic validity remains false.",
               "tradelayer_economic_validity_verified": false,
+              "tradelayer_ledger_snapshot_sha256": "eb06c39ee3258ab3c4dedd152c9a522ce602681842e0a3759ea1b23ac65454af",
               "utxoref_conformance_verified": true
             },
             "epoch_id": 1,
@@ -1036,8 +1062,11 @@
               "state_root_hex": "601fc56ee75aa1af05e6898578097fec85e7d15f24e734e55d7c51f7188d6f8e"
             },
             "claims": {
-              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings within its declared relation; full TradeLayer economic validity requires separate authenticated ledger verification.",
+              "deposit_merkle_inclusion_verified": false,
+              "ledger_replay_economic_validity_verified": true,
+              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings; ledger_replay_economic_validity_verified confirms real tradelayer_core::ledger::Ledger replay bisimulation and conservation; deposit_merkle_inclusion_verified confirms 80-byte Bitcoin/Signet header + SHA-256d Merkle branches; full multi-block succinct chain ZK economic validity remains false.",
               "tradelayer_economic_validity_verified": false,
+              "tradelayer_ledger_snapshot_sha256": "eb06c39ee3258ab3c4dedd152c9a522ce602681842e0a3759ea1b23ac65454af",
               "utxoref_conformance_verified": true
             },
             "epoch_id": 1,
@@ -1210,8 +1239,11 @@
               "state_root_hex": "601fc56ee75aa1af05e6898578097fec85e7d15f24e734e55d7c51f7188d6f8e"
             },
             "claims": {
-              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings within its declared relation; full TradeLayer economic validity requires separate authenticated ledger verification.",
+              "deposit_merkle_inclusion_verified": false,
+              "ledger_replay_economic_validity_verified": true,
+              "scope_note": "UTXORef conformance establishes withdrawal-epoch settlement bindings; ledger_replay_economic_validity_verified confirms real tradelayer_core::ledger::Ledger replay bisimulation and conservation; deposit_merkle_inclusion_verified confirms 80-byte Bitcoin/Signet header + SHA-256d Merkle branches; full multi-block succinct chain ZK economic validity remains false.",
               "tradelayer_economic_validity_verified": false,
+              "tradelayer_ledger_snapshot_sha256": "eb06c39ee3258ab3c4dedd152c9a522ce602681842e0a3759ea1b23ac65454af",
               "utxoref_conformance_verified": true
             },
             "epoch_id": 1,

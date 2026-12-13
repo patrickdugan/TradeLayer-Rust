@@ -4,10 +4,11 @@
 
 ## 1. Architecture & Supply-Chain Boundaries
 
-- **Zero-dependency consensus crate (`tradelayer-core`)**: Pure accounting, settlement-statement hashing, reserve reconciliation, and one-time PQSB state transitions live in `src/espresso_vault.rs` (`#![forbid(unsafe_code)]`, zero external crates). Formal invariants are proved in `formal/TradeLayerFormal.lean` (Stage 22, 0 `sorry`, standard Lean axioms only) with `#[cfg(kani)]` harnesses in `src/espresso_vault.rs`.
+- **Zero-dependency consensus crate (`tradelayer-core`)**: Pure accounting, settlement-statement hashing, reserve reconciliation, real `crate::ledger::Ledger` replay bisimulation (`verify_tradelayer_ledger_economic_validity`), 80-byte Bitcoin/Signet block-header + SHA-256d deposit Merkle-inclusion verification (`verify_deposit_merkle_inclusion`), and one-time PQSB state transitions live in `src/espresso_vault.rs` (`#![forbid(unsafe_code)]`, zero external crates). Formal invariants are proved in `formal/TradeLayerFormal.lean` (Stages 22 & 23, 0 `sorry`, standard Lean axioms only) with `#[cfg(kani)]` harnesses in `src/espresso_vault.rs`.
 - **Separate authenticated local adapter (`adapters/espresso-rpc/`)**: Networking, HTTP JSON-RPC 2.0 parsing, Bearer authentication, external proof-verifier hooks, and external co-authorization provider hooks live outside `Cargo.toml` (compiled directly with `rustc --edition=2021 -D warnings --extern tradelayer_core=...`, preserving `scripts/check_rust_supply_chain.py`).
 - **External key management**: TradeLayer never generates, accepts, stores, or signs with private keys, mnemonics, WIFs, or PQSB commitment openings. Any RPC parameter containing forbidden key-material field names is rejected fail-closed (`KEY_MATERIAL_FORBIDDEN_IN_TRADELAYER_RPC`).
-- **Bitcoin-only initial scope**: Only `bitcoin-regtest` and `bitcoin-signet` are accepted, with strictly isolated accounting namespaces per network. `bitcoin-signet` remains read-only (`public_broadcast_permitted = false`) until EspressoVM's regtest-only scope is formally revised.
+- **Bitcoin-only initial scope**: Accepts `bitcoin-regtest`, `bitcoin-signet` (public Signet — strictly read-only, `public_broadcast_permitted = false` until EspressoVM's regtest-only scope is formally revised), and `bitcoin-signet-custom` (owned custom BIP-325 Signet for local P2Pool v2 / cooperating-miner integration testing), with strictly isolated accounting namespaces per network.
+- **Profiles**: Supports `utxoref-taproot-v2` (unchanged default), `utxoref-espresso-pqsb-v1` (standard relay `<= 3,600 B`, `<= 201 ops`, `<= 100` items), and `utxoref-espresso-inline-m1-v1` (consensus-valid non-standard P2WSH `<= 10,000 B`, `<= 201 ops`, `<= 1,000` items for P2Pool v2 / cooperating-miner inclusion, enforcing inline PQSB + guardian `OP_CHECKMULTISIGVERIFY` inside the same UTXO).
 
 ## 2. Legacy TradeLayer RPC Naming Review & Frozen Method Set
 
@@ -31,7 +32,7 @@ The 11 proposed method names conform directly to canonical TradeLayer JSON-RPC 2
 | `tl_getespressowithdrawalstatus` | `read` / `operator` | Inspect full epoch withdrawal record and lifecycle state. |
 | `tl_getespressoreconciliation` | `read` / `operator` | Independently recompute conservation (`credited == confirmed_withdrawals + confirmed_fees + remaining_reserve` and `remaining_reserve == available + reserved + pending`), solvency, staleness, and `reconciliation_hash`. |
 
-In local test-fixture mode (`test_fixture_mode: true`), operator-authenticated driver methods (`tl_espresso_observe_deposit`, `tl_espresso_reserve_collateral`, `tl_espresso_release_collateral`, `tl_espresso_transfer_balance`, `tl_espresso_record_proof_verdict`, `tl_espresso_approve_policy`, `tl_espresso_record_confirmation`, `tl_espresso_reconcile_epoch`, `tl_espresso_handle_reorg`, `tl_espresso_record_restart`) feed deterministic test fixtures and Bitcoin Core observations without exposing key material.
+In local test-fixture mode (`test_fixture_mode: true`), operator-authenticated driver methods (`tl_espresso_observe_deposit`, `tl_espresso_verify_deposit_merkle`, `tl_espresso_reserve_collateral`, `tl_espresso_release_collateral`, `tl_espresso_transfer_balance`, `tl_espresso_record_proof_verdict`, `tl_espresso_approve_policy`, `tl_espresso_record_confirmation`, `tl_espresso_reconcile_epoch`, `tl_espresso_handle_reorg`, `tl_espresso_record_restart`) plus read-role audit method `tl_espresso_verify_ledger_economics` feed deterministic test fixtures, real 80-byte Signet block headers / Merkle branches, and real `tradelayer_core::ledger::Ledger` replay audits without exposing key material.
 
 ## 3. Authentication, Transport, and Schema Bounds
 
@@ -69,6 +70,7 @@ Because PQSB commitment pools are **one-time** under BIP-143 sighash binding:
 
 ## 6. Proof Claim Separation & Qualification
 
-- **UTXORef conformance (`utxoref_conformance_verified`)**: Covers withdrawal-epoch statement bindings (checkpoint reference, funding set root, ordered payout vector, outputs hash, residual rollover non-reuse, fee cap, and exact satoshi conservation) under the declared relation.
-- **Full TradeLayer economic validity (`tradelayer_economic_validity_verified`)**: Remains explicitly `false` until authenticated TradeLayer ledger state-transition proofs cover the full economic history.
+- **UTXORef conformance (`utxoref_conformance_verified`)**: Covers withdrawal-epoch statement bindings (checkpoint reference, funding set root, ordered payout vector, outputs hash, residual rollover non-reuse, fee cap, and exact satoshi conservation), exercised live in Phase 2 against compiled native `pqgc05` Flock PQ proofs (`163,207 B`, pinned circuit digest `8201823c...`).
+- **TradeLayer Ledger Replay & Deposit Merkle Verification (`ledger_replay_economic_validity_verified`, `deposit_merkle_inclusion_verified`)**: Verified locally by replaying every vault economic event through `tradelayer_core::ledger::Ledger` (`CreateProperty`, `Mint`, `Transfer`, `Burn`, `verify_conservation()`, per-account bisimulation, `snapshot_bytes()` SHA-256) and validating real 80-byte Bitcoin/Signet block headers + SHA-256d deposit Merkle branches.
+- **Full TradeLayer multi-block chain ZK economic validity (`tradelayer_economic_validity_verified`, `full_tradelayer_economic_validity_proved`)**: Remains explicitly `false` until a succinct chain-wide ZK proof covers the entire L1 economic history.
 - **Compatibility fixtures**: See `fixtures/espresso_rpc_compatibility_vectors.json` and `adapters/espresso-rpc/test_espresso_rpc.py`.

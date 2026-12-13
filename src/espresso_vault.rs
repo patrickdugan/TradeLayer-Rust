@@ -15,7 +15,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::hash256::sha256;
+use crate::hash256::{double_sha256, sha256};
+use crate::ledger::{AccountId, Ledger, Operation, PropertyId, PropertyKind, TxId};
 
 pub const ESPRESSO_VAULTS_INTERFACE_VERSION: &str = "espresso-vaults/v1";
 pub const TL_ESPRESSO_RPC_VERSION: &str = "tl-espresso-rpc/v1";
@@ -23,14 +24,20 @@ pub const TL_ESPRESSO_STATEMENT_SCHEMA: &str = "tl-espresso-withdrawal-epoch-sta
 pub const MAX_MONEY_SATS: u64 = 2_100_000_000_000_000;
 pub const MIN_DUST_SATS: u64 = 330;
 pub const MAX_STANDARD_P2WSH_SCRIPT_BYTES: u32 = 3_600;
+pub const MAX_CONSENSUS_P2WSH_SCRIPT_BYTES: u32 = 10_000;
 pub const MAX_SCRIPT_OPS_CONSENSUS: u32 = 201;
 pub const MAX_STANDARD_P2WSH_WITNESS_ITEMS: u32 = 100;
+pub const MAX_CONSENSUS_P2WSH_WITNESS_ITEMS: u32 = 1_000;
 pub const MAX_STANDARD_P2WSH_ITEM_BYTES: u32 = 80;
+pub const MAX_CONSENSUS_P2WSH_ITEM_BYTES: u32 = 520;
+pub const MAX_CONSENSUS_BLOCK_WEIGHT: u32 = 4_000_000;
+pub const MAX_MERKLE_BRANCH_DEPTH: usize = 32;
 pub const DEFAULT_MAX_RESERVE_AGE_BLOCKS: u32 = 6;
 pub const MAX_VAULTS_PER_STORE: usize = 256;
 pub const MAX_DEPOSITS_PER_VAULT: usize = 4_096;
 pub const MAX_EPOCHS_PER_VAULT: usize = 1_024;
 pub const MAX_REQUESTS_PER_EPOCH: usize = 256;
+pub const MAX_ACCOUNT_ID_BYTES: usize = 72;
 
 pub const BITCOIN_REGTEST_GENESIS_HEX: &str =
     "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206";
@@ -41,6 +48,7 @@ pub const BITCOIN_SIGNET_GENESIS_HEX: &str =
 pub enum EspressoBitcoinNetwork {
     BitcoinRegtest,
     BitcoinSignet,
+    BitcoinSignetCustom,
 }
 
 impl EspressoBitcoinNetwork {
@@ -48,6 +56,7 @@ impl EspressoBitcoinNetwork {
         match raw.to_ascii_lowercase().as_str() {
             "bitcoin-regtest" | "regtest" => Ok(Self::BitcoinRegtest),
             "bitcoin-signet" | "signet" => Ok(Self::BitcoinSignet),
+            "bitcoin-signet-custom" | "signet-custom" => Ok(Self::BitcoinSignetCustom),
             _ => Err(EspressoVaultError::UnsupportedNetwork),
         }
     }
@@ -56,20 +65,21 @@ impl EspressoBitcoinNetwork {
         match self {
             Self::BitcoinRegtest => "bitcoin-regtest",
             Self::BitcoinSignet => "bitcoin-signet",
+            Self::BitcoinSignetCustom => "bitcoin-signet-custom",
         }
     }
 
     pub const fn genesis_hash_hex(self) -> &'static str {
         match self {
             Self::BitcoinRegtest => BITCOIN_REGTEST_GENESIS_HEX,
-            Self::BitcoinSignet => BITCOIN_SIGNET_GENESIS_HEX,
+            Self::BitcoinSignet | Self::BitcoinSignetCustom => BITCOIN_SIGNET_GENESIS_HEX,
         }
     }
 
     pub const fn public_broadcast_permitted(self) -> bool {
         match self {
-            Self::BitcoinRegtest => true,
-            // Signet remains read-only until EspressoVM repository scope is revised.
+            Self::BitcoinRegtest | Self::BitcoinSignetCustom => true,
+            // Default public Signet remains read-only until EspressoVM repository scope is revised.
             Self::BitcoinSignet => false,
         }
     }
@@ -79,6 +89,7 @@ impl EspressoBitcoinNetwork {
 pub enum VaultPolicyProfile {
     UtxoRefTaprootV2,
     UtxoRefEspressoPqsbV1,
+    UtxoRefEspressoInlineM1V1,
 }
 
 impl VaultPolicyProfile {
@@ -86,6 +97,7 @@ impl VaultPolicyProfile {
         match raw {
             "utxoref-taproot-v2" => Ok(Self::UtxoRefTaprootV2),
             "utxoref-espresso-pqsb-v1" => Ok(Self::UtxoRefEspressoPqsbV1),
+            "utxoref-espresso-inline-m1-v1" => Ok(Self::UtxoRefEspressoInlineM1V1),
             _ => Err(EspressoVaultError::UnsupportedPolicyProfile),
         }
     }
@@ -94,11 +106,39 @@ impl VaultPolicyProfile {
         match self {
             Self::UtxoRefTaprootV2 => "utxoref-taproot-v2",
             Self::UtxoRefEspressoPqsbV1 => "utxoref-espresso-pqsb-v1",
+            Self::UtxoRefEspressoInlineM1V1 => "utxoref-espresso-inline-m1-v1",
         }
     }
 
     pub const fn requires_one_time_pqsb_pool(self) -> bool {
-        matches!(self, Self::UtxoRefEspressoPqsbV1)
+        matches!(
+            self,
+            Self::UtxoRefEspressoPqsbV1 | Self::UtxoRefEspressoInlineM1V1
+        )
+    }
+
+    pub const fn inline_pqsb_guardian_enforced_by_consensus(self) -> bool {
+        matches!(self, Self::UtxoRefEspressoInlineM1V1)
+    }
+
+    pub const fn requires_miner_direct_inclusion(self) -> bool {
+        matches!(self, Self::UtxoRefEspressoInlineM1V1)
+    }
+
+    pub const fn max_witness_script_bytes(self) -> u32 {
+        match self {
+            Self::UtxoRefEspressoInlineM1V1 => MAX_CONSENSUS_P2WSH_SCRIPT_BYTES,
+            Self::UtxoRefTaprootV2 | Self::UtxoRefEspressoPqsbV1 => MAX_STANDARD_P2WSH_SCRIPT_BYTES,
+        }
+    }
+
+    pub const fn max_witness_stack_items(self) -> u32 {
+        match self {
+            Self::UtxoRefEspressoInlineM1V1 => MAX_CONSENSUS_P2WSH_WITNESS_ITEMS,
+            Self::UtxoRefTaprootV2 | Self::UtxoRefEspressoPqsbV1 => {
+                MAX_STANDARD_P2WSH_WITNESS_ITEMS
+            }
+        }
     }
 
     pub const fn script_semantics(self) -> &'static str {
@@ -108,6 +148,9 @@ impl VaultPolicyProfile {
             }
             Self::UtxoRefEspressoPqsbV1 => {
                 "witness_v0_scripthash P2WSH Espresso PQSB (<=3600 B, <=201 ops) with separated co-authorization domain"
+            }
+            Self::UtxoRefEspressoInlineM1V1 => {
+                "witness_v0_scripthash P2WSH inline Dual-Pool PQSB + 2-of-3 guardian OP_CHECKMULTISIG + PQ CSV recovery (consensus-valid non-standard <=10000 B, <=201 ops, <=1000 items; P2Pool v2 / cooperating-miner direct inclusion)"
             }
         }
     }
@@ -308,6 +351,8 @@ pub enum EspressoVaultError {
     SignetBroadcastBlocked,
     StaleReserveSnapshot,
     ReorgRollbackBlockedEncumbered,
+    MerkleProofInvalid,
+    LedgerReplayMismatch,
 }
 
 impl fmt::Display for EspressoVaultError {
@@ -434,8 +479,83 @@ pub struct SettlementStatementV1 {
     pub proposal_digest: String,
     pub utxoref_conformance_verified: bool,
     pub tradelayer_economic_validity_verified: bool,
+    pub ledger_replay_economic_validity_verified: bool,
+    pub deposit_merkle_inclusion_verified: bool,
+    pub tradelayer_ledger_snapshot_sha256: Option<String>,
     pub proof_backend_id: Option<String>,
     pub proof_verdict_digest: Option<String>,
+}
+
+/// Economic transition recorded for deterministic replay against `crate::ledger::Ledger`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EspressoEconomicEvent {
+    DepositCredited {
+        deposit_id: String,
+        account_id: String,
+        amount_sats: u64,
+    },
+    CollateralReserved {
+        account_id: String,
+        amount_sats: u64,
+    },
+    CollateralReleased {
+        account_id: String,
+        amount_sats: u64,
+    },
+    BalanceTransferred {
+        from_account: String,
+        to_account: String,
+        amount_sats: u64,
+    },
+    WithdrawalPrepared {
+        epoch_id: u64,
+        account_debits: BTreeMap<String, u64>,
+    },
+    WithdrawalSettled {
+        epoch_id: u64,
+        account_debits: BTreeMap<String, u64>,
+    },
+}
+
+/// Cryptographic audit of an 80-byte Bitcoin / Signet block header + SHA-256d Merkle branch
+/// proving that a vault deposit txid is included in its claimed `block_hash`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DepositMerkleAudit {
+    pub deposit_id: String,
+    pub txid: String,
+    pub block_hash: String,
+    pub prev_block_hash: String,
+    pub merkle_root_hex: String,
+    pub tx_index: u32,
+    pub branch_len: usize,
+    pub header_verified: bool,
+    pub merkle_inclusion_verified: bool,
+    pub audit_digest: String,
+}
+
+/// Deterministic audit produced by replaying `EspressoVault::economic_journal` through the
+/// real `crate::ledger::Ledger` engine (`CreateProperty`, `Mint`, `Transfer`, `Burn`),
+/// checking `Ledger::verify_conservation()`, verifying per-account bisimulation, and hashing
+/// `Ledger::snapshot_bytes()`.
+///
+/// Explicitly distinguishes local ledger-replay & Merkle-inclusion verification from a full
+/// multi-block succinct chain ZK proof (`full_tradelayer_economic_validity_proved: false`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LedgerEconomicAudit {
+    pub network: EspressoBitcoinNetwork,
+    pub vault_id: String,
+    pub replayed_events: usize,
+    pub ledger_ops_applied: usize,
+    pub ledger_conservation_ok: bool,
+    pub account_bisimulation_ok: bool,
+    pub total_supply_sats: u64,
+    pub remaining_reserve_sats: u64,
+    pub tradelayer_ledger_snapshot_sha256: String,
+    pub credited_deposit_count: usize,
+    pub merkle_verified_deposit_count: usize,
+    pub all_credited_deposits_merkle_verified: bool,
+    pub ledger_replay_economic_validity_verified: bool,
+    pub qualification_flags: QualificationFlags,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -522,6 +642,8 @@ pub struct EspressoVault {
     pub last_observed_height: u32,
     pub restart_count: u32,
     pub reorg_count: u32,
+    pub economic_journal: Vec<EspressoEconomicEvent>,
+    pub verified_deposit_merkle_proofs: BTreeMap<String, DepositMerkleAudit>,
 }
 
 /// Top-level store keeping strictly separate accounting namespaces per Bitcoin network.
@@ -555,11 +677,11 @@ impl EspressoVaultStore {
         }
         if config.policy_profile.requires_one_time_pqsb_pool()
             && (config.witness_script_bytes == 0
-                || config.witness_script_bytes > MAX_STANDARD_P2WSH_SCRIPT_BYTES
+                || config.witness_script_bytes > config.policy_profile.max_witness_script_bytes()
                 || config.counted_ops == 0
                 || config.counted_ops > MAX_SCRIPT_OPS_CONSENSUS
                 || config.witness_stack_items == 0
-                || config.witness_stack_items > MAX_STANDARD_P2WSH_WITNESS_ITEMS)
+                || config.witness_stack_items > config.policy_profile.max_witness_stack_items())
         {
             return Err(EspressoVaultError::StandardnessLimitExceeded);
         }
@@ -593,6 +715,8 @@ impl EspressoVaultStore {
             last_observed_height: 0,
             restart_count: 0,
             reorg_count: 0,
+            economic_journal: Vec::new(),
+            verified_deposit_merkle_proofs: BTreeMap::new(),
         };
         self.vaults.insert(key.clone(), vault);
         Ok(self.vaults.get(&key).expect("inserted vault"))
@@ -637,7 +761,7 @@ impl EspressoVault {
             return Err(EspressoVaultError::Capacity);
         }
         validate_identifier(deposit_id)?;
-        validate_identifier(account_id)?;
+        validate_account_identifier(account_id)?;
         if amount_sats == 0 || amount_sats > MAX_MONEY_SATS {
             return Err(EspressoVaultError::InvalidAmount);
         }
@@ -718,6 +842,12 @@ impl EspressoVault {
                     sticky_proposal_digest: None,
                 },
             );
+            self.economic_journal
+                .push(EspressoEconomicEvent::DepositCredited {
+                    deposit_id: deposit_id.to_owned(),
+                    account_id: account_id.to_owned(),
+                    amount_sats,
+                });
         }
         self.last_observed_height = self.last_observed_height.max(current_height);
         self.deposits.insert(deposit_id.to_owned(), record.clone());
@@ -730,7 +860,7 @@ impl EspressoVault {
         account_id: &str,
         amount_sats: u64,
     ) -> Result<AccountCollateral, EspressoVaultError> {
-        validate_identifier(account_id)?;
+        validate_account_identifier(account_id)?;
         if amount_sats == 0 || amount_sats > MAX_MONEY_SATS {
             return Err(EspressoVaultError::InvalidAmount);
         }
@@ -747,6 +877,11 @@ impl EspressoVault {
             .checked_add(amount_sats)
             .ok_or(EspressoVaultError::InvalidAmount)?;
         let snapshot = acct.clone();
+        self.economic_journal
+            .push(EspressoEconomicEvent::CollateralReserved {
+                account_id: account_id.to_owned(),
+                amount_sats,
+            });
         self.assert_exact_conservation()?;
         Ok(snapshot)
     }
@@ -756,7 +891,7 @@ impl EspressoVault {
         account_id: &str,
         amount_sats: u64,
     ) -> Result<AccountCollateral, EspressoVaultError> {
-        validate_identifier(account_id)?;
+        validate_account_identifier(account_id)?;
         if amount_sats == 0 || amount_sats > MAX_MONEY_SATS {
             return Err(EspressoVaultError::InvalidAmount);
         }
@@ -773,6 +908,11 @@ impl EspressoVault {
             .checked_add(amount_sats)
             .ok_or(EspressoVaultError::InvalidAmount)?;
         let snapshot = acct.clone();
+        self.economic_journal
+            .push(EspressoEconomicEvent::CollateralReleased {
+                account_id: account_id.to_owned(),
+                amount_sats,
+            });
         self.assert_exact_conservation()?;
         Ok(snapshot)
     }
@@ -783,8 +923,8 @@ impl EspressoVault {
         to_account: &str,
         amount_sats: u64,
     ) -> Result<(), EspressoVaultError> {
-        validate_identifier(from_account)?;
-        validate_identifier(to_account)?;
+        validate_account_identifier(from_account)?;
+        validate_account_identifier(to_account)?;
         if from_account == to_account || amount_sats == 0 || amount_sats > MAX_MONEY_SATS {
             return Err(EspressoVaultError::InvalidAmount);
         }
@@ -813,6 +953,12 @@ impl EspressoVault {
             .entry(to_account.to_owned())
             .or_default()
             .available_collateral_sats = next_to;
+        self.economic_journal
+            .push(EspressoEconomicEvent::BalanceTransferred {
+                from_account: from_account.to_owned(),
+                to_account: to_account.to_owned(),
+                amount_sats,
+            });
         self.assert_exact_conservation()?;
         Ok(())
     }
@@ -1015,6 +1161,20 @@ impl EspressoVault {
             &statement_digest,
         );
 
+        // Atomically move debits from available_collateral_sats -> pending_withdrawal_sats
+        for (acct_id, needed) in &account_debits {
+            let acct = self.accounts.get_mut(acct_id).expect("checked balance");
+            acct.available_collateral_sats -= *needed;
+            acct.pending_withdrawal_sats += *needed;
+        }
+        self.economic_journal
+            .push(EspressoEconomicEvent::WithdrawalPrepared {
+                epoch_id: input.epoch_id,
+                account_debits: account_debits.clone(),
+            });
+
+        let ledger_audit = self.verify_tradelayer_ledger_economic_validity()?;
+
         let statement = SettlementStatementV1 {
             statement_id,
             network: self.config.network,
@@ -1034,16 +1194,13 @@ impl EspressoVault {
             proposal_digest,
             utxoref_conformance_verified: false,
             tradelayer_economic_validity_verified: false,
+            ledger_replay_economic_validity_verified: ledger_audit
+                .ledger_replay_economic_validity_verified,
+            deposit_merkle_inclusion_verified: ledger_audit.all_credited_deposits_merkle_verified,
+            tradelayer_ledger_snapshot_sha256: Some(ledger_audit.tradelayer_ledger_snapshot_sha256),
             proof_backend_id: None,
             proof_verdict_digest: None,
         };
-
-        // Atomically move debits from available_collateral_sats -> pending_withdrawal_sats
-        for (acct_id, needed) in &account_debits {
-            let acct = self.accounts.get_mut(acct_id).expect("checked balance");
-            acct.available_collateral_sats -= *needed;
-            acct.pending_withdrawal_sats += *needed;
-        }
 
         let record = WithdrawalEpochRecord {
             epoch_id: input.epoch_id,
@@ -1361,6 +1518,11 @@ impl EspressoVault {
                 .total_confirmed_fees_sats
                 .checked_add(epoch.fee_sats)
                 .ok_or(EspressoVaultError::InvalidAmount)?;
+            self.economic_journal
+                .push(EspressoEconomicEvent::WithdrawalSettled {
+                    epoch_id,
+                    account_debits: epoch.account_debits.clone(),
+                });
         }
 
         if let Some(e) = self.epochs.get_mut(&epoch_id) {
@@ -1494,6 +1656,381 @@ impl EspressoVault {
         }
         Ok(())
     }
+
+    /// Cryptographically verify a deposit's inclusion in a Bitcoin / Signet 80-byte block header
+    /// using double-SHA-256 on the header and SHA-256d Merkle branch from `deposit.outpoint.txid`
+    /// (internal little-endian byte order) to `header[36..68]` (`merkle_root`).
+    pub fn verify_deposit_merkle_inclusion(
+        &mut self,
+        deposit_id: &str,
+        block_header_hex: &str,
+        tx_index: u32,
+        merkle_branch_hex: &[String],
+        expected_prev_block_hash: Option<&str>,
+    ) -> Result<DepositMerkleAudit, EspressoVaultError> {
+        validate_identifier(deposit_id)?;
+        if merkle_branch_hex.len() > MAX_MERKLE_BRANCH_DEPTH {
+            return Err(EspressoVaultError::MerkleProofInvalid);
+        }
+        let deposit = self
+            .deposits
+            .get(deposit_id)
+            .ok_or(EspressoVaultError::DepositNotFound)?
+            .clone();
+        let expected_bh = deposit
+            .block_hash
+            .as_deref()
+            .ok_or(EspressoVaultError::MerkleProofInvalid)?;
+
+        let norm_hdr = validate_hex_bytes(block_header_hex, 80)?;
+        let hdr_bytes = decode_hex_validated(&norm_hdr);
+        if hdr_bytes.len() != 80 {
+            return Err(EspressoVaultError::InvalidHex);
+        }
+
+        let mut computed_bh_be = double_sha256(&hdr_bytes);
+        computed_bh_be.reverse();
+        let computed_bh_hex = hex_lower(&computed_bh_be);
+        if computed_bh_hex != expected_bh {
+            return Err(EspressoVaultError::MerkleProofInvalid);
+        }
+
+        let mut prev_bh_be = [0u8; 32];
+        prev_bh_be.copy_from_slice(&hdr_bytes[4..36]);
+        prev_bh_be.reverse();
+        let prev_bh_hex = hex_lower(&prev_bh_be);
+        if let Some(exp_prev) = expected_prev_block_hash {
+            let norm_prev = validate_hex_bytes(exp_prev, 32)?;
+            if norm_prev != prev_bh_hex {
+                return Err(EspressoVaultError::MerkleProofInvalid);
+            }
+        }
+
+        let mut merkle_root_le = [0u8; 32];
+        merkle_root_le.copy_from_slice(&hdr_bytes[36..68]);
+        let mut merkle_root_be = merkle_root_le;
+        merkle_root_be.reverse();
+        let merkle_root_hex = hex_lower(&merkle_root_be);
+
+        let mut cur = [0u8; 32];
+        let txid_be = decode_hex_validated(&deposit.outpoint.txid);
+        cur.copy_from_slice(&txid_be);
+        cur.reverse(); // Bitcoin Merkle trees hash internal little-endian txid bytes
+
+        let mut idx = tx_index;
+        let mut pair = [0u8; 64];
+        for sib_hex in merkle_branch_hex {
+            let norm_sib = validate_hex_bytes(sib_hex, 32)?;
+            let mut sib = [0u8; 32];
+            sib.copy_from_slice(&decode_hex_validated(&norm_sib));
+            sib.reverse();
+            if idx & 1 == 0 {
+                pair[..32].copy_from_slice(&cur);
+                pair[32..].copy_from_slice(&sib);
+            } else {
+                pair[..32].copy_from_slice(&sib);
+                pair[32..].copy_from_slice(&cur);
+            }
+            cur = double_sha256(&pair);
+            idx >>= 1;
+        }
+        if idx != 0 || cur != merkle_root_le {
+            return Err(EspressoVaultError::MerkleProofInvalid);
+        }
+
+        let audit_payload = format!(
+            "TL_ESPRESSO_DEPOSIT_MERKLE_V1|{}|{}|{}|{}|{}|{}|{}",
+            self.config.network.as_str(),
+            self.config.vault_id,
+            deposit_id,
+            deposit.outpoint.txid,
+            computed_bh_hex,
+            merkle_root_hex,
+            tx_index
+        );
+        let audit = DepositMerkleAudit {
+            deposit_id: deposit_id.to_owned(),
+            txid: deposit.outpoint.txid,
+            block_hash: computed_bh_hex,
+            prev_block_hash: prev_bh_hex,
+            merkle_root_hex,
+            tx_index,
+            branch_len: merkle_branch_hex.len(),
+            header_verified: true,
+            merkle_inclusion_verified: true,
+            audit_digest: hex_lower(&sha256(audit_payload.as_bytes())),
+        };
+        self.verified_deposit_merkle_proofs
+            .insert(deposit_id.to_owned(), audit.clone());
+        Ok(audit)
+    }
+
+    /// Replay every recorded economic transition through `crate::ledger::Ledger`
+    /// (`CreateProperty`, `Mint`, `Transfer`, `Burn`), verify `Ledger::verify_conservation()`,
+    /// confirm exact per-account bisimulation across available, reserved, and pending columns,
+    /// and hash the canonical `Ledger::snapshot_bytes()`.
+    pub fn verify_tradelayer_ledger_economic_validity(
+        &self,
+    ) -> Result<LedgerEconomicAudit, EspressoVaultError> {
+        let mut ledger = Ledger::new();
+        let prop_id =
+            PropertyId::try_from(1).map_err(|_| EspressoVaultError::LedgerReplayMismatch)?;
+        let issuer = AccountId::try_from("#vault_issuer")
+            .map_err(|_| EspressoVaultError::LedgerReplayMismatch)?;
+        let mut property_created = false;
+        let mut op_seq: u64 = 0;
+
+        let next_txid = |seq: &mut u64| -> TxId {
+            let s = *seq;
+            *seq += 1;
+            let payload = format!(
+                "TL_ESPRESSO_LEDGER_OP_V1|{}|{}|{}",
+                self.config.network.as_str(),
+                self.config.vault_id,
+                s
+            );
+            TxId::from_bytes(sha256(payload.as_bytes()))
+        };
+
+        let acct_id = |name: &str| -> Result<AccountId, EspressoVaultError> {
+            AccountId::try_from(name).map_err(|_| EspressoVaultError::LedgerReplayMismatch)
+        };
+        let reserved_acct = |name: &str| -> Result<AccountId, EspressoVaultError> {
+            AccountId::try_from(format!("#reserved:{name}").as_str())
+                .map_err(|_| EspressoVaultError::LedgerReplayMismatch)
+        };
+        let pending_acct = |name: &str| -> Result<AccountId, EspressoVaultError> {
+            AccountId::try_from(format!("#pending:{name}").as_str())
+                .map_err(|_| EspressoVaultError::LedgerReplayMismatch)
+        };
+
+        for ev in &self.economic_journal {
+            match ev {
+                EspressoEconomicEvent::DepositCredited {
+                    account_id,
+                    amount_sats,
+                    ..
+                } => {
+                    let target = acct_id(account_id)?;
+                    let amt = u128::from(*amount_sats);
+                    if !property_created {
+                        ledger
+                            .apply(
+                                next_txid(&mut op_seq),
+                                Operation::CreateProperty {
+                                    id: prop_id,
+                                    issuer: issuer.clone(),
+                                    kind: PropertyKind::Managed,
+                                    initial_atoms: amt,
+                                },
+                            )
+                            .map_err(|_| EspressoVaultError::LedgerReplayMismatch)?;
+                        ledger
+                            .apply(
+                                next_txid(&mut op_seq),
+                                Operation::Transfer {
+                                    id: prop_id,
+                                    from: issuer.clone(),
+                                    to: target,
+                                    amount_atoms: amt,
+                                },
+                            )
+                            .map_err(|_| EspressoVaultError::LedgerReplayMismatch)?;
+                        property_created = true;
+                    } else {
+                        ledger
+                            .apply(
+                                next_txid(&mut op_seq),
+                                Operation::Mint {
+                                    id: prop_id,
+                                    issuer: issuer.clone(),
+                                    to: target,
+                                    amount_atoms: amt,
+                                },
+                            )
+                            .map_err(|_| EspressoVaultError::LedgerReplayMismatch)?;
+                    }
+                }
+                EspressoEconomicEvent::CollateralReserved {
+                    account_id,
+                    amount_sats,
+                } => {
+                    ledger
+                        .apply(
+                            next_txid(&mut op_seq),
+                            Operation::Transfer {
+                                id: prop_id,
+                                from: acct_id(account_id)?,
+                                to: reserved_acct(account_id)?,
+                                amount_atoms: u128::from(*amount_sats),
+                            },
+                        )
+                        .map_err(|_| EspressoVaultError::LedgerReplayMismatch)?;
+                }
+                EspressoEconomicEvent::CollateralReleased {
+                    account_id,
+                    amount_sats,
+                } => {
+                    ledger
+                        .apply(
+                            next_txid(&mut op_seq),
+                            Operation::Transfer {
+                                id: prop_id,
+                                from: reserved_acct(account_id)?,
+                                to: acct_id(account_id)?,
+                                amount_atoms: u128::from(*amount_sats),
+                            },
+                        )
+                        .map_err(|_| EspressoVaultError::LedgerReplayMismatch)?;
+                }
+                EspressoEconomicEvent::BalanceTransferred {
+                    from_account,
+                    to_account,
+                    amount_sats,
+                } => {
+                    ledger
+                        .apply(
+                            next_txid(&mut op_seq),
+                            Operation::Transfer {
+                                id: prop_id,
+                                from: acct_id(from_account)?,
+                                to: acct_id(to_account)?,
+                                amount_atoms: u128::from(*amount_sats),
+                            },
+                        )
+                        .map_err(|_| EspressoVaultError::LedgerReplayMismatch)?;
+                }
+                EspressoEconomicEvent::WithdrawalPrepared { account_debits, .. } => {
+                    for (account_id, amount_sats) in account_debits {
+                        if *amount_sats == 0 {
+                            continue;
+                        }
+                        ledger
+                            .apply(
+                                next_txid(&mut op_seq),
+                                Operation::Transfer {
+                                    id: prop_id,
+                                    from: acct_id(account_id)?,
+                                    to: pending_acct(account_id)?,
+                                    amount_atoms: u128::from(*amount_sats),
+                                },
+                            )
+                            .map_err(|_| EspressoVaultError::LedgerReplayMismatch)?;
+                    }
+                }
+                EspressoEconomicEvent::WithdrawalSettled { account_debits, .. } => {
+                    for (account_id, amount_sats) in account_debits {
+                        if *amount_sats == 0 {
+                            continue;
+                        }
+                        let amt = u128::from(*amount_sats);
+                        ledger
+                            .apply(
+                                next_txid(&mut op_seq),
+                                Operation::Transfer {
+                                    id: prop_id,
+                                    from: pending_acct(account_id)?,
+                                    to: issuer.clone(),
+                                    amount_atoms: amt,
+                                },
+                            )
+                            .map_err(|_| EspressoVaultError::LedgerReplayMismatch)?;
+                        ledger
+                            .apply(
+                                next_txid(&mut op_seq),
+                                Operation::Burn {
+                                    id: prop_id,
+                                    issuer: issuer.clone(),
+                                    amount_atoms: amt,
+                                },
+                            )
+                            .map_err(|_| EspressoVaultError::LedgerReplayMismatch)?;
+                    }
+                }
+            }
+        }
+
+        ledger
+            .verify_conservation()
+            .map_err(|_| EspressoVaultError::LedgerReplayMismatch)?;
+
+        // Check exact per-account bisimulation across available, reserved, and pending columns
+        let mut account_bisimulation_ok = ledger.available_atoms(prop_id, &issuer) == 0;
+        for (name, col) in &self.accounts {
+            let l_avail = ledger.available_atoms(prop_id, &acct_id(name)?);
+            let l_res = ledger.available_atoms(prop_id, &reserved_acct(name)?);
+            let l_pend = ledger.available_atoms(prop_id, &pending_acct(name)?);
+            if l_avail != u128::from(col.available_collateral_sats)
+                || l_res != u128::from(col.reserved_obligations_sats)
+                || l_pend != u128::from(col.pending_withdrawal_sats)
+            {
+                account_bisimulation_ok = false;
+            }
+        }
+
+        let remaining_reserve_sats: u64 = self.active_utxos.values().map(|u| u.amount_sats).sum();
+        let total_supply_atoms = ledger
+            .property(prop_id)
+            .map(|p| p.total_supply_atoms)
+            .unwrap_or(0);
+        let total_supply_sats = u64::try_from(total_supply_atoms)
+            .map_err(|_| EspressoVaultError::LedgerReplayMismatch)?;
+        if total_supply_sats != remaining_reserve_sats {
+            account_bisimulation_ok = false;
+        }
+        if !account_bisimulation_ok {
+            return Err(EspressoVaultError::LedgerReplayMismatch);
+        }
+
+        let snapshot_bytes = ledger
+            .snapshot_bytes()
+            .map_err(|_| EspressoVaultError::LedgerReplayMismatch)?;
+        let snapshot_sha256 = hex_lower(&sha256(&snapshot_bytes));
+
+        let credited_deposits: Vec<&DepositRecord> = self
+            .deposits
+            .values()
+            .filter(|d| d.status == DepositStatus::Credited)
+            .collect();
+        let merkle_verified_deposit_count = credited_deposits
+            .iter()
+            .filter(|d| {
+                self.verified_deposit_merkle_proofs
+                    .contains_key(&d.deposit_id)
+            })
+            .count();
+        let all_credited_deposits_merkle_verified = !credited_deposits.is_empty()
+            && merkle_verified_deposit_count == credited_deposits.len();
+
+        Ok(LedgerEconomicAudit {
+            network: self.config.network,
+            vault_id: self.config.vault_id.clone(),
+            replayed_events: self.economic_journal.len(),
+            ledger_ops_applied: op_seq as usize,
+            ledger_conservation_ok: true,
+            account_bisimulation_ok,
+            total_supply_sats,
+            remaining_reserve_sats,
+            tradelayer_ledger_snapshot_sha256: snapshot_sha256,
+            credited_deposit_count: credited_deposits.len(),
+            merkle_verified_deposit_count,
+            all_credited_deposits_merkle_verified,
+            ledger_replay_economic_validity_verified: true,
+            qualification_flags: QualificationFlags::unverified(),
+        })
+    }
+}
+
+pub fn validate_account_identifier(value: &str) -> Result<(), EspressoVaultError> {
+    validate_identifier(value)?;
+    if value.len() > MAX_ACCOUNT_ID_BYTES {
+        return Err(EspressoVaultError::InvalidIdentifier);
+    }
+    Ok(())
+}
+
+pub fn bitcoin_double_sha256(data: &[u8]) -> [u8; 32] {
+    double_sha256(data)
 }
 
 pub fn validate_identifier(value: &str) -> Result<(), EspressoVaultError> {

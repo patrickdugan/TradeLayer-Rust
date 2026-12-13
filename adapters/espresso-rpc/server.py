@@ -37,8 +37,12 @@ MIN_DUST_SATS = 330
 MAX_PAYOUTS_PER_EPOCH = 64
 MAX_FUNDING_UTXOS_PER_EPOCH = 32
 MAX_STANDARD_P2WSH_SCRIPT_BYTES = 3_600
+MAX_CONSENSUS_P2WSH_SCRIPT_BYTES = 10_000
 MAX_SCRIPT_OPS_CONSENSUS = 201
 MAX_STANDARD_P2WSH_WITNESS_ITEMS = 100
+MAX_CONSENSUS_P2WSH_WITNESS_ITEMS = 1_000
+MAX_CONSENSUS_P2WSH_ITEM_BYTES = 520
+MAX_CONSENSUS_BLOCK_WEIGHT = 4_000_000
 
 FORBIDDEN_KEY_FIELDS = frozenset(
     {
@@ -81,12 +85,14 @@ READ_METHODS = frozenset(
         "tl_getespressocosignstatus",
         "tl_getespressowithdrawalstatus",
         "tl_getespressoreconciliation",
+        "tl_espresso_verify_ledger_economics",
     }
 )
 
 FIXTURE_DRIVER_METHODS = frozenset(
     {
         "tl_espresso_observe_deposit",
+        "tl_espresso_verify_deposit_merkle",
         "tl_espresso_reserve_collateral",
         "tl_espresso_release_collateral",
         "tl_espresso_transfer_balance",
@@ -282,9 +288,13 @@ class EspressoRpcService:
             "rpc_version": RPC_VERSION,
             "espresso_vaults_interface_version": ESPRESSO_VAULTS_INTERFACE_VERSION,
             "statement_schema": STATEMENT_SCHEMA,
-            "supported_networks": ["bitcoin-regtest", "bitcoin-signet"],
+            "supported_networks": ["bitcoin-regtest", "bitcoin-signet", "bitcoin-signet-custom"],
             "bitcoin_only": True,
-            "supported_profiles": ["utxoref-taproot-v2", "utxoref-espresso-pqsb-v1"],
+            "supported_profiles": [
+                "utxoref-taproot-v2",
+                "utxoref-espresso-pqsb-v1",
+                "utxoref-espresso-inline-m1-v1",
+            ],
             "default_custody_profile": "utxoref-taproot-v2",
             "methods": list(FROZEN_RPC_METHODS),
             "test_fixture_mode": self.test_fixture_mode,
@@ -298,7 +308,8 @@ class EspressoRpcService:
             "signet_policy": {
                 "read_only": True,
                 "broadcast_allowed": False,
-                "scope_gate_status": "READ_ONLY_PENDING_ESPRESSOVM_SCOPE_REVISION",
+                "custom_signet_miner_direct_testing_permitted": True,
+                "scope_gate_status": "PUBLIC_SIGNET_READ_ONLY_CUSTOM_BIP325_SIGNET_ENABLED",
             },
             "lifecycle_states": [
                 "prepared",
@@ -316,8 +327,12 @@ class EspressoRpcService:
                 "max_payouts_per_epoch": MAX_PAYOUTS_PER_EPOCH,
                 "max_funding_utxos_per_epoch": MAX_FUNDING_UTXOS_PER_EPOCH,
                 "max_standard_p2wsh_script_bytes": MAX_STANDARD_P2WSH_SCRIPT_BYTES,
+                "max_consensus_p2wsh_script_bytes": MAX_CONSENSUS_P2WSH_SCRIPT_BYTES,
                 "max_script_ops_consensus": MAX_SCRIPT_OPS_CONSENSUS,
                 "max_standard_p2wsh_witness_items": MAX_STANDARD_P2WSH_WITNESS_ITEMS,
+                "max_consensus_p2wsh_witness_items": MAX_CONSENSUS_P2WSH_WITNESS_ITEMS,
+                "max_consensus_p2wsh_item_bytes": MAX_CONSENSUS_P2WSH_ITEM_BYTES,
+                "max_consensus_block_weight": MAX_CONSENSUS_BLOCK_WEIGHT,
             },
             "qualification": {
                 "production_qualified": False,
@@ -366,7 +381,7 @@ class EspressoRpcService:
                 },
             )
             profile = _req_str(params, "policy_profile", max_len=64)
-            is_pqsb = profile == "utxoref-espresso-pqsb-v1"
+            is_pqsb = profile in ("utxoref-espresso-pqsb-v1", "utxoref-espresso-inline-m1-v1")
             return self._invoke_engine(
                 "CREATE_VAULT",
                 [
@@ -772,6 +787,47 @@ class EspressoRpcService:
             _check_exact_keys(params, {"network", "vault_id"})
             return self._invoke_engine(
                 "RECORD_RESTART",
+                [_req_str(params, "network", max_len=32), _req_str(params, "vault_id", max_len=96)],
+            )
+
+        if method == "tl_espresso_verify_deposit_merkle":
+            _check_exact_keys(
+                params,
+                {
+                    "network",
+                    "vault_id",
+                    "deposit_id",
+                    "block_header_hex",
+                    "tx_index",
+                    "merkle_branch",
+                    "expected_prev_block_hash",
+                },
+            )
+            branch = params.get("merkle_branch")
+            if not isinstance(branch, list) or len(branch) > 32:
+                raise RpcError(-32602, "merkle_branch must be a list of 0..32 64-hex hashes")
+            branch_tokens: list[str] = []
+            for h in branch:
+                if not isinstance(h, str) or len(h) != 64:
+                    raise RpcError(-32602, "each merkle_branch entry must be a 64-hex hash")
+                branch_tokens.append(_sanitize_delimiter(h, "merkle_branch", ",\t\r\n"))
+            return self._invoke_engine(
+                "VERIFY_DEPOSIT_MERKLE",
+                [
+                    _req_str(params, "network", max_len=32),
+                    _req_str(params, "vault_id", max_len=96),
+                    _req_str(params, "deposit_id", max_len=96),
+                    _req_str(params, "block_header_hex", max_len=160),
+                    str(_req_int(params, "tx_index", lo=0, hi=0xFFFFFFFF)),
+                    ",".join(branch_tokens) if branch_tokens else "-",
+                    _opt_str(params, "expected_prev_block_hash", max_len=64),
+                ],
+            )
+
+        if method == "tl_espresso_verify_ledger_economics":
+            _check_exact_keys(params, {"network", "vault_id"})
+            return self._invoke_engine(
+                "VERIFY_LEDGER_ECONOMICS",
                 [_req_str(params, "network", max_len=32), _req_str(params, "vault_id", max_len=96)],
             )
 
