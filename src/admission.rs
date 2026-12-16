@@ -377,17 +377,45 @@ pub fn admit_included_transaction_with_zk_frames<S: ParentOutputSource + ?Sized>
     }
 }
 
+fn pqsb_network(network: AdmissionNetwork) -> crate::pqsb_legacy::PqsbNetwork {
+    match network {
+        AdmissionNetwork::Mainnet => crate::pqsb_legacy::PqsbNetwork::Mainnet,
+        AdmissionNetwork::Testnet => crate::pqsb_legacy::PqsbNetwork::Testnet,
+        AdmissionNetwork::Regtest => crate::pqsb_legacy::PqsbNetwork::Regtest,
+    }
+}
+
+/// Canonical Bech32m Vault ID address (`tlpq1...`/`tltpq1...`/`tlrpq1...`) for a
+/// bare PQSB-Legacy `scriptPubKey`, or `None` if `script` is not a valid bare
+/// PQSB-Legacy script (including P2SH, P2TR, and P2WSH wrappers).
+pub fn pqsb_vault_address(network: AdmissionNetwork, script: &[u8]) -> Option<String> {
+    if !(1_000..=MAX_PARENT_SCRIPT_BYTES).contains(&script.len()) {
+        return None;
+    }
+    crate::pqsb_legacy::PqsbVaultId::from_bare_script(pqsb_network(network), script)
+        .ok()
+        .map(|id| id.to_address())
+}
+
 #[derive(Clone, Copy)]
 enum Spendable {
     P2pkh([u8; 20]),
     P2wpkh([u8; 20]),
+    PqsbLegacyBare(crate::pqsb_legacy::PqsbVaultId),
 }
-fn classify_parent_script(script: &[u8]) -> Option<Spendable> {
+fn classify_parent_script(network: AdmissionNetwork, script: &[u8]) -> Option<Spendable> {
     if script.len() == 25 && script[..3] == [0x76, 0xa9, 20] && script[23..] == [0x88, 0xac] {
         return Some(Spendable::P2pkh(script[3..23].try_into().ok()?));
     }
     if script.len() == 22 && script[..2] == [0, 20] {
         return Some(Spendable::P2wpkh(script[2..].try_into().ok()?));
+    }
+    if (1_000..=MAX_PARENT_SCRIPT_BYTES).contains(&script.len()) {
+        if let Ok(vault_id) =
+            crate::pqsb_legacy::PqsbVaultId::from_bare_script(pqsb_network(network), script)
+        {
+            return Some(Spendable::PqsbLegacyBare(vault_id));
+        }
     }
     None
 }
@@ -414,7 +442,7 @@ fn authenticate_sender<S: ParentOutputSource + ?Sized>(
     {
         return Err(RefusalReason::ParentOutputInvalid);
     }
-    let claimed = classify_parent_script(&output.script_pubkey).ok_or(
+    let claimed = classify_parent_script(network, &output.script_pubkey).ok_or(
         RefusalReason::Unauthenticated(UnauthenticatedReason::UnsupportedInputType),
     )?;
     let satisfaction = check_bitcoin_input_against_claimed_parent_output(
@@ -433,16 +461,36 @@ fn authenticate_sender<S: ParentOutputSource + ?Sized>(
         }
         other => RefusalReason::Verification(other),
     })?;
-    let key_hash = hash160(satisfaction.public_key());
-    let (template, claimed_hash) = match claimed {
-        Spendable::P2pkh(hash) => (BitcoinInputTemplate::P2pkh, hash),
-        Spendable::P2wpkh(hash) => (BitcoinInputTemplate::P2wpkh, hash),
+    let (template, address) = match claimed {
+        Spendable::P2pkh(claimed_hash) => {
+            let key_hash = hash160(satisfaction.public_key());
+            if satisfaction.template() != BitcoinInputTemplate::P2pkh || key_hash != claimed_hash {
+                return Err(RefusalReason::SenderMismatch);
+            }
+            (
+                BitcoinInputTemplate::P2pkh,
+                sender_address(network, BitcoinInputTemplate::P2pkh, &key_hash),
+            )
+        }
+        Spendable::P2wpkh(claimed_hash) => {
+            let key_hash = hash160(satisfaction.public_key());
+            if satisfaction.template() != BitcoinInputTemplate::P2wpkh || key_hash != claimed_hash {
+                return Err(RefusalReason::SenderMismatch);
+            }
+            (
+                BitcoinInputTemplate::P2wpkh,
+                sender_address(network, BitcoinInputTemplate::P2wpkh, &key_hash),
+            )
+        }
+        Spendable::PqsbLegacyBare(vault_id) => {
+            if satisfaction.template() != BitcoinInputTemplate::PqsbLegacyBare {
+                return Err(RefusalReason::SenderMismatch);
+            }
+            (BitcoinInputTemplate::PqsbLegacyBare, vault_id.to_address())
+        }
     };
-    if satisfaction.template() != template || key_hash != claimed_hash {
-        return Err(RefusalReason::SenderMismatch);
-    }
     Ok(AuthenticatedSender {
-        address: sender_address(network, template, &key_hash),
+        address,
         script_pubkey: output.script_pubkey,
         template,
         public_key: satisfaction.public_key().to_vec(),

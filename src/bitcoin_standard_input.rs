@@ -17,6 +17,7 @@ pub enum BitcoinInputTemplate {
     P2wshTwoOfTwo,
     P2shP2wpkh,
     P2shP2wshTwoOfTwo,
+    PqsbLegacyBare,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BitcoinInputError {
@@ -551,16 +552,57 @@ struct Verified {
     signatures: Vec<BitcoinSignatureSatisfaction>,
     witness: bool,
 }
+fn map_pqsb_error(err: crate::pqsb_legacy::PqsbLegacyError) -> BitcoinInputError {
+    use crate::pqsb_legacy::PqsbLegacyError;
+    match err {
+        PqsbLegacyError::NonAllSighash { .. } => BitcoinInputError::UnsupportedHashType,
+        PqsbLegacyError::UnexpectedWitness => BitcoinInputError::UnexpectedWitness,
+        PqsbLegacyError::NonPushScriptSig => BitcoinInputError::NonPushScriptSig,
+        PqsbLegacyError::MalformedDerSignature { .. } => BitcoinInputError::MalformedSignature,
+        PqsbLegacyError::CheckSigFailed { .. }
+        | PqsbLegacyError::CheckMultiSigFailed { .. }
+        | PqsbLegacyError::EqualVerifyFailed { .. }
+        | PqsbLegacyError::FinalStackFalse => BitcoinInputError::InvalidSignature { slot: 0 },
+        PqsbLegacyError::Crypto(e) => BitcoinInputError::Cryptography(e),
+        PqsbLegacyError::WrappedScriptForbidden(_)
+        | PqsbLegacyError::NotPqsbLegacyTemplate(_) => BitcoinInputError::UnsupportedFundingScript,
+        _ => BitcoinInputError::UnlockingShape,
+    }
+}
+
 /// Executes the signature relation of one selected input against one claimed
-/// parent output. `all_single_key_only` restricts the relation to the P2PKH and
-/// P2WPKH templates under SIGHASH_ALL (a hash type of exactly 1), checked
-/// before any digest or curve operation.
+/// parent output. `all_single_key_only` restricts the relation to P2PKH,
+/// P2WPKH, and bare PQSB-Legacy templates under SIGHASH_ALL (hash type 1),
+/// checked before any digest or curve operation.
 fn verify_selected(
+    raw_spending: &[u8],
     spending_tx: &Transaction<'_>,
     vin: usize,
     output: &Output<'_>,
     all_single_key_only: bool,
 ) -> R<Verified> {
+    if output.script.len() >= 1_000
+        && output.script.len() <= crate::pqsb_legacy::MAX_LEGACY_SCRIPT_BYTES
+        && crate::pqsb_legacy::inspect_pqsb_legacy_script(output.script).is_ok()
+    {
+        let verified = crate::pqsb_legacy::verify_pqsb_legacy_input(
+            crate::pqsb_legacy::PqsbNetwork::Mainnet,
+            raw_spending,
+            vin,
+            output.script,
+        )
+        .map_err(map_pqsb_error)?;
+        return Ok(Verified {
+            template: BitcoinInputTemplate::PqsbLegacyBare,
+            keys: vec![verified.cosig_pubkey.to_vec()],
+            signatures: vec![BitcoinSignatureSatisfaction {
+                hash_type: crate::pqsb_legacy::SIGHASH_ALL,
+                digest_raw: verified.cosig_digest,
+                legacy_single_bug: false,
+            }],
+            witness: false,
+        });
+    }
     let input = spending_tx
         .inputs
         .get(vin)
@@ -646,7 +688,7 @@ pub fn check_bitcoin_standard_input<'a>(
     if input.outpoint[..32] != funding_tx.txid || input.outpoint[32..] != vout.to_le_bytes() {
         return Err(BitcoinInputError::WrongPrevout);
     }
-    let verified = verify_selected(&spending_tx, vin as usize, output, false)?;
+    let verified = verify_selected(spending, &spending_tx, vin as usize, output, false)?;
     Ok(BitcoinInputSatisfaction {
         funding,
         spending,
@@ -729,7 +771,7 @@ pub fn check_bitcoin_input_against_claimed_parent_output(
         script: parent_script,
         serial: &[],
     };
-    let mut verified = verify_selected(&spending_tx, vin as usize, &output, true)?;
+    let mut verified = verify_selected(spending, &spending_tx, vin as usize, &output, true)?;
     if verified.keys.len() != 1 || verified.signatures.len() != 1 {
         return Err(BitcoinInputError::UnlockingShape);
     }

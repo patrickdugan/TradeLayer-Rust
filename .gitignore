@@ -16,5 +16,7 @@
 
 # Generated Python bytecode.
 __pycache__/
-__pycache__/
 *.pyc
+
+# Local compiled CUDA/CPU solver binaries
+adapters/pqsb-legacy-cuda/bin/

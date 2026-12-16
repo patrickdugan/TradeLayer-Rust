@@ -1,0 +1,21 @@
+{
+  "bitcoind_version": "31.1.0",
+  "funding_script_bytes": 9987,
+  "funding_script_ops": 199,
+  "funding_mempool_reject": "scriptpubkey",
+  "funding_mined_block": "47373f3d46e8473f349ef53881610e04c8922732f3991aff5ddd63a9dbdf3110",
+  "spend_bytes": 1803,
+  "spend_sequence_hex": "0x80000389",
+  "spend_bip68_disabled": true,
+  "submitpackage_mempool_msg": "transaction failed",
+  "package_mined_block": "3b4c4b400235bb052be28abbdc34d445adea7701fddbf649458979582690307b",
+  "package_effective_sat_vb": 26.61,
+  "fuzz_total_mutations": 157,
+  "fuzz_rejected": 157,
+  "fuzz_false_accepts": 0,
+  "fuzz_reject_breakdown": {
+    "TestBlockValidity failed: block-script-verify-flag-failed (S": 146,
+    "TestBlockValidity failed: block-script-verify-flag-failed (O": 11
+  },
+  "honest_control_accepted_block": "6b6c5c1871060f5f9677024e23608ed9b2cba2fdd0ecfa00c130a10a4e1a7ffd"
+}

@@ -133,6 +133,71 @@ pub(crate) fn double_sha256(input: &[u8]) -> [u8; 32] {
     sha256(&sha256(input))
 }
 
+/// Incremental SHA-256 hasher supporting midstate cloning for high-speed
+/// PQSB-Legacy prefix caching (`z1(X)` and `nSequence`/`nLockTime` grinding).
+#[derive(Clone)]
+pub(crate) struct Sha256Hasher {
+    state: [u32; 8],
+    pending: [u8; 64],
+    filled: usize,
+    total_bytes: u64,
+}
+
+impl Sha256Hasher {
+    pub(crate) const fn new() -> Self {
+        Self {
+            state: H0,
+            pending: [0u8; 64],
+            filled: 0,
+            total_bytes: 0,
+        }
+    }
+
+    pub(crate) fn update(&mut self, mut data: &[u8]) {
+        self.total_bytes = self.total_bytes.wrapping_add(data.len() as u64);
+        if self.filled != 0 {
+            let take = (64 - self.filled).min(data.len());
+            self.pending[self.filled..self.filled + take].copy_from_slice(&data[..take]);
+            self.filled += take;
+            data = &data[take..];
+            if self.filled == 64 {
+                compress(&mut self.state, &self.pending);
+                self.filled = 0;
+            }
+        }
+        let mut blocks = data.chunks_exact(64);
+        for block in &mut blocks {
+            compress(&mut self.state, block.try_into().expect("64-byte block"));
+        }
+        let rest = blocks.remainder();
+        if !rest.is_empty() {
+            self.pending[..rest.len()].copy_from_slice(rest);
+            self.filled = rest.len();
+        }
+    }
+
+    pub(crate) fn finalize(mut self) -> [u8; 32] {
+        let mut tail = [0u8; 128];
+        tail[..self.filled].copy_from_slice(&self.pending[..self.filled]);
+        tail[self.filled] = 0x80;
+        let padded_len = if self.filled >= 56 { 128 } else { 64 };
+        let bit_len = self.total_bytes.wrapping_mul(8);
+        tail[padded_len - 8..padded_len].copy_from_slice(&bit_len.to_be_bytes());
+        for block in tail[..padded_len].chunks_exact(64) {
+            compress(&mut self.state, block.try_into().expect("64-byte block"));
+        }
+        let mut result = [0u8; 32];
+        for (out, word) in result.chunks_exact_mut(4).zip(self.state) {
+            out.copy_from_slice(&word.to_be_bytes());
+        }
+        result
+    }
+
+    pub(crate) fn finalize_double(self) -> [u8; 32] {
+        sha256(&self.finalize())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

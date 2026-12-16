@@ -45,6 +45,8 @@ use crate::zk_verify::{zk_row_payload, ZkNodeFrame, ZkVerifier, MAX_ZK_NODE_FRAM
 
 /// The sender scope the node admits, reported by every status surface.
 pub const ADMISSION_SCOPE: &str = "input0-p2pkh-p2wpkh-sighash-all";
+/// Extended admission scope including bare PQSB-Legacy vaults under SIGHASH_ALL.
+pub const PQSB_ADMISSION_SCOPE: &str = "input0-p2pkh-p2wpkh-pqsb-legacy-bare-sighash-all";
 /// Refusals listed individually in one block report; the rest are only counted.
 pub const MAX_LISTED_REFUSALS: usize = 32;
 const COIN: f64 = 100_000_000.0;
@@ -269,6 +271,9 @@ fn output_address(network: AdmissionNetwork, script: &[u8]) -> Option<String> {
             BitcoinInputTemplate::P2wpkh,
             script[2..].try_into().ok()?,
         ));
+    }
+    if let Some(vault_addr) = crate::admission::pqsb_vault_address(network, script) {
+        return Some(vault_addr);
     }
     None
 }

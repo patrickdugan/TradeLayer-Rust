@@ -486,6 +486,321 @@ fn verify_inner(
     Ok(SCALAR.reduce_once(x) == r)
 }
 
+// ---------------------------------------------------------------------------
+// Internal PQSB-Legacy algebraic & RFC 6979 helpers (crate-private)
+// ---------------------------------------------------------------------------
+
+/// `r = X(((n + 1) / 2) * G)` — 21-byte DER x-coordinate for PQSB distance predicates.
+pub(crate) const PQSB_FIXED_R_BE: [u8; 32] = [
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3b, 0x78, 0xce, 0x56, 0x3f,
+    0x89, 0xa0, 0xed, 0x94, 0x14, 0xf5, 0xaa, 0x28, 0xad, 0x0d, 0x96, 0xd6, 0x79, 0x5f, 0x9c, 0x63,
+];
+
+/// `k = (n + 1) / 2` (inverse of 2 mod n).
+const PQSB_K_HALF_PLUS_ONE: Uint = Uint([
+    0xdfe92f46681b20a1,
+    0x5d576e7357a4501d,
+    0xffffffffffffffff,
+    0x7fffffffffffffff,
+]);
+
+impl Point {
+    fn mul_scalar(self, scalar: Uint) -> Self {
+        let mut out = Self::INFINITY;
+        for bit in (0..256).rev() {
+            out = out.double();
+            if scalar.bit(bit) {
+                out = out.add(self);
+            }
+        }
+        out
+    }
+
+    fn compress(self) -> Option<[u8; 33]> {
+        if self.is_infinity() {
+            return None;
+        }
+        let inv_z = self.z.inverse()?;
+        let z2 = inv_z.square();
+        let z3 = z2.mul(inv_z);
+        let x = self.x.mul(z2).raw();
+        let y = self.y.mul(z3).raw();
+        let mut out = [0u8; 33];
+        out[0] = 2 | (y.0[0] as u8 & 1);
+        out[1..].copy_from_slice(&x.to_be());
+        Some(out)
+    }
+}
+
+pub(crate) fn der_encode_uint_be(val_be: &[u8; 32]) -> Vec<u8> {
+    let first = val_be.iter().position(|&b| b != 0).unwrap_or(31);
+    let slice = &val_be[first..];
+    if slice[0] & 0x80 != 0 {
+        let mut out = Vec::with_capacity(slice.len() + 1);
+        out.push(0x00);
+        out.extend_from_slice(slice);
+        out
+    } else {
+        slice.to_vec()
+    }
+}
+
+pub(crate) fn encode_der_signature(r_be: &[u8; 32], s_be: &[u8; 32], hashtype: u8) -> Vec<u8> {
+    let rb = der_encode_uint_be(r_be);
+    let sb = der_encode_uint_be(s_be);
+    let body_len = 2 + rb.len() + 2 + sb.len();
+    let mut out = Vec::with_capacity(2 + body_len + 1);
+    out.push(0x30);
+    out.push(body_len as u8);
+    out.push(0x02);
+    out.push(rb.len() as u8);
+    out.extend_from_slice(&rb);
+    out.push(0x02);
+    out.push(sb.len() as u8);
+    out.extend_from_slice(&sb);
+    out.push(hashtype);
+    out
+}
+
+pub(crate) fn scalar_mul_g_compressed(scalar_be: &[u8; 32]) -> Result<[u8; 33], SecpError> {
+    let k = Uint::from_be(scalar_be);
+    if k == Uint::ZERO || k.compare(N) != Ordering::Less {
+        return Err(SecpError::Arithmetic);
+    }
+    Point::generator()
+        .mul_scalar(k)
+        .compress()
+        .ok_or(SecpError::Arithmetic)
+}
+
+/// Computes `d = 2 * (z0 - z1) mod n` for 32-byte big-endian digests.
+pub(crate) fn pqsb_double_diff_be(z0_be: &[u8; 32], z1_be: &[u8; 32]) -> [u8; 32] {
+    let z0 = SCALAR.reduce_once(Uint::from_be(z0_be));
+    let z1 = SCALAR.reduce_once(Uint::from_be(z1_be));
+    let diff = SCALAR.sub(z0, z1);
+    SCALAR.add(diff, diff).to_be()
+}
+
+/// Exact DER length bounds `(a, L)` for `T = (PQSB_FIXED_R, u)` of `d_len` bytes.
+pub(crate) fn pqsb_length_bounds(d_len: usize) -> Option<([u8; 32], [u8; 32])> {
+    if !(30..=60).contains(&d_len) {
+        return None;
+    }
+    let b = d_len - 28; // DER integer bytes of u (2..=32)
+    let lo_bit = 8 * b - 9; // a = 1 << (8*b - 9)
+    let hi_bit = 8 * b - 1; // L = (1 << (8*b - 1)) - 1
+    let mut a = [0u64; 4];
+    a[lo_bit / 64] = 1u64 << (lo_bit % 64);
+    let mut l = [0u64; 4];
+    for bit in 0..hi_bit {
+        l[bit / 64] |= 1u64 << (bit % 64);
+    }
+    Some((Uint(a).to_be(), Uint(l).to_be()))
+}
+
+/// Returns `Some(1)` or `Some(-1)` if opening `(r, s)` produces `T` of exact
+/// DER+SIGHASH_ALL length `d_len` for `(z0, z1)`.
+pub(crate) fn pqsb_distance_sign(
+    z0_be: &[u8; 32],
+    z1_be: &[u8; 32],
+    s_be: &[u8; 32],
+    d_len: usize,
+) -> Option<i8> {
+    let (a_be, l_be) = pqsb_length_bounds(d_len)?;
+    let a = Uint::from_be(&a_be);
+    let l = Uint::from_be(&l_be);
+    let d = Uint::from_be(&pqsb_double_diff_be(z0_be, z1_be));
+    let s = SCALAR.reduce_once(Uint::from_be(s_be));
+    for sign in [1i8, -1i8] {
+        let t = if sign > 0 {
+            SCALAR.add(d, s)
+        } else {
+            SCALAR.sub(d, s)
+        };
+        let neg_t = SCALAR.sub(Uint::ZERO, t);
+        let u = if t.compare(neg_t) != Ordering::Greater {
+            t
+        } else {
+            neg_t
+        };
+        if u.compare(a) != Ordering::Less && u.compare(l) != Ordering::Greater {
+            return Some(sign);
+        }
+    }
+    None
+}
+
+pub(crate) type PqsbDistanceItems = (Vec<u8>, [u8; 33], [u8; 33]);
+
+/// Computes `(T, A, B)` for an opening `(r, s)` that passes with `sign` (`1` or `-1`).
+/// Returns `Ok(None)` in the negligible zero-key case (`a == 0 || b == 0`).
+pub(crate) fn pqsb_distance_items(
+    z0_be: &[u8; 32],
+    z1_be: &[u8; 32],
+    s_be: &[u8; 32],
+    sign: i8,
+) -> Result<Option<PqsbDistanceItems>, SecpError> {
+    if sign != 1 && sign != -1 {
+        return Err(SecpError::Arithmetic);
+    }
+    let z0 = SCALAR.reduce_once(Uint::from_be(z0_be));
+    let z1 = SCALAR.reduce_once(Uint::from_be(z1_be));
+    let s = SCALAR.reduce_once(Uint::from_be(s_be));
+    let diff = SCALAR.sub(z0, z1);
+    let d = SCALAR.add(diff, diff);
+    let t = if sign > 0 {
+        SCALAR.add(d, s)
+    } else {
+        SCALAR.sub(d, s)
+    };
+    let neg_t = SCALAR.sub(Uint::ZERO, t);
+    let u = if t.compare(neg_t) != Ordering::Greater {
+        t
+    } else {
+        neg_t
+    };
+
+    let s_signed = if sign > 0 { s } else { SCALAR.sub(Uint::ZERO, s) };
+    let c = SCALAR.decode(SCALAR.mul(
+        SCALAR.encode(s_signed),
+        SCALAR.encode(PQSB_K_HALF_PLUS_ONE),
+    ));
+    let r_inv = SCALAR
+        .inverse(SCALAR.encode(Uint::from_be(&PQSB_FIXED_R_BE)))
+        .ok_or(SecpError::Arithmetic)?;
+
+    let a_sc = SCALAR.decode(SCALAR.mul(SCALAR.encode(SCALAR.sub(c, z1)), r_inv));
+    let neg_c = SCALAR.sub(Uint::ZERO, c);
+    let b_sc = SCALAR.decode(SCALAR.mul(SCALAR.encode(SCALAR.sub(neg_c, z0)), r_inv));
+    if a_sc == Uint::ZERO || b_sc == Uint::ZERO {
+        return Ok(None);
+    }
+    let g = Point::generator();
+    let pub_a = g.mul_scalar(a_sc).compress().ok_or(SecpError::Arithmetic)?;
+    let pub_b = g.mul_scalar(b_sc).compress().ok_or(SecpError::Arithmetic)?;
+    let sig_t = encode_der_signature(&PQSB_FIXED_R_BE, &u.to_be(), 0x01);
+    Ok(Some((sig_t, pub_a, pub_b)))
+}
+
+/// Recovers the compressed public key `Q` under which the 9-byte dummy signature
+/// `(r_u8, s_u8, SIGHASH_ALL)` verifies against `digest_be`:
+/// `Q = r^{-1} * (s * lift_x(r, even) - z * G)`.
+pub(crate) fn pqsb_recover_dummy_pubkey(
+    r_u8: u8,
+    s_u8: u8,
+    digest_be: &[u8; 32],
+) -> Result<[u8; 33], SecpError> {
+    if r_u8 == 0 || s_u8 == 0 {
+        return Err(SecpError::InvalidSignature);
+    }
+    let mut key_even = [0u8; 33];
+    key_even[0] = 0x02;
+    key_even[32] = r_u8;
+    let pt_r = parse_key(&key_even)?;
+    let z = SCALAR.reduce_once(Uint::from_be(digest_be));
+    let s_sc = Uint([u64::from(s_u8), 0, 0, 0]);
+    let r_sc = Uint([u64::from(r_u8), 0, 0, 0]);
+    let r_inv = SCALAR
+        .inverse(SCALAR.encode(r_sc))
+        .ok_or(SecpError::Arithmetic)?;
+    let r_inv_raw = SCALAR.decode(r_inv);
+
+    let sr = pt_r.mul_scalar(s_sc);
+    let zg = Point::generator().mul_scalar(z);
+    let neg_zg = if zg.is_infinity() {
+        Point::INFINITY
+    } else {
+        Point {
+            x: zg.x,
+            y: zg.y.neg(),
+            z: zg.z,
+        }
+    };
+    let q = sr.add(neg_zg).mul_scalar(r_inv_raw);
+    q.compress().ok_or(SecpError::Arithmetic)
+}
+
+/// Deterministic RFC 6979 low-S ECDSA signature (strict DER + `SIGHASH_ALL`).
+pub(crate) fn sign_ecdsa_rfc6979_low_s(
+    privkey_be: &[u8; 32],
+    digest_be: &[u8; 32],
+) -> Result<Vec<u8>, SecpError> {
+    use crate::aes_gcm::{hmac_sha256, zeroize_bytes};
+    let x = Uint::from_be(privkey_be);
+    if x == Uint::ZERO || x.compare(N) != Ordering::Less {
+        return Err(SecpError::Arithmetic);
+    }
+    let z = SCALAR.reduce_once(Uint::from_be(digest_be));
+    let z_bytes = z.to_be();
+
+    let mut v = [0x01u8; 32];
+    let mut k = [0x00u8; 32];
+    let mut msg = Vec::with_capacity(97);
+    msg.extend_from_slice(&v);
+    msg.push(0x00);
+    msg.extend_from_slice(privkey_be);
+    msg.extend_from_slice(&z_bytes);
+    k = hmac_sha256(&k, &msg);
+    v = hmac_sha256(&k, &v);
+    msg[32] = 0x01;
+    k = hmac_sha256(&k, &msg);
+    v = hmac_sha256(&k, &v);
+    zeroize_bytes(&mut msg);
+
+    let g = Point::generator();
+    loop {
+        v = hmac_sha256(&k, &v);
+        let cand = Uint::from_be(&v);
+        if cand != Uint::ZERO && cand.compare(N) == Ordering::Less {
+            if let Some(rx) = g.mul_scalar(cand).x_affine() {
+                let r = SCALAR.reduce_once(rx);
+                if r != Uint::ZERO {
+                    if let Some(k_inv) = SCALAR.inverse(SCALAR.encode(cand)) {
+                        let rx_mod = SCALAR.decode(SCALAR.mul(SCALAR.encode(r), SCALAR.encode(x)));
+                        let num = SCALAR.add(z, rx_mod);
+                        let mut s = SCALAR.decode(SCALAR.mul(k_inv, SCALAR.encode(num)));
+                        if s != Uint::ZERO {
+                            if s.compare(HALF_N) == Ordering::Greater {
+                                s = SCALAR.sub(Uint::ZERO, s);
+                            }
+                            zeroize_bytes(&mut k);
+                            zeroize_bytes(&mut v);
+                            return Ok(encode_der_signature(&r.to_be(), &s.to_be(), 0x01));
+                        }
+                    }
+                }
+            }
+        }
+        let mut retry = [0u8; 33];
+        retry[..32].copy_from_slice(&v);
+        retry[32] = 0x00;
+        k = hmac_sha256(&k, &retry);
+        v = hmac_sha256(&k, &v);
+    }
+}
+
+/// Scalar arithmetic helper for PQSB-Legacy sorted table construction (`e * s mod n`).
+pub(crate) fn scalar_neg_mod_n(s_be: &[u8; 32]) -> [u8; 32] {
+    let s = SCALAR.reduce_once(Uint::from_be(s_be));
+    SCALAR.sub(Uint::ZERO, s).to_be()
+}
+
+pub(crate) fn scalar_sub_mod_n(a_be: &[u8; 32], b_be: &[u8; 32]) -> [u8; 32] {
+    let a = SCALAR.reduce_once(Uint::from_be(a_be));
+    let b = SCALAR.reduce_once(Uint::from_be(b_be));
+    SCALAR.sub(a, b).to_be()
+}
+
+pub(crate) const SECP256K1_N_BE: [u8; 32] = [
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe,
+    0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2, 0x5e, 0x8c, 0xd0, 0x36, 0x41, 0x41,
+];
+
+pub(crate) const SECP256K1_HALF_N_BE: [u8; 32] = [
+    0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0x5d, 0x57, 0x6e, 0x73, 0x57, 0xa4, 0x50, 0x1d, 0xdf, 0xe9, 0x2f, 0x46, 0x68, 0x1b, 0x20, 0xa0,
+];
+
 #[cfg(test)]
 mod arithmetic_tests {
     use super::*;
