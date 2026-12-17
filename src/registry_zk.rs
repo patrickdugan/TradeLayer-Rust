@@ -426,6 +426,21 @@ impl Registry {
         self.zk_slot01_vaults.get(vault_id)
     }
 
+    pub fn zk_slot01_vault_by_seq_id(
+        &self,
+        seq_id: u32,
+    ) -> Option<&crate::zk_slot01::ZkSlot01Vault> {
+        if seq_id == 0 {
+            return None;
+        }
+        let id = self.zk_slot01_vault_seq_index.get(&seq_id)?;
+        self.zk_slot01_vaults.get(id)
+    }
+
+    pub fn next_zk_slot01_vault_seq_id(&self) -> u32 {
+        self.next_vault_seq_id
+    }
+
     pub fn zk_slot01_vaults(&self) -> &BTreeMap<[u8; 32], crate::zk_slot01::ZkSlot01Vault> {
         &self.zk_slot01_vaults
     }
@@ -438,44 +453,54 @@ impl Registry {
         !self.zk_slot01_vaults.is_empty()
     }
 
-    /// Resolves either a full 32-byte `vault_id` or a compact 4-byte prefix unambiguously against
-    /// the vault registry. Fails closed with `AmbiguousPrefix` if two vaults share a 4-byte prefix.
+    /// True when `zk_slot01_vaults`, `zk_slot01_vault_seq_index`, and `next_vault_seq_id` are in
+    /// exact 1:1 correspondence.
+    pub(crate) fn zk_slot01_index_consistent(&self) -> bool {
+        if self.next_vault_seq_id == 0
+            || self.zk_slot01_vault_seq_index.len() != self.zk_slot01_vaults.len()
+        {
+            return false;
+        }
+        let max_seq = self
+            .zk_slot01_vault_seq_index
+            .keys()
+            .next_back()
+            .copied()
+            .unwrap_or(0);
+        if self.next_vault_seq_id <= max_seq {
+            return false;
+        }
+        self.zk_slot01_vaults.iter().all(|(vid, v)| {
+            v.seq_id != 0
+                && v.seq_id < self.next_vault_seq_id
+                && v.vault_id == *vid
+                && self.zk_slot01_vault_seq_index.get(&v.seq_id) == Some(vid)
+        })
+    }
+
+    /// Resolves either a collision-free sequential `vault_seq_id: u32` or a full 32-byte
+    /// `vault_id` against the vault registry.
     pub fn resolve_zk_slot01_vault(
         &self,
         reference: &crate::zk_slot01::VaultIdRef,
-    ) -> Result<&crate::zk_slot01::ZkSlot01Vault, crate::zk_slot01::Slot01VaultLookupError> {
-        use crate::zk_slot01::{Slot01VaultLookupError, VaultIdRef};
+    ) -> Option<&crate::zk_slot01::ZkSlot01Vault> {
+        use crate::zk_slot01::VaultIdRef;
         match reference {
-            VaultIdRef::Full(id) => self
-                .zk_slot01_vaults
-                .get(id)
-                .ok_or(Slot01VaultLookupError::NotFound),
-            VaultIdRef::Prefix(prefix) => {
-                let mut lo = [0u8; 32];
-                let mut hi = [0xffu8; 32];
-                lo[..4].copy_from_slice(prefix);
-                hi[..4].copy_from_slice(prefix);
-                let mut iter = self.zk_slot01_vaults.range(lo..=hi);
-                let Some((_, first)) = iter.next() else {
-                    return Err(Slot01VaultLookupError::NotFound);
-                };
-                if iter.next().is_some() {
-                    return Err(Slot01VaultLookupError::AmbiguousPrefix);
-                }
-                Ok(first)
-            }
+            VaultIdRef::SeqId(seq_id) => self.zk_slot01_vault_by_seq_id(*seq_id),
+            VaultIdRef::Full(id) => self.zk_slot01_vaults.get(id),
         }
     }
 
-    /// Records a newly locked Slot 0x01 vault (`ZK_VAULT_CREATE`, type 39).
+    /// Records a newly locked Slot 0x01 vault (`ZK_VAULT_CREATE`, type 39), assigning the next
+    /// monotonic `seq_id` (`1..=u32::MAX`) and indexing it 1:1 with `vault_id`.
     /// Caller must have already transferred `vault.balance` from `vault.creator` into
     /// `~zkv:<vault_id_hex>` on a staged clone.
     pub(crate) fn record_zk_slot01_vault_create(
         &mut self,
         txid: TxId,
         height: u64,
-        vault: crate::zk_slot01::ZkSlot01Vault,
-    ) -> Result<(), RegistryError> {
+        mut vault: crate::zk_slot01::ZkSlot01Vault,
+    ) -> Result<u32, RegistryError> {
         if self.zk_fee.is_none() {
             return Err(RegistryError::ZkVerifyDisabled);
         }
@@ -505,10 +530,22 @@ impl Registry {
         if self.zk_slot01_vaults.len() >= crate::zk_slot01::MAX_SLOT01_VAULTS {
             return Err(RegistryError::ZkRegistryFull);
         }
+        let seq_id = self.next_vault_seq_id;
+        if seq_id == 0 {
+            return Err(RegistryError::IdExhausted);
+        }
+        let next_seq = seq_id.checked_add(1).ok_or(RegistryError::IdExhausted)?;
+        if self.zk_slot01_vault_seq_index.contains_key(&seq_id) {
+            return Err(RegistryError::DuplicateZkVault);
+        }
+        vault.seq_id = seq_id;
+        let vault_id = vault.vault_id;
         self.processed.insert(txid);
         self.last_height = Some(height);
-        self.zk_slot01_vaults.insert(vault.vault_id, vault);
-        Ok(())
+        self.next_vault_seq_id = next_seq;
+        self.zk_slot01_vault_seq_index.insert(seq_id, vault_id);
+        self.zk_slot01_vaults.insert(vault_id, vault);
+        Ok(seq_id)
     }
 
     /// Records a verified Slot 0x01 settlement (`ZK_SETTLE`, type 40): deducts `total_payout`
@@ -569,8 +606,10 @@ impl Registry {
     }
 
     pub(super) fn put_slot01_vaults(&self, out: &mut Vec<u8>) -> Result<(), RegistrySnapshotError> {
+        out.extend_from_slice(&self.next_vault_seq_id.to_be_bytes());
         put_u32(out, self.zk_slot01_vaults.len())?;
         for v in self.zk_slot01_vaults.values() {
+            out.extend_from_slice(&v.seq_id.to_be_bytes());
             out.extend_from_slice(&v.vault_id);
             put_account(out, &v.creator)?;
             out.extend_from_slice(&v.property_id.get().to_be_bytes());
@@ -588,12 +627,20 @@ impl Registry {
         &mut self,
         r: &mut Cursor<'_>,
     ) -> Result<(), RegistrySnapshotError> {
+        let next_vault_seq_id = r.u32().map_err(|_| err("zk slot01 next seq id"))?;
+        if next_vault_seq_id == 0 {
+            return Err(err("zero next vault seq id"));
+        }
         let count = read_count(r)?;
-        if count == 0 || count > crate::zk_slot01::MAX_SLOT01_VAULTS {
+        if count > crate::zk_slot01::MAX_SLOT01_VAULTS || (count == 0 && next_vault_seq_id == 1) {
             return Err(err("zk slot01 vault count"));
         }
         let mut last_id: Option<[u8; 32]> = None;
         for _ in 0..count {
+            let seq_id = r.u32().map_err(|_| err("zk slot01 seq id"))?;
+            if seq_id == 0 || seq_id >= next_vault_seq_id {
+                return Err(err("invalid zk slot01 seq id"));
+            }
             let vault_id = r.fixed::<32>().map_err(|_| err("zk slot01 vault id"))?;
             if last_id.is_some_and(|prior| prior >= vault_id) {
                 return Err(err("noncanonical zk slot01 vaults"));
@@ -620,9 +667,17 @@ impl Registry {
             {
                 return Err(err("invalid zk slot01 vault history"));
             }
+            if self
+                .zk_slot01_vault_seq_index
+                .insert(seq_id, vault_id)
+                .is_some()
+            {
+                return Err(err("duplicate zk slot01 seq id"));
+            }
             self.zk_slot01_vaults.insert(
                 vault_id,
                 crate::zk_slot01::ZkSlot01Vault {
+                    seq_id,
                     vault_id,
                     creator,
                     property_id,
@@ -636,6 +691,18 @@ impl Registry {
             );
             last_id = Some(vault_id);
         }
+        let max_seq = self
+            .zk_slot01_vault_seq_index
+            .keys()
+            .next_back()
+            .copied()
+            .unwrap_or(0);
+        if next_vault_seq_id <= max_seq
+            || self.zk_slot01_vault_seq_index.len() != self.zk_slot01_vaults.len()
+        {
+            return Err(err("noncanonical next vault seq id"));
+        }
+        self.next_vault_seq_id = next_vault_seq_id;
         Ok(())
     }
 }

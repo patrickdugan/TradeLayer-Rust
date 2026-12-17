@@ -641,6 +641,7 @@ impl JointProtocolState {
             txid,
             height,
             ZkSlot01Vault {
+                seq_id: 0,
                 vault_id,
                 creator: actor,
                 property_id,
@@ -674,8 +675,8 @@ impl JointProtocolState {
     {
         use crate::zk_slot01::{
             canonical_sort_payouts, checked_payout_total, compute_payout_commitment,
-            encode_settled_reason, vault_escrow_account, Slot01Reject, Slot01VaultLookupError,
-            Slot01VerifyRequest, SLOT01_ID,
+            encode_settled_reason, vault_escrow_account, Slot01Reject, Slot01VerifyRequest,
+            SLOT01_ID,
         };
         self.check_economic_pending_height(height)?;
         self.check_new_input_unverified(height, txid)?;
@@ -685,14 +686,7 @@ impl JointProtocolState {
         let vault = self
             .registry
             .resolve_zk_slot01_vault(&payload.vault_id)
-            .map_err(|err| match err {
-                Slot01VaultLookupError::NotFound => {
-                    JointError::Registry(RegistryError::UnknownZkVault)
-                }
-                Slot01VaultLookupError::AmbiguousPrefix => {
-                    JointError::Registry(RegistryError::AmbiguousZkVaultPrefix)
-                }
-            })?
+            .ok_or(JointError::Registry(RegistryError::UnknownZkVault))?
             .clone();
         if vault.slot_id != SLOT01_ID {
             return Err(JointError::Registry(RegistryError::InvalidZkVaultSlot(
@@ -871,6 +865,9 @@ impl JointProtocolState {
             .map_err(SpotError::Ledger)?;
         self.spot.verify_reserves()?;
         {
+            if !self.registry.zk_slot01_index_consistent() {
+                return Err(JointError::InconsistentComponents);
+            }
             // Reconcile every ~zkv:<vault_id_hex> ledger escrow 1:1 against Registry Slot 0x01 vaults.
             let mut expected_zkv = std::collections::BTreeMap::new();
             for vault in self.registry.zk_slot01_vaults().values() {

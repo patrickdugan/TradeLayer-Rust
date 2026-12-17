@@ -9,9 +9,10 @@ const REGISTRY_MAGIC_ZK: &[u8; 5] = b"TLRG\x02";
 /// Written only when some type-36 program carries z0 pins or a statement key: the v2 body plus each
 /// program's extension and the consumed statement keys. v2 bytes stay unchanged otherwise.
 const REGISTRY_MAGIC_ZK_EXT: &[u8; 5] = b"TLRG\x03";
-/// Written only when one or more Slot 0x01 Keccak-WHIR vaults exist (`zk_slot01_vaults` nonempty).
-/// Earlier v1/v2/v3 bytes stay byte-identical when no Slot 0x01 vaults exist.
-const REGISTRY_MAGIC_ZK_SLOT01: &[u8; 5] = b"TLRG\x04";
+/// Written only when one or more Slot 0x01 Keccak-WHIR vaults exist or `next_vault_seq_id != 1`.
+/// Persists `next_vault_seq_id` and each vault's sequential `seq_id`. Earlier v1/v2/v3 bytes stay
+/// byte-identical when `zk_slot01_vaults.is_empty() && next_vault_seq_id == 1`.
+const REGISTRY_MAGIC_ZK_SLOT01: &[u8; 5] = b"TLRG\x05";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RegistrySnapshotError {
@@ -156,7 +157,7 @@ impl Registry {
     }
 
     pub fn snapshot_bytes(&self) -> Result<Vec<u8>, RegistrySnapshotError> {
-        let has_slot01 = !self.zk_slot01_vaults.is_empty();
+        let has_slot01 = !self.zk_slot01_vaults.is_empty() || self.next_vault_seq_id != 1;
         let zk_extended = self.zk_fee.is_some() && self.zk_extended();
         let mut out = if has_slot01 {
             REGISTRY_MAGIC_ZK_SLOT01.to_vec()

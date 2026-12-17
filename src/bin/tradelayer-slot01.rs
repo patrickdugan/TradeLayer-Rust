@@ -1,7 +1,7 @@
 //! TradeLayer Slot 0x01 Regtest Indexer & Wire Helper CLI (`tradelayer-slot01`).
 //!
 //! Drives the real `TradeLayer-Rust` Bitcoin admission (`admit_block_with_zk_frames`),
-//! `DurableEconomicChain` (OS-synced `Journal`, `Registry` `TLRG\x04`, `Ledger`, rollback window),
+//! `DurableEconomicChain` (OS-synced `Journal`, `Registry` `TLRG\x05`, `Ledger`, rollback window),
 //! and `Slot01SubprocessVerifier` (`tl-whir-slot01 verify`) against a live Bitcoin Core regtest
 //! JSON-RPC node.
 //!
@@ -13,9 +13,8 @@
 //!   tradelayer-slot01 state --state-dir <DIR>
 //!   tradelayer-slot01 encode-vault-create --property-id <U32> --amount <U64>
 //!                                         [--slot-id 1] --vk-hash <64-HEX>
-//!   tradelayer-slot01 encode-settle --vault-id <8-OR-64-HEX> --nonce <U64>
-//!                                   --proof-hash <64-HEX> --payout-commitment <64-HEX>
-//!                                   [--full-vault-id]
+//!   tradelayer-slot01 encode-settle (--vault-seq-id <U32> | --vault-id <64-HEX>)
+//!                                   --nonce <U64> --proof-hash <64-HEX> --payout-commitment <64-HEX>
 //!   tradelayer-slot01 vault-id --txid <64-HEX> --vout <U32> --sender <ADDR> --property-id <U32>
 //!   tradelayer-slot01 payout-commitment (--manifest <JSON> | --payouts <ADDR:PROP:AMT;...>)
 
@@ -55,11 +54,11 @@ use tradelayer_core::storage::Recovery;
 use tradelayer_core::tally::FeeRoute;
 use tradelayer_core::wire::{self, ParsedTransaction};
 use tradelayer_core::zk_slot01::{
-    compute_consensus_main_hash, compute_payout_commitment, compute_vault_id, decode_hex_bytes,
-    decode_hex_fixed, encode_hex, parse_json, parse_payouts_from_manifest_str,
-    vault_escrow_account, JsonValue, Slot01Payout, Slot01SubprocessVerifier, VaultIdRef,
-    ZkSettlePayload, ZkVaultCreatePayload, DEFAULT_SLOT01_VERIFY_TIMEOUT_MS, SLOT01_BIN_ENV,
-    SLOT01_SIDECAR_DIR_ENV, ZK_SETTLE_TX_TYPE, ZK_VAULT_CREATE_TX_TYPE,
+    compute_consensus_main_hash, compute_payout_commitment, compute_vault_id, decode_hex_fixed,
+    encode_hex, parse_json, parse_payouts_from_manifest_str, vault_escrow_account, JsonValue,
+    Slot01Payout, Slot01SubprocessVerifier, VaultIdRef, ZkSettlePayload, ZkVaultCreatePayload,
+    DEFAULT_SLOT01_VERIFY_TIMEOUT_MS, SLOT01_BIN_ENV, SLOT01_SIDECAR_DIR_ENV, ZK_SETTLE_TX_TYPE,
+    ZK_VAULT_CREATE_TX_TYPE,
 };
 use tradelayer_core::zk_verify::ZkFeePolicy;
 
@@ -108,7 +107,7 @@ fn print_usage() {
          tradelayer-slot01 sync --rpc-url <URL> [--rpc-user <U> --rpc-password <P> | --cookie-file <PATH>] --state-dir <DIR> --sidecar-dir <DIR> [--verifier-bin <BIN>] [--chain-id REGT] [--verify-timeout-ms 2000] [--end-height <H>] [--rollback-to-height <H>]\n  \
          tradelayer-slot01 state --state-dir <DIR>\n  \
          tradelayer-slot01 encode-vault-create --property-id <U32> --amount <U64> [--slot-id 1] --vk-hash <64-HEX>\n  \
-         tradelayer-slot01 encode-settle --vault-id <8-OR-64-HEX> --nonce <U64> --proof-hash <64-HEX> --payout-commitment <64-HEX> [--full-vault-id]\n  \
+         tradelayer-slot01 encode-settle (--vault-seq-id <U32> | --vault-id <64-HEX>) --nonce <U64> --proof-hash <64-HEX> --payout-commitment <64-HEX>\n  \
          tradelayer-slot01 vault-id --txid <64-HEX> --vout <U32> --sender <ADDR> --property-id <U32>\n  \
          tradelayer-slot01 payout-commitment (--manifest <JSON> | --payouts <ADDR:PROP:AMT;...>)"
     );
@@ -150,10 +149,6 @@ impl FlagMap {
 
     fn get_any(&self, keys: &[&str]) -> Option<&str> {
         keys.iter().find_map(|k| self.get(k))
-    }
-
-    fn has(&self, key: &str) -> bool {
-        self.0.contains_key(key)
     }
 
     fn required(&self, key: &str) -> Result<&str, String> {
@@ -223,32 +218,27 @@ fn cmd_encode_vault_create(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_encode_settle(args: &[String]) -> Result<(), String> {
-    let flags = FlagMap::parse(args, &["--full-vault-id"])?;
-    let vault_hex = flags.required("--vault-id")?;
-    let full = flags.has("--full-vault-id");
-    let vault_bytes = decode_hex_bytes(vault_hex).ok_or("invalid --vault-id hex")?;
-    let vault_id = match (vault_bytes.len(), full) {
-        (32, true) => {
-            let mut arr = [0u8; 32];
-            arr.copy_from_slice(&vault_bytes);
-            VaultIdRef::Full(arr)
+    let flags = FlagMap::parse(args, &[])?;
+    let vault_id = match (flags.get("--vault-seq-id"), flags.get("--vault-id")) {
+        (Some(seq_str), None) => {
+            let seq_id: u32 = seq_str
+                .parse()
+                .map_err(|_| "invalid --vault-seq-id (expected u32 >= 1)")?;
+            if seq_id == 0 {
+                return Err("--vault-seq-id must be >= 1".into());
+            }
+            VaultIdRef::SeqId(seq_id)
         }
-        (32, false) => VaultIdRef::Prefix([
-            vault_bytes[0],
-            vault_bytes[1],
-            vault_bytes[2],
-            vault_bytes[3],
-        ]),
-        (4, false) => VaultIdRef::Prefix([
-            vault_bytes[0],
-            vault_bytes[1],
-            vault_bytes[2],
-            vault_bytes[3],
-        ]),
-        _ => {
-            return Err(
-                "invalid --vault-id length (expected 8 hex prefix or 64 hex full id)".into(),
-            )
+        (None, Some(vault_hex)) => {
+            let full = decode_hex_fixed::<32>(vault_hex)
+                .ok_or("invalid --vault-id (expected 64 hex chars)")?;
+            VaultIdRef::Full(full)
+        }
+        (Some(_), Some(_)) => {
+            return Err("pass exactly one of --vault-seq-id or --vault-id, not both".into());
+        }
+        (None, None) => {
+            return Err("missing required --vault-seq-id <U32> or --vault-id <64-HEX>".into());
         }
     };
     let nonce: u64 = flags
@@ -302,10 +292,6 @@ fn cmd_vault_id(args: &[String]) -> Result<(), String> {
     let escrow = vault_escrow_account(&vid).map_err(|_| "escrow derivation failed")?;
     let out = JsonValue::Object(vec![
         ("vault_id".into(), JsonValue::Str(encode_hex(&vid))),
-        (
-            "vault_id_prefix".into(),
-            JsonValue::Str(encode_hex(&vid[..4])),
-        ),
         (
             "escrow_account".into(),
             JsonValue::Str(escrow.as_str().to_owned()),
@@ -697,90 +683,97 @@ fn build_state_json(
         props_entries.push((ticker.clone(), JsonValue::Number(prop_id.to_string())));
     }
 
-    let (tip_height, tip_hash, main_hash_hex, chain_head_hex, balances_json, vaults_json) =
-        if let Some(durable) = durable {
-            let chain = durable.chain().map_err(|e| format!("chain read: {e}"))?;
-            let head = durable.head().map_err(|e| format!("head read: {e}"))?;
-            let state = chain.state();
-            let main_hash = compute_consensus_main_hash(state, &meta.properties);
+    let (
+        tip_height,
+        tip_hash,
+        main_hash_hex,
+        chain_head_hex,
+        next_vault_seq_id,
+        balances_json,
+        vaults_json,
+    ) = if let Some(durable) = durable {
+        let chain = durable.chain().map_err(|e| format!("chain read: {e}"))?;
+        let head = durable.head().map_err(|e| format!("head read: {e}"))?;
+        let state = chain.state();
+        let main_hash = compute_consensus_main_hash(state, &meta.properties);
+        let next_seq = state.joint().registry().next_zk_slot01_vault_seq_id();
 
-            // Build balances map: address -> { property_id_str: balance_int } (normal user accounts).
-            let mut per_addr: BTreeMap<String, BTreeMap<u32, u128>> = BTreeMap::new();
-            for (prop_id, _) in state.ledger().properties() {
-                for (account, atoms) in state.ledger().holders_of(prop_id) {
-                    if account.as_str().starts_with('~') {
-                        continue;
-                    }
-                    per_addr
-                        .entry(account.as_str().to_owned())
-                        .or_default()
-                        .insert(prop_id.get(), atoms);
+        // Build balances map: address -> { property_id_str: balance_int } (normal user accounts).
+        let mut per_addr: BTreeMap<String, BTreeMap<u32, u128>> = BTreeMap::new();
+        for (prop_id, _) in state.ledger().properties() {
+            for (account, atoms) in state.ledger().holders_of(prop_id) {
+                if account.as_str().starts_with('~') {
+                    continue;
                 }
+                per_addr
+                    .entry(account.as_str().to_owned())
+                    .or_default()
+                    .insert(prop_id.get(), atoms);
             }
-            let balances_entries: Vec<(String, JsonValue)> = per_addr
-                .into_iter()
-                .map(|(addr, by_prop)| {
-                    let inner: Vec<(String, JsonValue)> = by_prop
-                        .into_iter()
-                        .map(|(pid, atoms)| (pid.to_string(), JsonValue::Number(atoms.to_string())))
-                        .collect();
-                    (addr, JsonValue::Object(inner))
-                })
-                .collect();
+        }
+        let balances_entries: Vec<(String, JsonValue)> = per_addr
+            .into_iter()
+            .map(|(addr, by_prop)| {
+                let inner: Vec<(String, JsonValue)> = by_prop
+                    .into_iter()
+                    .map(|(pid, atoms)| (pid.to_string(), JsonValue::Number(atoms.to_string())))
+                    .collect();
+                (addr, JsonValue::Object(inner))
+            })
+            .collect();
 
-            // Build vaults map: vault_id_hex -> { vault_id, vault_id_prefix, creator, property_id, balance, nonce, slot_id, vk_hash, escrow_account }
-            let vaults_entries: Vec<(String, JsonValue)> = state
-                .joint()
-                .registry()
-                .zk_slot01_vaults()
-                .values()
-                .map(|v| {
-                    let vid_hex = encode_hex(&v.vault_id);
-                    let escrow = vault_escrow_account(&v.vault_id)
-                        .map(|a| a.as_str().to_owned())
-                        .unwrap_or_default();
-                    let obj = JsonValue::Object(vec![
-                        ("vault_id".into(), JsonValue::Str(vid_hex.clone())),
-                        (
-                            "vault_id_prefix".into(),
-                            JsonValue::Str(encode_hex(&v.vault_id[..4])),
-                        ),
-                        (
-                            "creator".into(),
-                            JsonValue::Str(v.creator.as_str().to_owned()),
-                        ),
-                        (
-                            "property_id".into(),
-                            JsonValue::Number(v.property_id.get().to_string()),
-                        ),
-                        ("balance".into(), JsonValue::Number(v.balance.to_string())),
-                        ("nonce".into(), JsonValue::Number(v.nonce.to_string())),
-                        ("slot_id".into(), JsonValue::Number(v.slot_id.to_string())),
-                        ("vk_hash".into(), JsonValue::Str(encode_hex(&v.vk_hash))),
-                        ("escrow_account".into(), JsonValue::Str(escrow)),
-                    ]);
-                    (vid_hex, obj)
-                })
-                .collect();
+        // Build vaults map: vault_id_hex -> { seq_id, vault_id, creator, property_id, balance, nonce, slot_id, vk_hash, escrow_account }
+        let vaults_entries: Vec<(String, JsonValue)> = state
+            .joint()
+            .registry()
+            .zk_slot01_vaults()
+            .values()
+            .map(|v| {
+                let vid_hex = encode_hex(&v.vault_id);
+                let escrow = vault_escrow_account(&v.vault_id)
+                    .map(|a| a.as_str().to_owned())
+                    .unwrap_or_default();
+                let obj = JsonValue::Object(vec![
+                    ("seq_id".into(), JsonValue::Number(v.seq_id.to_string())),
+                    ("vault_id".into(), JsonValue::Str(vid_hex.clone())),
+                    (
+                        "creator".into(),
+                        JsonValue::Str(v.creator.as_str().to_owned()),
+                    ),
+                    (
+                        "property_id".into(),
+                        JsonValue::Number(v.property_id.get().to_string()),
+                    ),
+                    ("balance".into(), JsonValue::Number(v.balance.to_string())),
+                    ("nonce".into(), JsonValue::Number(v.nonce.to_string())),
+                    ("slot_id".into(), JsonValue::Number(v.slot_id.to_string())),
+                    ("vk_hash".into(), JsonValue::Str(encode_hex(&v.vk_hash))),
+                    ("escrow_account".into(), JsonValue::Str(escrow)),
+                ]);
+                (vid_hex, obj)
+            })
+            .collect();
 
-            (
-                head.tip.height,
-                block_id_text(head.tip.id),
-                encode_hex(&main_hash),
-                encode_hex(&head.commitment),
-                JsonValue::Object(balances_entries),
-                JsonValue::Object(vaults_entries),
-            )
-        } else {
-            (
-                meta.last_scanned_height,
-                block_id_text(BlockId([0; 32])),
-                encode_hex(&[0u8; 32]),
-                encode_hex(&[0u8; 32]),
-                JsonValue::Object(Vec::new()),
-                JsonValue::Object(Vec::new()),
-            )
-        };
+        (
+            head.tip.height,
+            block_id_text(head.tip.id),
+            encode_hex(&main_hash),
+            encode_hex(&head.commitment),
+            next_seq,
+            JsonValue::Object(balances_entries),
+            JsonValue::Object(vaults_entries),
+        )
+    } else {
+        (
+            meta.last_scanned_height,
+            block_id_text(BlockId([0; 32])),
+            encode_hex(&[0u8; 32]),
+            encode_hex(&[0u8; 32]),
+            1u32,
+            JsonValue::Object(Vec::new()),
+            JsonValue::Object(Vec::new()),
+        )
+    };
 
     let mut fields = vec![
         ("chain_id".into(), JsonValue::Str(meta.chain_id.clone())),
@@ -793,6 +786,10 @@ fn build_state_json(
         (
             "chain_head_commitment".into(),
             JsonValue::Str(chain_head_hex),
+        ),
+        (
+            "next_vault_seq_id".into(),
+            JsonValue::Number(next_vault_seq_id.to_string()),
         ),
         ("properties".into(), JsonValue::Object(props_entries)),
         ("balances".into(), balances_json),

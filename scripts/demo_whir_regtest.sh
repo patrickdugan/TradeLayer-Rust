@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# TradeLayer Slot 0x01 — Keyless Post-Quantum Keccak-WHIR Regtest End-to-End Demo
+# TradeLayer Slot 0x01 — Hardened Post-Quantum Keccak-WHIR Regtest Demo
 # ==============================================================================
-# Runs all 5 stages end-to-end on an isolated local Bitcoin Core regtest node:
-#   Stage 1: Isolated regtest bitcoind startup, wallet/addresses, 101-block maturity
-#   Stage 2: TradeLayer MLSETTLE issuance + Slot 0x01 ZK_VAULT_CREATE (10,000 locked)
-#   Stage 3: Quantized looped-layer NN witness export + Keccak-WHIR proof + telemetry
-#   Stage 4: Keyless on-chain ZK_SETTLE broadcast by unprivileged relayer + assertions
-#   Stage 5: Adversarial negative checks (nonce=1 replay & nonce=2 +1 amount tamper)
+# Runs all 5 hardened stages end-to-end on an isolated local Bitcoin Core regtest:
+#   Stage 1: Isolated regtest bitcoind, 5 P2WPKH addresses, 101+ blocks, relayer funding
+#   Stage 2: MLSETTLE issuance + vault-setup witness commit (pinned root, lf_hash,
+#            predicate, hardened vk_hash) + sidecar policy/lf staging + ZK_VAULT_CREATE
+#   Stage 3: Hardened Keccak-WHIR proof for nonce=1 + investor telemetry banner
+#   Stage 4: Keyless settlements from unprivileged relayer:
+#              - nonce=1 via compact 79-byte ZK_SETTLE(vault_seq_id=1)
+#              - nonce=2 via full 107-byte ZK_SETTLE(vault_id) reusing same pinned root
+#   Stage 5: 4 live regtest adversarial checks (all reject with zero state change):
+#              - 5A: Rogue dummy-witness attack (same passing eval, wrong Merkle root)
+#              - 5B: Rogue LinearForm attack (1-element mutation -> linear_form_hash mismatch)
+#              - 5C: Duplicate nonce=1 replay attack
+#              - 5D: +1 payout tamper attack (nonce=3 reusing nonce=1 proof_hash)
 #
 # Portable across Linux, macOS, and WSL (supports both `bitcoin-cli` on PATH and
 # a built-in pure-Python HTTP JSON-RPC fallback when `bitcoin-cli` is absent).
@@ -32,27 +39,34 @@ CHAIN_ID="REGT"
 TOKEN_TICKER="MLSETTLE"
 TOKEN_SUPPLY=1000000
 VAULT_LOCK_AMOUNT=10000
-PAYOUT_A_AMT=500
-PAYOUT_B_AMT=300
-PAYOUT_C_AMT=200
+
+# Nonce 1 payout batch (total 1,000 -> vault 9,000)
+N1_A=500
+N1_B=300
+N1_C=200
+
+# Nonce 2 payout batch (total 200 -> vault 8,800; cumulative payees 600 / 350 / 250)
+N2_A=100
+N2_B=50
+N2_C=50
 
 usage() {
   cat <<'EOF'
 Usage: demo_whir_regtest.sh [OPTIONS]
 
 Options:
-  --keep              Preserve temporary regtest datadir, proofs, manifests, and logs on exit
+  --keep              Preserve temporary regtest datadir, proofs, policies, and logs on exit
   --zk                Enable WHIR Mode::ZeroKnowledge (still Johnson 128-bit Keccak-WHIR)
   --rpc-port <PORT>   Override bitcoind regtest JSON-RPC port (default: auto free port)
   -h, --help          Show this help message
 
 Environment Overrides:
-  BITCOIND_BIN        Path to bitcoind binary (auto-detects PATH & WSL Bitcoin 31.1 cache)
+  BITCOIND_BIN        Path to bitcoind binary (default: auto-detect `bitcoind` on PATH)
   BITCOIN_CLI_BIN     Path to bitcoin-cli (optional; falls back to pure-Python HTTP JSON-RPC)
   FORCE_PY_RPC=1      Force pure-Python HTTP JSON-RPC even if bitcoin-cli is on PATH
-  TL_WHIR_BIN         Path to tl-whir-slot01 binary (auto-detects target/release or PATH)
+  TL_WHIR_BIN         Path to tl-whir-slot01 binary (default: target/release or PATH)
   TL_SLOT01_REPO      Path to TradeLayer-Rust-slot01 checkout (default: ../TradeLayer-Rust-slot01)
-  TL_INDEXER_BIN      Path to TradeLayer Slot 0x01 regtest indexer CLI binary
+  TL_INDEXER_BIN      Path to tradelayer-slot01 binary (default: $TL_SLOT01_REPO/target/release)
   PYTHON_BIN          Python 3 executable (default: python3 or python)
 EOF
 }
@@ -100,7 +114,7 @@ assert_ne() {
 }
 
 # ------------------------------------------------------------------------------
-# Tool Discovery & WSL Path Interop
+# Portable Tool Discovery (No Hardcoded Personal Paths)
 # ------------------------------------------------------------------------------
 PYTHON_BIN="${PYTHON_BIN:-}"
 if [[ -z "$PYTHON_BIN" ]]; then
@@ -117,12 +131,11 @@ BITCOIND_BIN="${BITCOIND_BIN:-}"
 if [[ -z "$BITCOIND_BIN" ]]; then
   if command -v bitcoind >/dev/null 2>&1; then
     BITCOIND_BIN="$(command -v bitcoind)"
-  elif [[ -n "${HOME:-}" && -x "${HOME}/.cache/pqsb02-core/bitcoin-31.1/bin/bitcoind" ]]; then
-    BITCOIND_BIN="${HOME}/.cache/pqsb02-core/bitcoin-31.1/bin/bitcoind"
   else
-    fail "bitcoind not found (set BITCOIND_BIN or add bitcoind to PATH)"
+    fail "bitcoind not found on PATH (install Bitcoin Core or set BITCOIND_BIN=/path/to/bitcoind)"
   fi
 fi
+[[ -x "$BITCOIND_BIN" ]] || fail "BITCOIND_BIN is not executable: $BITCOIND_BIN"
 
 BITCOIN_CLI_BIN="${BITCOIN_CLI_BIN:-}"
 if [[ -z "$BITCOIN_CLI_BIN" && "${FORCE_PY_RPC:-0}" != "1" ]]; then
@@ -140,6 +153,7 @@ if [[ -z "$TL_WHIR_BIN" ]]; then
     "$REPO_ROOT/../tl-whir-slot01/target/release/tl-whir-slot01.exe" \
     "$REPO_ROOT/target/debug/tl-whir-slot01" \
     "$REPO_ROOT/target/debug/tl-whir-slot01.exe" \
+    "$REPO_ROOT/../tl-whir-slot01/target/debug/tl-whir-slot01" \
     "$(command -v tl-whir-slot01 2>/dev/null || true)"; do
     if [[ -n "$cand" && -x "$cand" ]]; then
       TL_WHIR_BIN="$cand"
@@ -157,15 +171,9 @@ if [[ -z "$TL_INDEXER_BIN" ]]; then
     "$REPO_ROOT/target/release/tradelayer-slot01.exe" \
     "$TL_SLOT01_REPO/target/release/tradelayer-slot01" \
     "$TL_SLOT01_REPO/target/release/tradelayer-slot01.exe" \
-    "$TL_SLOT01_REPO/target/release/tradelayer-slot01-regtest" \
-    "$TL_SLOT01_REPO/target/release/tradelayer-slot01-regtest.exe" \
-    "$TL_SLOT01_REPO/target/release/tl-slot01-indexer" \
-    "$TL_SLOT01_REPO/target/release/tl-slot01-indexer.exe" \
     "$REPO_ROOT/target/debug/tradelayer-slot01" \
     "$TL_SLOT01_REPO/target/debug/tradelayer-slot01" \
     "$TL_SLOT01_REPO/target/debug/tradelayer-slot01.exe" \
-    "$TL_SLOT01_REPO/target/debug/tradelayer-slot01-regtest" \
-    "$TL_SLOT01_REPO/target/debug/tradelayer-slot01-regtest.exe" \
     "$(command -v tradelayer-slot01 2>/dev/null || true)"; do
     if [[ -n "$cand" && -x "$cand" ]]; then
       TL_INDEXER_BIN="$cand"
@@ -173,6 +181,7 @@ if [[ -z "$TL_INDEXER_BIN" ]]; then
     fi
   done
 fi
+[[ -n "$TL_INDEXER_BIN" && -x "$TL_INDEXER_BIN" ]] || fail "tradelayer-slot01 binary not found (build TradeLayer-Rust-slot01 or set TL_INDEXER_BIN)"
 
 is_win_exe() {
   [[ "$1" == *.exe ]]
@@ -187,7 +196,6 @@ to_bin_path() {
   fi
 }
 
-# Pick an available localhost TCP port if RPC_PORT was not specified
 if [[ -z "$RPC_PORT" ]]; then
   RPC_PORT="$("$PYTHON_BIN" -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
 fi
@@ -220,9 +228,7 @@ make_writable_tempdir() {
 
 BTC_DATADIR="$(make_writable_tempdir "tl-whir-btc")" || fail "Could not create writable temp dir for bitcoind (tried TMPDIR, /tmp, /dev/shm)"
 
-# If either Rust binary is a Windows .exe running via WSL interop, stage artifacts
-# on a Windows-mounted directory so `wslpath -w` produces clean drive-letter paths.
-if { is_win_exe "$TL_WHIR_BIN" || { [[ -n "$TL_INDEXER_BIN" ]] && is_win_exe "$TL_INDEXER_BIN"; }; } \
+if { is_win_exe "$TL_WHIR_BIN" || is_win_exe "$TL_INDEXER_BIN"; } \
    && command -v wslpath >/dev/null 2>&1; then
   WORK_DIR="$(mktemp -d "$REPO_ROOT/.demo-whir-XXXXXX")"
 else
@@ -284,7 +290,6 @@ btc_rpc() {
   if [[ -n "$BITCOIN_CLI_BIN" ]]; then
     local cli_args=(-regtest -nosettings "-rpcport=$RPC_PORT" "-rpcuser=$RPC_USER" "-rpcpassword=$RPC_PASS")
     [[ -n "$wallet" ]] && cli_args+=("-rpcwallet=$wallet")
-    # Convert JSON params array into bitcoin-cli positional args safely via Python
     "$PYTHON_BIN" - "$BITCOIN_CLI_BIN" "${cli_args[@]}" "$method" "$params_json" <<'PY'
 import json, subprocess, sys
 cli_and_method = sys.argv[1:-1]
@@ -339,7 +344,7 @@ else
   info "RPC transport  : pure-Python HTTP JSON-RPC (bitcoin-cli not on PATH)"
 fi
 info "tl-whir-slot01 : $TL_WHIR_BIN"
-info "tl-indexer     : ${TL_INDEXER_BIN:-<not found — set TL_INDEXER_BIN or build TradeLayer-Rust-slot01>}"
+info "tl-indexer     : $TL_INDEXER_BIN"
 info "BTC datadir    : $BTC_DATADIR"
 info "Demo work dir  : $WORK_DIR"
 info "RPC endpoint   : http://127.0.0.1:${RPC_PORT}/"
@@ -348,11 +353,10 @@ info "RPC endpoint   : http://127.0.0.1:${RPC_PORT}/"
   -datadir="$BTC_DATADIR" \
   -rpcport="$RPC_PORT" -rpcbind=127.0.0.1 -rpcallowip=127.0.0.1 \
   -rpcuser="$RPC_USER" -rpcpassword="$RPC_PASS" \
-  -fallbackfee=0.0001 -txindex=1 -server=1 -listen=0 -daemon=0 \
+  -fallbackfee=0.0001 -datacarriersize=256 -txindex=1 -server=1 -listen=0 -daemon=0 \
   >"$BTC_DATADIR/bitcoind.log" 2>&1 &
 BITCOIND_PID=$!
 
-# Wait for bitcoind JSON-RPC readiness
 RPC_READY=0
 for _ in $(seq 1 150); do
   if ! kill -0 "$BITCOIND_PID" 2>/dev/null; then
@@ -368,7 +372,6 @@ for _ in $(seq 1 150); do
 done
 [[ "$RPC_READY" -eq 1 ]] || fail "Timed out waiting for bitcoind RPC on port $RPC_PORT"
 
-# Create regtest wallet and P2WPKH (bech32) addresses matching TradeLayer admission rules
 btc_rpc "" "createwallet" "[\"$WALLET_NAME\"]" >/dev/null
 ISSUER_ADDR="$(btc_rpc "$WALLET_NAME" "getnewaddress" '["issuer", "bech32"]')"
 PAYEE_A_ADDR="$(btc_rpc "$WALLET_NAME" "getnewaddress" '["payee_a", "bech32"]')"
@@ -376,7 +379,6 @@ PAYEE_B_ADDR="$(btc_rpc "$WALLET_NAME" "getnewaddress" '["payee_b", "bech32"]')"
 PAYEE_C_ADDR="$(btc_rpc "$WALLET_NAME" "getnewaddress" '["payee_c", "bech32"]')"
 RELAYER_ADDR="$(btc_rpc "$WALLET_NAME" "getnewaddress" '["relayer", "bech32"]')"
 
-# Mine 101 blocks to issuer so coinbase outputs mature, then fund unprivileged relayer with 1.0 BTC
 btc_rpc "$WALLET_NAME" "generatetoaddress" "[101, \"$ISSUER_ADDR\"]" >/dev/null
 btc_rpc "$WALLET_NAME" "sendtoaddress" "[\"$RELAYER_ADDR\", 1.0]" >/dev/null
 btc_rpc "$WALLET_NAME" "generatetoaddress" "[1, \"$ISSUER_ADDR\"]" >/dev/null
@@ -390,13 +392,13 @@ info "payee_c : $PAYEE_C_ADDR"
 info "relayer : $RELAYER_ADDR (unprivileged — holds NO vault key)"
 
 # ------------------------------------------------------------------------------
-# Helper: Broadcast OP_RETURN strictly from a specific sender address (vin[0])
+# Helpers: OP_RETURN Broadcast, Binary Frame Encoding & TradeLayer Indexer CLI
 # ------------------------------------------------------------------------------
 broadcast_opreturn_from() {
-  local sender_addr="$1" payload_hex="$2"
+  local sender_addr="$1" payload_hex="$2" max_bytes="${3:-80}"
   local byte_len=$(( ${#payload_hex} / 2 ))
-  if [[ "$byte_len" -gt 80 ]]; then
-    fail "OP_RETURN payload exceeds 80-byte Bitcoin standardness limit (${byte_len} bytes)"
+  if [[ "$byte_len" -gt "$max_bytes" ]]; then
+    fail "OP_RETURN payload exceeds ${max_bytes}-byte limit (${byte_len} bytes)"
   fi
 
   local utxos_json
@@ -407,7 +409,6 @@ import json, sys
 utxos = json.loads(sys.argv[1])
 sender = sys.argv[2]
 payload_hex = sys.argv[3]
-# Select largest confirmed spendable UTXO strictly owned by sender_add
 utxos = [u for u in utxos if u.get("spendable", True) and float(u["amount"]) >= 0.0005]
 if not utxos:
     sys.stderr.write(f"No confirmed spendable UTXO >= 0.0005 BTC for {sender}\n")
@@ -441,9 +442,6 @@ mine_one_block() {
   btc_rpc "$WALLET_NAME" "generatetoaddress" "[1, \"$ISSUER_ADDR\"]" >/dev/null
 }
 
-# ------------------------------------------------------------------------------
-# OP_RETURN Binary Frame Encoders (strictly <= 80 bytes)
-# ------------------------------------------------------------------------------
 encode_issue_hex() {
   local supply="$1" ticker="$2"
   "$PYTHON_BIN" - "$supply" "$ticker" <<'PY'
@@ -459,7 +457,6 @@ def to_b36(n):
         n, r = divmod(n, 36)
         out.append(alphabet[r])
     return "".join(reversed(out))
-# TradeLayer Type 1 (Issue): tl1<initial_tokens_b36>,<ticker>,<whitelist>,<managed>,<backup>,<nft>,<hybrid>,<procedural>
 payload = f"tl1{to_b36(supply)},{ticker},,0,,0,0,".encode("ascii")
 assert len(payload) <= 80, f"issue payload too large: {len(payload)}"
 print(payload.hex())
@@ -481,7 +478,22 @@ print(frame.hex())
 PY
 }
 
-encode_zk_settle_hex() {
+encode_zk_settle_seq_hex() {
+  local vault_seq_id="$1" nonce="$2" proof_hash_hex="$3" payout_commit_hex="$4"
+  "$PYTHON_BIN" - "$vault_seq_id" "$nonce" "$proof_hash_hex" "$payout_commit_hex" <<'PY'
+import struct, sys
+seq_id = int(sys.argv[1])
+nonce = int(sys.argv[2])
+ph = bytes.fromhex(sys.argv[3])
+pc = bytes.fromhex(sys.argv[4])
+assert 1 <= seq_id < (1 << 32) and len(ph) == 32 and len(pc) == 32
+frame = b"tl" + bytes([0x28]) + struct.pack(">IQ", seq_id, nonce) + ph + pc
+assert len(frame) == 79, f"expected 79B compact ZK_SETTLE, got {len(frame)}"
+print(frame.hex())
+PY
+}
+
+encode_zk_settle_full_hex() {
   local vault_id_hex="$1" nonce="$2" proof_hash_hex="$3" payout_commit_hex="$4"
   "$PYTHON_BIN" - "$vault_id_hex" "$nonce" "$proof_hash_hex" "$payout_commit_hex" <<'PY'
 import struct, sys
@@ -490,19 +502,13 @@ nonce = int(sys.argv[2])
 ph = bytes.fromhex(sys.argv[3])
 pc = bytes.fromhex(sys.argv[4])
 assert len(vid) == 32 and len(ph) == 32 and len(pc) == 32
-frame = b"tl" + bytes([0x28]) + vid[:4] + struct.pack(">Q", nonce) + ph + pc
-assert len(frame) == 79, f"expected 79B ZK_SETTLE, got {len(frame)}"
+frame = b"tl" + bytes([0x28]) + vid + struct.pack(">Q", nonce) + ph + pc
+assert len(frame) == 107, f"expected 107B full ZK_SETTLE, got {len(frame)}"
 print(frame.hex())
 PY
 }
 
-# ------------------------------------------------------------------------------
-# TradeLayer Slot 0x01 Indexer Sync & Query Interface
-# (Synced to TradeLayer-Rust-slot01 CLI; overridable via TL_INDEXER_BIN)
-# ------------------------------------------------------------------------------
 sync_tradelayer() {
-  [[ -n "$TL_INDEXER_BIN" && -x "$TL_INDEXER_BIN" ]] || fail \
-    "TradeLayer Slot 0x01 indexer binary not found (build TradeLayer-Rust-slot01 or set TL_INDEXER_BIN)"
   "$TL_INDEXER_BIN" sync \
     --rpc-url "http://127.0.0.1:${RPC_PORT}/" \
     --rpc-user "$RPC_USER" \
@@ -535,13 +541,13 @@ PY
 }
 
 # ------------------------------------------------------------------------------
-# Stage 2: TradeLayer Genesis, MLSETTLE Issuance & Slot 0x01 Vault Funding
+# Stage 2: MLSETTLE Issuance, Policy-Pinned Commit & Slot 0x01 Vault Funding
 # ------------------------------------------------------------------------------
-banner "STAGE 2 — TradeLayer Token Issuance & Slot 0x01 Vault Funding"
+banner "STAGE 2 — MLSETTLE Issuance, Policy-Pinned Commit & Vault Funding"
 
 ISSUE_HEX="$(encode_issue_hex "$TOKEN_SUPPLY" "$TOKEN_TICKER")"
-info "Broadcasting ${TOKEN_TICKER} issuance (supply=${TOKEN_SUPPLY}, ${#ISSUE_HEX} hex chars = $(( ${#ISSUE_HEX}/2 ))B)..."
-ISSUE_TXID="$(broadcast_opreturn_from "$ISSUER_ADDR" "$ISSUE_HEX")"
+info "Broadcasting ${TOKEN_TICKER} issuance (supply=${TOKEN_SUPPLY}, $(( ${#ISSUE_HEX}/2 ))B OP_RETURN)..."
+ISSUE_TXID="$(broadcast_opreturn_from "$ISSUER_ADDR" "$ISSUE_HEX" 80)"
 mine_one_block
 ok "Issued ${TOKEN_TICKER} in txid=${ISSUE_TXID}"
 
@@ -551,223 +557,438 @@ PROPERTY_ID="$(json_query "$STATE_JSON" "d['properties']['${TOKEN_TICKER}']")"
 ISSUER_BAL="$(json_query "$STATE_JSON" "d['balances'].get('${ISSUER_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")"
 assert_eq "issuer ${TOKEN_TICKER} balance" "$ISSUER_BAL" "$TOKEN_SUPPLY"
 
-# Query deterministic Slot 0x01 Keccak-WHIR vk_hash
+# Vault setup: evaluate quantized looped-layer NN once & commit policy-pinned WHIR root
 ZK_FLAGS=()
 if [[ "$ZK_MODE" -eq 1 ]]; then
   ZK_FLAGS+=(--zk)
 fi
-VK_JSON="$("$TL_WHIR_BIN" vk-hash --witness-size 4096 --layer-dims 64,64 ${ZK_FLAGS[@]+"${ZK_FLAGS[@]}"})"
-VK_HASH="$(json_query "$VK_JSON" "d['vk_hash']")"
-ok "Derived deterministic Slot 0x01 vk_hash = ${VK_HASH}"
 
-# Broadcast ZK_VAULT_CREATE locking 10,000 MLSETTLE into Slot 0x01 bound to vk_hash
+WITNESS_JSON="$WORK_DIR/vault_witness.json"
+PRED_JSON="$WORK_DIR/vault_predicate.json"
+POLICY_JSON="$WORK_DIR/vault_policy.json"
+LF_JSON="$WORK_DIR/vault_lf.json"
+PROVER_STATE_BIN="$WORK_DIR/vault_prover.state.bin"
+
+info "Exporting quantized 4x-looped 64x64 NN witness, base-field LinearForm, and SignedBaseFieldRange predicate..."
+EXPORT_SETUP="$( "$PYTHON_BIN" "$EXPORTER_PY" \
+  --out-witness "$WITNESS_JSON" \
+  --out-predicate "$PRED_JSON" \
+  --num-vars 12 \
+  --linear-form covector )"
+HONEST_EVAL_C0="$(json_query "$EXPORT_SETUP" "d['eval_c0']")"
+HONEST_EVAL_SIGNED="$(json_query "$EXPORT_SETUP" "d['eval_signed_i64']")"
+ok "Vault setup witness exported ($(json_query "$EXPORT_SETUP" "d['export_ms']") ms, signed_eval=${HONEST_EVAL_SIGNED})"
+
+info "Running tl-whir-slot01 commit (pinning Keccak Merkle root, LinearForm hash, and predicate into vk_hash)..."
+COMMIT_JSON="$("$TL_WHIR_BIN" commit \
+  --witness "$(to_bin_path "$TL_WHIR_BIN" "$WITNESS_JSON")" \
+  --predicate "$(to_bin_path "$TL_WHIR_BIN" "$PRED_JSON")" \
+  ${ZK_FLAGS[@]+"${ZK_FLAGS[@]}"} \
+  --out-policy "$(to_bin_path "$TL_WHIR_BIN" "$POLICY_JSON")" \
+  --out-linear-form "$(to_bin_path "$TL_WHIR_BIN" "$LF_JSON")" \
+  --out-prover-state "$(to_bin_path "$TL_WHIR_BIN" "$PROVER_STATE_BIN")")"
+
+VK_HASH="$(json_query "$COMMIT_JSON" "d['vk_hash']")"
+PINNED_ROOT="$(json_query "$COMMIT_JSON" "d['pinned_commitment_root']")"
+LF_HASH="$(json_query "$COMMIT_JSON" "d['linear_form_hash']")"
+COMMIT_EVAL_C0="$(json_query "$COMMIT_JSON" "d['eval_preview_limbs'][0]")"
+COMMIT_EVAL_C1="$(json_query "$COMMIT_JSON" "d['eval_preview_limbs'][1]")"
+COMMIT_EVAL_C2="$(json_query "$COMMIT_JSON" "d['eval_preview_limbs'][2]")"
+
+assert_eq "commit base-field eval c0" "$COMMIT_EVAL_C0" "$HONEST_EVAL_C0"
+assert_eq "commit extension limb c1"  "$COMMIT_EVAL_C1" "0"
+assert_eq "commit extension limb c2"  "$COMMIT_EVAL_C2" "0"
+
+# Stage content-addressed policy & fixed linear form once in TradeLayer sidecar directory
+cp "$POLICY_JSON" "$SIDECAR_DIR/${VK_HASH}.policy.json"
+cp "$LF_JSON" "$SIDECAR_DIR/${LF_HASH}.lf.json"
+ok "Staged sidecar policy (${VK_HASH:0:16}....policy.json) & fixed linear form (${LF_HASH:0:16}....lf.json)"
+
+# Broadcast ZK_VAULT_CREATE locking 10,000 MLSETTLE bound to hardened vk_hash
 VAULT_CREATE_HEX="$(encode_vault_create_hex "$PROPERTY_ID" "$VAULT_LOCK_AMOUNT" 1 "$VK_HASH")"
 info "Broadcasting ZK_VAULT_CREATE (48B OP_RETURN, lock=${VAULT_LOCK_AMOUNT} ${TOKEN_TICKER}, slot=0x01)..."
-VAULT_TXID="$(broadcast_opreturn_from "$ISSUER_ADDR" "$VAULT_CREATE_HEX")"
+VAULT_TXID="$(broadcast_opreturn_from "$ISSUER_ADDR" "$VAULT_CREATE_HEX" 80)"
 mine_one_block
 ok "Confirmed ZK_VAULT_CREATE in txid=${VAULT_TXID}"
 
 sync_tradelayer >/dev/null
 STATE_JSON="$(query_tradelayer_state)"
 VAULT_ID="$(json_query "$STATE_JSON" "list(d['vaults'].keys())[0]")"
+VAULT_SEQ_ID="$(json_query "$STATE_JSON" "d['vaults']['${VAULT_ID}']['seq_id']")"
+NEXT_VAULT_SEQ_ID="$(json_query "$STATE_JSON" "d['next_vault_seq_id']")"
 VAULT_BAL="$(json_query "$STATE_JSON" "d['vaults']['${VAULT_ID}']['balance']")"
 VAULT_NONCE="$(json_query "$STATE_JSON" "d['vaults']['${VAULT_ID}']['nonce']")"
 VAULT_VK="$(json_query "$STATE_JSON" "d['vaults']['${VAULT_ID}']['vk_hash']")"
 ISSUER_BAL_POST_LOCK="$(json_query "$STATE_JSON" "d['balances'].get('${ISSUER_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")"
 
-assert_eq "vault locked balance" "$VAULT_BAL" "$VAULT_LOCK_AMOUNT"
-assert_eq "vault initial nonce" "$VAULT_NONCE" "0"
-assert_eq "vault bound vk_hash" "$VAULT_VK" "$VK_HASH"
+assert_eq "vault_seq_id"             "$VAULT_SEQ_ID" "1"
+assert_eq "next_vault_seq_id"        "$NEXT_VAULT_SEQ_ID" "2"
+assert_eq "vault locked balance"     "$VAULT_BAL" "$VAULT_LOCK_AMOUNT"
+assert_eq "vault initial nonce"      "$VAULT_NONCE" "0"
+assert_eq "vault bound vk_hash"      "$VAULT_VK" "$VK_HASH"
 assert_eq "issuer remaining balance" "$ISSUER_BAL_POST_LOCK" "$(( TOKEN_SUPPLY - VAULT_LOCK_AMOUNT ))"
-ok "Confirmed vault_id = ${VAULT_ID}"
+ok "Confirmed vault_seq_id=${VAULT_SEQ_ID}, vault_id=${VAULT_ID}"
 
 # ------------------------------------------------------------------------------
-# Stage 3: Quantized Looped-Layer Model Eval + Keccak-WHIR Proof
+# Stage 3: Hardened Keccak-WHIR Proof Generation (nonce=1) & Telemetry Banner
 # ------------------------------------------------------------------------------
-banner "STAGE 3 — Quantized Looped-Layer Model Eval & Keccak-WHIR Proof"
+banner "STAGE 3 — Hardened Keccak-WHIR Proof Generation (nonce=1)"
 
-PAYOUTS_SPEC="${PAYEE_A_ADDR}:${PAYOUT_A_AMT},${PAYEE_B_ADDR}:${PAYOUT_B_AMT},${PAYEE_C_ADDR}:${PAYOUT_C_AMT}"
-WITNESS_JSON="$WORK_DIR/witness_n1.json"
-PI_PRE_JSON="$WORK_DIR/public_inputs_pre_n1.json"
-PI_RESOLVED_JSON="$WORK_DIR/public_inputs_resolved_n1.json"
-PROOF_BIN="$WORK_DIR/slot01_n1.proof"
-META_JSON="$WORK_DIR/slot01_n1.meta.json"
+PAYOUTS_N1="${PAYEE_A_ADDR}:${N1_A},${PAYEE_B_ADDR}:${N1_B},${PAYEE_C_ADDR}:${N1_C}"
+PI_PRE_N1="$WORK_DIR/pi_pre_n1.json"
+PI_RES_N1="$WORK_DIR/pi_res_n1.json"
+PROOF_N1="$WORK_DIR/slot01_n1.proof"
+META_N1="$WORK_DIR/slot01_n1.meta.json"
 
-info "Running quantized 4x-looped 64x64 neural network witness exporter..."
-EXPORT_SUMMARY="$("$PYTHON_BIN" "$EXPORTER_PY" \
+"$PYTHON_BIN" "$EXPORTER_PY" \
   --vault-id "$VAULT_ID" \
   --nonce 1 \
   --property-id "$PROPERTY_ID" \
-  --payouts "$PAYOUTS_SPEC" \
+  --payouts "$PAYOUTS_N1" \
   --chain-id "$CHAIN_ID" \
-  --num-vars 12 \
   --vk-hash "$VK_HASH" \
-  --out-witness "$WITNESS_JSON" \
-  --out-public-inputs "$PI_PRE_JSON" \
-  --skip-claimed-eval \
-  ${ZK_FLAGS[@]+"${ZK_FLAGS[@]}"})"
-ok "Exported 2^12 Goldilocks witness ($(json_query "$EXPORT_SUMMARY" "d['export_ms']") ms)"
+  --out-public-inputs "$PI_PRE_N1" >/dev/null
 
-info "Generating Slot 0x01 Keccak-WHIR (Johnson, 128-bit) proof..."
+info "Generating hardened Slot 0x01 Keccak-WHIR proof for nonce=1..."
 "$TL_WHIR_BIN" prove \
-  --witness "$(to_bin_path "$TL_WHIR_BIN" "$WITNESS_JSON")" \
-  --public-inputs "$(to_bin_path "$TL_WHIR_BIN" "$PI_PRE_JSON")" \
-  --out-proof "$(to_bin_path "$TL_WHIR_BIN" "$PROOF_BIN")" \
-  --out-meta "$(to_bin_path "$TL_WHIR_BIN" "$META_JSON")" \
-  --out-public-inputs "$(to_bin_path "$TL_WHIR_BIN" "$PI_RESOLVED_JSON")" \
-  ${ZK_FLAGS[@]+"${ZK_FLAGS[@]}"} >/dev/null
+  --policy "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${VK_HASH}.policy.json")" \
+  --linear-form "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${LF_HASH}.lf.json")" \
+  --prover-state "$(to_bin_path "$TL_WHIR_BIN" "$PROVER_STATE_BIN")" \
+  --public-inputs "$(to_bin_path "$TL_WHIR_BIN" "$PI_PRE_N1")" \
+  --out-proof "$(to_bin_path "$TL_WHIR_BIN" "$PROOF_N1")" \
+  --out-meta "$(to_bin_path "$TL_WHIR_BIN" "$META_N1")" \
+  --out-public-inputs "$(to_bin_path "$TL_WHIR_BIN" "$PI_RES_N1")" >/dev/null
 
-META_CONTENT="$(cat "$META_JSON")"
-PROOF_HASH="$(json_query "$META_CONTENT" "d['proof_hash']")"
-PAYOUT_COMMIT="$(json_query "$META_CONTENT" "d['payout_commitment']")"
-PROOF_BYTES="$(json_query "$META_CONTENT" "d['proof_bytes_len']")"
-PROVER_MS="$(json_query "$META_CONTENT" "f\"{d['prover_ms']:.2f}\"")"
-VERIFIER_MS="$(json_query "$META_CONTENT" "f\"{d['verifier_ms']:.2f}\"")"
-PROOF_KIB="$(json_query "$META_CONTENT" "f\"{d['proof_bytes_len'] / 1024.0:.2f}\"")"
-WHIR_MODE="$(json_query "$META_CONTENT" "d['mode']")"
-HASH_PRIM="$(json_query "$META_CONTENT" "d['hash_primitive']")"
-DECODE_REGIME="$(json_query "$META_CONTENT" "d['decoding_regime']")"
-SEC_BITS="$(json_query "$META_CONTENT" "d['security_bits']")"
-WITNESS_LEN="$(json_query "$META_CONTENT" "d['witness_size']")"
+META1_CONTENT="$(cat "$META_N1")"
+PROOF1_HASH="$(json_query "$META1_CONTENT" "d['proof_hash']")"
+PAYOUT1_COMMIT="$(json_query "$META1_CONTENT" "d['payout_commitment']")"
+PROOF1_BYTES="$(json_query "$META1_CONTENT" "d['proof_bytes_len']")"
+PROVER1_MS="$(json_query "$META1_CONTENT" "f\"{d['prover_ms']:.2f}\"")"
+VERIFIER1_MS="$(json_query "$META1_CONTENT" "f\"{d['verifier_ms']:.2f}\"")"
+PROOF1_KIB="$(json_query "$META1_CONTENT" "f\"{d['proof_bytes_len'] / 1024.0:.2f}\"")"
+WHIR_MODE="$(json_query "$META1_CONTENT" "d['mode']")"
+HASH_PRIM="$(json_query "$META1_CONTENT" "d['hash_primitive']")"
+DECODE_REGIME="$(json_query "$META1_CONTENT" "d['decoding_regime']")"
+SEC_BITS="$(json_query "$META1_CONTENT" "d['security_bits']")"
+WITNESS_LEN="$(json_query "$META1_CONTENT" "d['witness_size']")"
 
-# Populate TradeLayer content-addressed sidecar directory keyed by proof_hash
-cp "$PROOF_BIN" "$SIDECAR_DIR/${PROOF_HASH}.proof"
-cp "$PI_RESOLVED_JSON" "$SIDECAR_DIR/${PROOF_HASH}.manifest.json"
+cp "$PROOF_N1" "$SIDECAR_DIR/${PROOF1_HASH}.proof"
+cp "$PI_RES_N1" "$SIDECAR_DIR/${PROOF1_HASH}.manifest.json"
 
-# Standalone verifier sanity check on the staged sidecar files
 "$TL_WHIR_BIN" verify \
   --vk-hash "$VK_HASH" \
-  --public-inputs "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${PROOF_HASH}.manifest.json")" \
-  --proof "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${PROOF_HASH}.proof")" \
-  --expected-proof-hash "$PROOF_HASH" \
-  ${ZK_FLAGS[@]+"${ZK_FLAGS[@]}"} >/dev/null
+  --policy "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${VK_HASH}.policy.json")" \
+  --linear-form "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${LF_HASH}.lf.json")" \
+  --public-inputs "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${PROOF1_HASH}.manifest.json")" \
+  --proof "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${PROOF1_HASH}.proof")" \
+  --expected-proof-hash "$PROOF1_HASH" >/dev/null
 
 cat <<EOF
 
 +----------------------------------------------------------------------+
-|  TradeLayer Slot 0x01 — Post-Quantum Keccak-WHIR Proof Telemetry     |
+|  TradeLayer Slot 0x01 — Hardened Keccak-WHIR Proof Telemetry         |
 +----------------------------------------------------------------------+
 |  Decoding Regime : ${DECODE_REGIME} (${SEC_BITS}-bit provable)
 |  Hash Primitive  : ${HASH_PRIM}
 |  WHIR Mode       : ${WHIR_MODE}
 |  Witness Size    : 2^12 elements (${WITNESS_LEN})
-|  Proof Size      : ${PROOF_BYTES} bytes (${PROOF_KIB} KiB)
-|  Prover Time     : ${PROVER_MS} ms
-|  Verifier Time   : ${VERIFIER_MS} ms
+|  Proof Size      : ${PROOF1_BYTES} bytes (${PROOF1_KIB} KiB)
+|  Prover Time     : ${PROVER1_MS} ms
+|  Verifier Time   : ${VERIFIER1_MS} ms
+|  Pinned Root     : ${PINNED_ROOT}
+|  LinearForm Hash : ${LF_HASH}
 |  VK Hash         : ${VK_HASH}
-|  Proof Hash      : ${PROOF_HASH}
-|  Payout Commit   : ${PAYOUT_COMMIT}
+|  Proof Hash      : ${PROOF1_HASH}
+|  Payout Commit   : ${PAYOUT1_COMMIT}
 +----------------------------------------------------------------------+
 
 EOF
 
 # ------------------------------------------------------------------------------
-# Stage 4: Keyless On-Chain Settlement (Unprivileged Relayer)
+# Stage 4: Keyless Settlements (79B Compact seq_id=1 & 107B Full vault_id)
 # ------------------------------------------------------------------------------
-banner "STAGE 4 — Keyless On-Chain Settlement (Unprivileged Relayer)"
+banner "STAGE 4 — Keyless On-Chain Settlements (79B seq_id & 107B full vault_id)"
 
+# --- Settlement 1: Compact 79-byte ZK_SETTLE(vault_seq_id=1, nonce=1) ---
 STATE_BEFORE="$(query_tradelayer_state)"
 MAIN_HASH_BEFORE="$(json_query "$STATE_BEFORE" "d['main_hash']")"
-info "Consensus main_hash BEFORE settlement : ${MAIN_HASH_BEFORE}"
+info "Consensus main_hash BEFORE nonce=1 : ${MAIN_HASH_BEFORE}"
 
-SETTLE_HEX="$(encode_zk_settle_hex "$VAULT_ID" 1 "$PROOF_HASH" "$PAYOUT_COMMIT")"
-info "Broadcasting ZK_SETTLE (79B OP_RETURN, nonce=1) from UNPRIVILEGED relayer (${RELAYER_ADDR})..."
-SETTLE_TXID="$(broadcast_opreturn_from "$RELAYER_ADDR" "$SETTLE_HEX")"
+SETTLE1_HEX="$(encode_zk_settle_seq_hex "$VAULT_SEQ_ID" 1 "$PROOF1_HASH" "$PAYOUT1_COMMIT")"
+# Cross-check our compact 79B frame byte-for-byte with tradelayer-slot01 encode-settle
+CLI_SETTLE1_JSON="$("$TL_INDEXER_BIN" encode-settle \
+  --vault-seq-id "$VAULT_SEQ_ID" --nonce 1 \
+  --proof-hash "$PROOF1_HASH" --payout-commitment "$PAYOUT1_COMMIT")"
+CLI_SETTLE1_HEX="$(json_query "$CLI_SETTLE1_JSON" "d['frame_hex']")"
+assert_eq "compact 79B ZK_SETTLE wire parity" "$SETTLE1_HEX" "$CLI_SETTLE1_HEX"
+
+info "Broadcasting compact 79B ZK_SETTLE(vault_seq_id=${VAULT_SEQ_ID}, nonce=1) from UNPRIVILEGED relayer..."
+SETTLE1_TXID="$(broadcast_opreturn_from "$RELAYER_ADDR" "$SETTLE1_HEX" 80)"
 mine_one_block
-ok "Confirmed ZK_SETTLE in txid=${SETTLE_TXID}"
+ok "Confirmed compact 79B ZK_SETTLE(nonce=1) in txid=${SETTLE1_TXID}"
 
 sync_tradelayer >/dev/null
-STATE_AFTER="$(query_tradelayer_state)"
-MAIN_HASH_AFTER="$(json_query "$STATE_AFTER" "d['main_hash']")"
+STATE_N1="$(query_tradelayer_state)"
+MAIN_HASH_N1="$(json_query "$STATE_N1" "d['main_hash']")"
 
-VAULT_BAL_AFTER="$(json_query "$STATE_AFTER" "d['vaults']['${VAULT_ID}']['balance']")"
-VAULT_NONCE_AFTER="$(json_query "$STATE_AFTER" "d['vaults']['${VAULT_ID}']['nonce']")"
-BAL_A="$(json_query "$STATE_AFTER" "d['balances'].get('${PAYEE_A_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")"
-BAL_B="$(json_query "$STATE_AFTER" "d['balances'].get('${PAYEE_B_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")"
-BAL_C="$(json_query "$STATE_AFTER" "d['balances'].get('${PAYEE_C_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")"
+assert_eq "nonce=1 vault balance"   "$(json_query "$STATE_N1" "d['vaults']['${VAULT_ID}']['balance']")" "9000"
+assert_eq "nonce=1 payee_a balance" "$(json_query "$STATE_N1" "d['balances'].get('${PAYEE_A_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")" "500"
+assert_eq "nonce=1 payee_b balance" "$(json_query "$STATE_N1" "d['balances'].get('${PAYEE_B_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")" "300"
+assert_eq "nonce=1 payee_c balance" "$(json_query "$STATE_N1" "d['balances'].get('${PAYEE_C_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")" "200"
+assert_eq "nonce=1 vault.nonce"     "$(json_query "$STATE_N1" "d['vaults']['${VAULT_ID}']['nonce']")" "1"
+assert_ne "nonce=1 main_hash"       "$MAIN_HASH_N1" "$MAIN_HASH_BEFORE"
+info "Consensus main_hash AFTER  nonce=1 : ${MAIN_HASH_N1}"
 
-assert_eq "post-settlement vault balance" "$VAULT_BAL_AFTER" "9000"
-assert_eq "post-settlement payee_a balance" "$BAL_A" "$PAYOUT_A_AMT"
-assert_eq "post-settlement payee_b balance" "$BAL_B" "$PAYOUT_B_AMT"
-assert_eq "post-settlement payee_c balance" "$BAL_C" "$PAYOUT_C_AMT"
-assert_eq "post-settlement vault.nonce" "$VAULT_NONCE_AFTER" "1"
-assert_ne "consensus main_hash" "$MAIN_HASH_AFTER" "$MAIN_HASH_BEFORE"
-info "Consensus main_hash AFTER settlement  : ${MAIN_HASH_AFTER}"
+# --- Settlement 2: Full 107-byte ZK_SETTLE(vault_id, nonce=2) reusing same pinned root ---
+PAYOUTS_N2="${PAYEE_A_ADDR}:${N2_A},${PAYEE_B_ADDR}:${N2_B},${PAYEE_C_ADDR}:${N2_C}"
+PI_PRE_N2="$WORK_DIR/pi_pre_n2.json"
+PI_RES_N2="$WORK_DIR/pi_res_n2.json"
+PROOF_N2="$WORK_DIR/slot01_n2.proof"
+META_N2="$WORK_DIR/slot01_n2.meta.json"
 
-# ------------------------------------------------------------------------------
-# Stage 5: Adversarial Negative Checks
-# ------------------------------------------------------------------------------
-banner "STAGE 5 — Adversarial Negative Checks (Replay & +1 Payout Tamper)"
+"$PYTHON_BIN" "$EXPORTER_PY" \
+  --vault-id "$VAULT_ID" \
+  --nonce 2 \
+  --property-id "$PROPERTY_ID" \
+  --payouts "$PAYOUTS_N2" \
+  --chain-id "$CHAIN_ID" \
+  --vk-hash "$VK_HASH" \
+  --out-public-inputs "$PI_PRE_N2" >/dev/null
 
-# 5A: Replay attack — re-broadcast identical ZK_SETTLE with nonce=1
-info "[Attack 5A] Broadcasting duplicate ZK_SETTLE replaying nonce=1..."
-REPLAY_TXID="$(broadcast_opreturn_from "$RELAYER_ADDR" "$SETTLE_HEX")"
+info "Generating nonce=2 proof reusing EXACT same pinned_commitment_root & state.bin..."
+"$TL_WHIR_BIN" prove \
+  --policy "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${VK_HASH}.policy.json")" \
+  --linear-form "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${LF_HASH}.lf.json")" \
+  --prover-state "$(to_bin_path "$TL_WHIR_BIN" "$PROVER_STATE_BIN")" \
+  --public-inputs "$(to_bin_path "$TL_WHIR_BIN" "$PI_PRE_N2")" \
+  --out-proof "$(to_bin_path "$TL_WHIR_BIN" "$PROOF_N2")" \
+  --out-meta "$(to_bin_path "$TL_WHIR_BIN" "$META_N2")" \
+  --out-public-inputs "$(to_bin_path "$TL_WHIR_BIN" "$PI_RES_N2")" >/dev/null
+
+META2_CONTENT="$(cat "$META_N2")"
+PROOF2_HASH="$(json_query "$META2_CONTENT" "d['proof_hash']")"
+PAYOUT2_COMMIT="$(json_query "$META2_CONTENT" "d['payout_commitment']")"
+PROOF2_ROOT="$(json_query "$META2_CONTENT" "d['pinned_commitment_root']")"
+assert_eq "nonce=2 reuses identical pinned_commitment_root" "$PROOF2_ROOT" "$PINNED_ROOT"
+
+cp "$PROOF_N2" "$SIDECAR_DIR/${PROOF2_HASH}.proof"
+cp "$PI_RES_N2" "$SIDECAR_DIR/${PROOF2_HASH}.manifest.json"
+
+SETTLE2_HEX="$(encode_zk_settle_full_hex "$VAULT_ID" 2 "$PROOF2_HASH" "$PAYOUT2_COMMIT")"
+CLI_SETTLE2_JSON="$("$TL_INDEXER_BIN" encode-settle \
+  --vault-id "$VAULT_ID" --nonce 2 \
+  --proof-hash "$PROOF2_HASH" --payout-commitment "$PAYOUT2_COMMIT")"
+CLI_SETTLE2_HEX="$(json_query "$CLI_SETTLE2_JSON" "d['frame_hex']")"
+assert_eq "full 107B ZK_SETTLE wire parity" "$SETTLE2_HEX" "$CLI_SETTLE2_HEX"
+
+info "Broadcasting full 107B ZK_SETTLE(vault_id, nonce=2) from UNPRIVILEGED relayer..."
+SETTLE2_TXID="$(broadcast_opreturn_from "$RELAYER_ADDR" "$SETTLE2_HEX" 120)"
 mine_one_block
+ok "Confirmed full 107B ZK_SETTLE(nonce=2) in txid=${SETTLE2_TXID}"
+
 sync_tradelayer >/dev/null
-STATE_REPLAY="$(query_tradelayer_state)"
+STATE_N2="$(query_tradelayer_state)"
+MAIN_HASH_N2="$(json_query "$STATE_N2" "d['main_hash']")"
 
-assert_eq "replay check: vault balance unchanged" "$(json_query "$STATE_REPLAY" "d['vaults']['${VAULT_ID}']['balance']")" "9000"
-assert_eq "replay check: payee_a unchanged"       "$(json_query "$STATE_REPLAY" "d['balances'].get('${PAYEE_A_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")" "$PAYOUT_A_AMT"
-assert_eq "replay check: payee_b unchanged"       "$(json_query "$STATE_REPLAY" "d['balances'].get('${PAYEE_B_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")" "$PAYOUT_B_AMT"
-assert_eq "replay check: payee_c unchanged"       "$(json_query "$STATE_REPLAY" "d['balances'].get('${PAYEE_C_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")" "$PAYOUT_C_AMT"
-assert_eq "replay check: vault.nonce unchanged"   "$(json_query "$STATE_REPLAY" "d['vaults']['${VAULT_ID}']['nonce']")" "1"
-assert_eq "replay check: main_hash unchanged"     "$(json_query "$STATE_REPLAY" "d['main_hash']")" "$MAIN_HASH_AFTER"
-ok "Attack 5A REJECTED cleanly (txid=${REPLAY_TXID})"
+assert_eq "nonce=2 vault balance"   "$(json_query "$STATE_N2" "d['vaults']['${VAULT_ID}']['balance']")" "8800"
+assert_eq "nonce=2 payee_a balance" "$(json_query "$STATE_N2" "d['balances'].get('${PAYEE_A_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")" "600"
+assert_eq "nonce=2 payee_b balance" "$(json_query "$STATE_N2" "d['balances'].get('${PAYEE_B_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")" "350"
+assert_eq "nonce=2 payee_c balance" "$(json_query "$STATE_N2" "d['balances'].get('${PAYEE_C_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")" "250"
+assert_eq "nonce=2 vault.nonce"     "$(json_query "$STATE_N2" "d['vaults']['${VAULT_ID}']['nonce']")" "2"
+assert_ne "nonce=2 main_hash"       "$MAIN_HASH_N2" "$MAIN_HASH_N1"
+info "Consensus main_hash AFTER  nonce=2 : ${MAIN_HASH_N2}"
 
-# 5B: Tampered payout attack — nonce=2 reusing proof_hash but payee_a altered 500 -> 501 (+1)
-info "[Attack 5B] Broadcasting tampered ZK_SETTLE (nonce=2, same proof_hash, payee_a=501 [+1])..."
-TAMPER_COMMIT="$("$PYTHON_BIN" - "$SCRIPT_DIR" "$PAYEE_A_ADDR" "$PAYEE_B_ADDR" "$PAYEE_C_ADDR" "$PROPERTY_ID" <<'PY'
-import sys
-sys.path.insert(0, sys.argv[1])
-import export_looped_witness as exp
-a, b, c, prop = sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5])
-payouts = [
-    {"address": a, "property_id": prop, "amount": 501},
-    {"address": b, "property_id": prop, "amount": 300},
-    {"address": c, "property_id": prop, "amount": 200},
-]
-print(exp.compute_payout_commitment(payouts).hex())
-PY
-)"
+# ------------------------------------------------------------------------------
+# Stage 5: Live Regtest Adversarial Negative Checks (5A, 5B, 5C, 5D)
+# ------------------------------------------------------------------------------
+banner "STAGE 5 — Adversarial Negative Checks (Dummy Witness, Rogue LF, Replay, +1 Tamper)"
 
-# Also verify directly that tl-whir-slot01 rejects the tampered public inputs with this proof
-TAMPER_PI_JSON="$WORK_DIR/tampered_pi_n2.json"
-"$PYTHON_BIN" - "$PI_RESOLVED_JSON" "$TAMPER_PI_JSON" "$PAYEE_A_ADDR" "$TAMPER_COMMIT" <<'PY'
+assert_state_unchanged() {
+  local label="$1"
+  local st
+  st="$(query_tradelayer_state)"
+  assert_eq "${label}: vault balance unchanged" "$(json_query "$st" "d['vaults']['${VAULT_ID}']['balance']")" "8800"
+  assert_eq "${label}: payee_a unchanged"       "$(json_query "$st" "d['balances'].get('${PAYEE_A_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")" "600"
+  assert_eq "${label}: payee_b unchanged"       "$(json_query "$st" "d['balances'].get('${PAYEE_B_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")" "350"
+  assert_eq "${label}: payee_c unchanged"       "$(json_query "$st" "d['balances'].get('${PAYEE_C_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")" "250"
+  assert_eq "${label}: vault.nonce unchanged"   "$(json_query "$st" "d['vaults']['${VAULT_ID}']['nonce']")" "2"
+  assert_eq "${label}: main_hash unchanged"     "$(json_query "$st" "d['main_hash']")" "$MAIN_HASH_N2"
+}
+
+# --- Attack 5A: Rogue Dummy-Witness Attack (same passing eval_c0, wrong commitment root) ---
+info "[Attack 5A] Rogue dummy-witness attack (fabricated sparse witness with identical passing eval_c0)..."
+DUMMY_WIT="$WORK_DIR/dummy_witness.json"
+ROGUE_POLICY="$WORK_DIR/rogue_policy.json"
+ROGUE_LF="$WORK_DIR/rogue_lf.json"
+ROGUE_STATE="$WORK_DIR/rogue_state.bin"
+ROGUE_PI_PRE="$WORK_DIR/rogue_pi_pre_n3.json"
+ROGUE_PI_RES="$WORK_DIR/rogue_pi_res_n3.json"
+ROGUE_PROOF="$WORK_DIR/rogue_n3.proof"
+ROGUE_META="$WORK_DIR/rogue_n3.meta.json"
+
+"$PYTHON_BIN" "$EXPORTER_PY" \
+  --dummy-witness \
+  --linear-form-file "$SIDECAR_DIR/${LF_HASH}.lf.json" \
+  --target-eval "$HONEST_EVAL_C0" \
+  --out-witness "$DUMMY_WIT" >/dev/null
+
+ROGUE_COMMIT_JSON="$("$TL_WHIR_BIN" commit \
+  --witness "$(to_bin_path "$TL_WHIR_BIN" "$DUMMY_WIT")" \
+  --linear-form "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${LF_HASH}.lf.json")" \
+  --predicate "$(to_bin_path "$TL_WHIR_BIN" "$PRED_JSON")" \
+  ${ZK_FLAGS[@]+"${ZK_FLAGS[@]}"} \
+  --out-policy "$(to_bin_path "$TL_WHIR_BIN" "$ROGUE_POLICY")" \
+  --out-linear-form "$(to_bin_path "$TL_WHIR_BIN" "$ROGUE_LF")" \
+  --out-prover-state "$(to_bin_path "$TL_WHIR_BIN" "$ROGUE_STATE")")"
+ROGUE_ROOT="$(json_query "$ROGUE_COMMIT_JSON" "d['pinned_commitment_root']")"
+assert_ne "rogue dummy commitment root vs honest pinned root" "$ROGUE_ROOT" "$PINNED_ROOT"
+
+"$PYTHON_BIN" "$EXPORTER_PY" \
+  --vault-id "$VAULT_ID" \
+  --nonce 3 \
+  --property-id "$PROPERTY_ID" \
+  --payouts "${PAYEE_A_ADDR}:25,${PAYEE_B_ADDR}:25,${PAYEE_C_ADDR}:25" \
+  --chain-id "$CHAIN_ID" \
+  --out-public-inputs "$ROGUE_PI_PRE" >/dev/null
+
+"$TL_WHIR_BIN" prove \
+  --policy "$(to_bin_path "$TL_WHIR_BIN" "$ROGUE_POLICY")" \
+  --linear-form "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${LF_HASH}.lf.json")" \
+  --prover-state "$(to_bin_path "$TL_WHIR_BIN" "$ROGUE_STATE")" \
+  --public-inputs "$(to_bin_path "$TL_WHIR_BIN" "$ROGUE_PI_PRE")" \
+  --out-proof "$(to_bin_path "$TL_WHIR_BIN" "$ROGUE_PROOF")" \
+  --out-meta "$(to_bin_path "$TL_WHIR_BIN" "$ROGUE_META")" \
+  --out-public-inputs "$(to_bin_path "$TL_WHIR_BIN" "$ROGUE_PI_RES")" >/dev/null
+
+ROGUE_META_CONTENT="$(cat "$ROGUE_META")"
+ROGUE_PROOF_HASH="$(json_query "$ROGUE_META_CONTENT" "d['proof_hash']")"
+ROGUE_PAYOUT_COMMIT="$(json_query "$ROGUE_META_CONTENT" "d['payout_commitment']")"
+
+# Stage rogue proof and rewrite manifest vk_hash to honest vault's vk_hash so verification
+# reaches pinned_commitment_root verification directly.
+cp "$ROGUE_PROOF" "$SIDECAR_DIR/${ROGUE_PROOF_HASH}.proof"
+"$PYTHON_BIN" - "$ROGUE_PI_RES" "$SIDECAR_DIR/${ROGUE_PROOF_HASH}.manifest.json" "$VK_HASH" <<'PY'
 import json, sys
-src, dst, addr_a, tamper_commit = sys.argv[1:5]
-with open(src, "r", encoding="utf-8") as fh:
+with open(sys.argv[1], "r", encoding="utf-8") as fh:
     d = json.load(fh)
-d["nonce"] = 2
-for p in d["payouts"]:
-    if p["address"] == addr_a:
-        p["amount"] = 501
-d["payout_commitment"] = tamper_commit
-with open(dst, "w", encoding="utf-8", newline="\n") as fh:
+d["vk_hash"] = sys.argv[3]
+with open(sys.argv[2], "w", encoding="utf-8", newline="\n") as fh:
     json.dump(d, fh, indent=2)
 PY
 
-if "$TL_WHIR_BIN" verify \
+DUMMY_VER_OUT="$("$TL_WHIR_BIN" verify \
   --vk-hash "$VK_HASH" \
-  --public-inputs "$(to_bin_path "$TL_WHIR_BIN" "$TAMPER_PI_JSON")" \
-  --proof "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${PROOF_HASH}.proof")" \
-  ${ZK_FLAGS[@]+"${ZK_FLAGS[@]}"} >/dev/null 2>&1; then
-  fail "CRITICAL: tl-whir-slot01 verify unexpectedly accepted tampered (+1) payout!"
+  --policy "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${VK_HASH}.policy.json")" \
+  --linear-form "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${LF_HASH}.lf.json")" \
+  --public-inputs "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${ROGUE_PROOF_HASH}.manifest.json")" \
+  --proof "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${ROGUE_PROOF_HASH}.proof")" \
+  --expected-proof-hash "$ROGUE_PROOF_HASH" || true)"
+if ! echo "$DUMMY_VER_OUT" | grep -q "pinned_commitment_root mismatch"; then
+  fail "Attack 5A expected pinned_commitment_root mismatch, got: $DUMMY_VER_OUT"
 fi
-ok "Confirmed standalone Keccak-WHIR verifier rejects +1 tampered payout"
+ok "Standalone verifier rejected rogue dummy witness (pinned_commitment_root mismatch)"
 
-TAMPER_SETTLE_HEX="$(encode_zk_settle_hex "$VAULT_ID" 2 "$PROOF_HASH" "$TAMPER_COMMIT")"
-TAMPER_TXID="$(broadcast_opreturn_from "$RELAYER_ADDR" "$TAMPER_SETTLE_HEX")"
+ATK5A_HEX="$(encode_zk_settle_seq_hex "$VAULT_SEQ_ID" 3 "$ROGUE_PROOF_HASH" "$ROGUE_PAYOUT_COMMIT")"
+ATK5A_TXID="$(broadcast_opreturn_from "$RELAYER_ADDR" "$ATK5A_HEX" 80)"
 mine_one_block
 sync_tradelayer >/dev/null
-STATE_TAMPER="$(query_tradelayer_state)"
+assert_state_unchanged "Attack 5A (rogue dummy witness)"
+ok "Attack 5A REJECTED on-chain cleanly (txid=${ATK5A_TXID})"
 
-assert_eq "tamper check: vault balance unchanged" "$(json_query "$STATE_TAMPER" "d['vaults']['${VAULT_ID}']['balance']")" "9000"
-assert_eq "tamper check: payee_a unchanged"       "$(json_query "$STATE_TAMPER" "d['balances'].get('${PAYEE_A_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")" "$PAYOUT_A_AMT"
-assert_eq "tamper check: payee_b unchanged"       "$(json_query "$STATE_TAMPER" "d['balances'].get('${PAYEE_B_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")" "$PAYOUT_B_AMT"
-assert_eq "tamper check: payee_c unchanged"       "$(json_query "$STATE_TAMPER" "d['balances'].get('${PAYEE_C_ADDR}', {}).get(str(${PROPERTY_ID}), 0)")" "$PAYOUT_C_AMT"
-assert_eq "tamper check: vault.nonce unchanged"   "$(json_query "$STATE_TAMPER" "d['vaults']['${VAULT_ID}']['nonce']")" "1"
-assert_eq "tamper check: main_hash unchanged"     "$(json_query "$STATE_TAMPER" "d['main_hash']")" "$MAIN_HASH_AFTER"
-ok "Attack 5B REJECTED cleanly (txid=${TAMPER_TXID})"
+# --- Attack 5B: Rogue LinearForm Attack (mutate 1 element of lf.json) ---
+info "[Attack 5B] Rogue LinearForm attack (mutating 1 weight of lf.json -> linear_form_hash mismatch)..."
+ROGUE_LF_MUTATED="$WORK_DIR/lf_mutated.json"
+LF_BACKUP="$WORK_DIR/lf_honest_backup.json"
+cp "$SIDECAR_DIR/${LF_HASH}.lf.json" "$LF_BACKUP"
+"$PYTHON_BIN" - "$LF_BACKUP" "$ROGUE_LF_MUTATED" <<'PY'
+import json, sys
+P = (1 << 64) - (1 << 32) + 1
+with open(sys.argv[1], "r", encoding="utf-8") as fh:
+    d = json.load(fh)
+d["weights"][0] = (int(d["weights"][0]) + 1) % P
+with open(sys.argv[2], "w", encoding="utf-8", newline="\n") as fh:
+    json.dump(d, fh)
+PY
+
+LF_VER_OUT="$("$TL_WHIR_BIN" verify \
+  --vk-hash "$VK_HASH" \
+  --policy "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${VK_HASH}.policy.json")" \
+  --linear-form "$(to_bin_path "$TL_WHIR_BIN" "$ROGUE_LF_MUTATED")" \
+  --public-inputs "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${PROOF1_HASH}.manifest.json")" \
+  --proof "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${PROOF1_HASH}.proof")" || true)"
+if ! echo "$LF_VER_OUT" | grep -q "linear_form_hash mismatch"; then
+  fail "Attack 5B expected linear_form_hash mismatch, got: $LF_VER_OUT"
+fi
+ok "Standalone verifier rejected mutated LinearForm (linear_form_hash mismatch)"
+
+# Prove an otherwise-valid honest nonce=3 proof, temporarily substitute mutated lf.json in sidecar,
+# broadcast ZK_SETTLE(seq_id=1, nonce=3), verify on-chain rejection, and restore honest lf.json.
+HONEST_N3_PI_PRE="$WORK_DIR/honest_n3_pi_pre.json"
+HONEST_N3_PI_RES="$WORK_DIR/honest_n3_pi_res.json"
+HONEST_N3_PROOF="$WORK_DIR/honest_n3.proof"
+HONEST_N3_META="$WORK_DIR/honest_n3.meta.json"
+"$PYTHON_BIN" "$EXPORTER_PY" \
+  --vault-id "$VAULT_ID" --nonce 3 --property-id "$PROPERTY_ID" \
+  --payouts "${PAYEE_A_ADDR}:10,${PAYEE_B_ADDR}:10,${PAYEE_C_ADDR}:10" \
+  --chain-id "$CHAIN_ID" --vk-hash "$VK_HASH" \
+  --out-public-inputs "$HONEST_N3_PI_PRE" >/dev/null
+"$TL_WHIR_BIN" prove \
+  --policy "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${VK_HASH}.policy.json")" \
+  --linear-form "$(to_bin_path "$TL_WHIR_BIN" "$LF_BACKUP")" \
+  --prover-state "$(to_bin_path "$TL_WHIR_BIN" "$PROVER_STATE_BIN")" \
+  --public-inputs "$(to_bin_path "$TL_WHIR_BIN" "$HONEST_N3_PI_PRE")" \
+  --out-proof "$(to_bin_path "$TL_WHIR_BIN" "$HONEST_N3_PROOF")" \
+  --out-meta "$(to_bin_path "$TL_WHIR_BIN" "$HONEST_N3_META")" \
+  --out-public-inputs "$(to_bin_path "$TL_WHIR_BIN" "$HONEST_N3_PI_RES")" >/dev/null
+HONEST_N3_META_STR="$(cat "$HONEST_N3_META")"
+HONEST_N3_PH="$(json_query "$HONEST_N3_META_STR" "d['proof_hash']")"
+HONEST_N3_PC="$(json_query "$HONEST_N3_META_STR" "d['payout_commitment']")"
+cp "$HONEST_N3_PROOF" "$SIDECAR_DIR/${HONEST_N3_PH}.proof"
+cp "$HONEST_N3_PI_RES" "$SIDECAR_DIR/${HONEST_N3_PH}.manifest.json"
+
+cp "$ROGUE_LF_MUTATED" "$SIDECAR_DIR/${LF_HASH}.lf.json"
+ATK5B_HEX="$(encode_zk_settle_seq_hex "$VAULT_SEQ_ID" 3 "$HONEST_N3_PH" "$HONEST_N3_PC")"
+ATK5B_TXID="$(broadcast_opreturn_from "$RELAYER_ADDR" "$ATK5B_HEX" 80)"
+mine_one_block
+sync_tradelayer >/dev/null
+cp "$LF_BACKUP" "$SIDECAR_DIR/${LF_HASH}.lf.json"
+assert_state_unchanged "Attack 5B (rogue linear_form)"
+ok "Attack 5B REJECTED on-chain cleanly and honest lf.json restored (txid=${ATK5B_TXID})"
+
+# --- Attack 5C: Duplicate Nonce Replay (re-broadcast nonce=1 compact ZK_SETTLE) ---
+info "[Attack 5C] Duplicate nonce replay (re-broadcasting compact ZK_SETTLE nonce=1)..."
+ATK5C_TXID="$(broadcast_opreturn_from "$RELAYER_ADDR" "$SETTLE1_HEX" 80)"
+mine_one_block
+sync_tradelayer >/dev/null
+assert_state_unchanged "Attack 5C (nonce=1 replay)"
+ok "Attack 5C REJECTED on-chain cleanly (txid=${ATK5C_TXID})"
+
+# --- Attack 5D: +1 Payout Tamper (nonce=3 reusing nonce=1 proof_hash with payee_a=501) ---
+info "[Attack 5D] +1 payout tamper (nonce=3 reusing nonce=1 proof_hash with payee_a=501 [+1])..."
+TAMPER_PI_JSON="$WORK_DIR/tampered_pi_n3.json"
+TAMPER_OUT="$("$PYTHON_BIN" "$EXPORTER_PY" \
+  --vault-id "$VAULT_ID" --nonce 3 --property-id "$PROPERTY_ID" \
+  --payouts "${PAYEE_A_ADDR}:$(( N1_A + 1 )),${PAYEE_B_ADDR}:${N1_B},${PAYEE_C_ADDR}:${N1_C}" \
+  --chain-id "$CHAIN_ID" --vk-hash "$VK_HASH" --claimed-eval "$HONEST_EVAL_C0" \
+  --out-public-inputs "$TAMPER_PI_JSON")"
+TAMPER_COMMIT="$(json_query "$TAMPER_OUT" "d['payout_commitment']")"
+
+if "$TL_WHIR_BIN" verify \
+  --vk-hash "$VK_HASH" \
+  --policy "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${VK_HASH}.policy.json")" \
+  --linear-form "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${LF_HASH}.lf.json")" \
+  --public-inputs "$(to_bin_path "$TL_WHIR_BIN" "$TAMPER_PI_JSON")" \
+  --proof "$(to_bin_path "$TL_WHIR_BIN" "$SIDECAR_DIR/${PROOF1_HASH}.proof")" >/dev/null 2>&1; then
+  fail "CRITICAL: tl-whir-slot01 verify unexpectedly accepted tampered (+1) payout!"
+fi
+ok "Standalone Keccak-WHIR verifier rejected +1 tampered payout"
+
+ATK5D_HEX="$(encode_zk_settle_seq_hex "$VAULT_SEQ_ID" 3 "$PROOF1_HASH" "$TAMPER_COMMIT")"
+ATK5D_TXID="$(broadcast_opreturn_from "$RELAYER_ADDR" "$ATK5D_HEX" 80)"
+mine_one_block
+sync_tradelayer >/dev/null
+assert_state_unchanged "Attack 5D (+1 payout tamper)"
+ok "Attack 5D REJECTED on-chain cleanly (txid=${ATK5D_TXID})"
 
 echo ""
 echo "DEMO PASSED: Keyless Keccak-WHIR Slot 0x01 settlement verified on regtest."

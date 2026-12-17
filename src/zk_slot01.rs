@@ -1,14 +1,21 @@
-//! Native Slot 0x01 Keccak-WHIR settlement support (`ZK_VAULT_CREATE` & `ZK_SETTLE`).
+//! Native Slot 0x01 Hardened Keccak-WHIR settlement support (`ZK_VAULT_CREATE` & `ZK_SETTLE`).
 //!
 //! Protocol invariants:
 //! - Transaction type `39` (`0x27`): `ZK_VAULT_CREATE` — 48-byte `"tl"` binary frame (`<= 80 B`).
 //! - Transaction type `40` (`0x28`): `ZK_SETTLE` — 79-byte compact `"tl"` binary frame (`<= 80 B`)
-//!   carrying a 4-byte unambiguous `vault_id` prefix, or optional 107-byte full-`vault_id` frame.
+//!   carrying a collision-free sequential `vault_seq_id: u32` (nonzero, assigned monotonically by
+//!   `Registry`), or 107-byte full-`vault_id` frame carrying the full 32-byte `vault_id`.
+//! - Reorg safety: regardless of whether `ZK_SETTLE` references a vault by `seq_id` or full 32-byte
+//!   `vault_id`, consensus ALWAYS binds the resolved vault's FULL 32-byte deterministic `vault_id`
+//!   (`keccak256(txid || vout_u32_be || sender_bytes || property_id_u32_be)`) into
+//!   `Slot01VerifyRequest` / `Slot01PublicInputs` before invoking `tl-whir-slot01 verify`.
+//! - Hardened policy-pinned sidecar resolution in `<SIDECAR_DIR>`:
+//!   - `<proof_hash_hex>.proof` (`keccak256(bytes) == proof_hash`)
+//!   - `<proof_hash_hex>.manifest.json` (`payouts`, `claimed_eval`, `payout_commitment` verified)
+//!   - `<vk_hash_hex>.policy.json` (contains `linear_form_hash` & pinned commitment root/predicate)
+//!   - `<linear_form_hash_hex>.lf.json` (fixed `LinearForm` verified strictly by `tl-whir-slot01`)
 //! - Zero WASM runtime, zero unsafe code, zero external Cargo dependencies.
-//! - Deterministic `vault_id = keccak256(txid || vout_u32_be || sender_bytes || property_id_u32_be)`.
-//! - Canonical `payout_commitment` matches `tl-whir-slot01` byte-for-byte:
-//!   `keccak256("TL-SLOT01-PAYOUTS-V1\0" || count(u32 BE) || sorted entries)`.
-//! - Subprocess verifier invokes `tl-whir-slot01 verify` with `env_clear()` and a strict timeout.
+//! - Subprocess verifier invokes `tl-whir-slot01 verify` with `Command::env_clear()` and strict timeout.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -44,7 +51,7 @@ pub const SLOT01_ID: u8 = 0x01;
 pub const ZK_VAULT_CREATE_FRAME_LEN: usize = 48;
 
 /// Exact byte length of a compact `ZK_SETTLE` OP_RETURN frame (`<= 80` bytes).
-/// `"tl"(2) || 0x28(1) || vault_id_prefix(4) || nonce(8) || proof_hash(32) || payout_commitment(32) = 79 B`.
+/// `"tl"(2) || 0x28(1) || vault_seq_id(4) || nonce(8) || proof_hash(32) || payout_commitment(32) = 79 B`.
 pub const ZK_SETTLE_COMPACT_FRAME_LEN: usize = 79;
 
 /// Exact byte length of a full-ID `ZK_SETTLE` binary frame.
@@ -63,9 +70,13 @@ pub const MAX_SLOT01_PAYOUTS: usize = 1024;
 pub const MAX_SLOT01_PROOF_BYTES: usize = 512 * 1024;
 /// Upper bound on sidecar `.manifest.json` file size (512 KiB).
 pub const MAX_SLOT01_MANIFEST_BYTES: usize = 512 * 1024;
+/// Upper bound on sidecar `.policy.json` file size (256 KiB).
+pub const MAX_SLOT01_POLICY_BYTES: usize = 256 * 1024;
+/// Upper bound on sidecar `.lf.json` fixed linear-form file size (2 MiB).
+pub const MAX_SLOT01_LINEAR_FORM_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum subprocess stdout/stderr capture size (64 KiB).
 const MAX_VERIFIER_OUTPUT_BYTES: u64 = 64 * 1024;
-/// Maximum JSON nesting depth accepted from manifests and verifier output.
+/// Maximum JSON nesting depth accepted from manifests, policies, and verifier output.
 const MAX_JSON_DEPTH: usize = 24;
 
 /// Default subprocess timeout for `tl-whir-slot01 verify` (2000 ms).
@@ -179,25 +190,15 @@ impl ZkVaultCreatePayload {
     }
 }
 
-/// Reference to a vault inside a `ZK_SETTLE` frame: either a compact 4-byte prefix
-/// (keeping the OP_RETURN frame at 79 bytes `<= 80 B`) or the full 32-byte `vault_id`.
+/// Reference to a vault inside a `ZK_SETTLE` frame: either a collision-free sequential
+/// `vault_seq_id: u32` (keeping the OP_RETURN frame at 79 bytes `<= 80 B`) or the full
+/// 32-byte deterministic `vault_id` (107 bytes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum VaultIdRef {
-    Prefix([u8; 4]),
+    /// Nonzero monotonically assigned consensus vault sequence ID (`1..=u32::MAX`).
+    SeqId(u32),
+    /// Full 32-byte deterministic `vault_id`.
     Full([u8; 32]),
-}
-
-impl VaultIdRef {
-    pub const fn prefix_of(vault_id: &[u8; 32]) -> Self {
-        Self::Prefix([vault_id[0], vault_id[1], vault_id[2], vault_id[3]])
-    }
-
-    pub fn matches(&self, vault_id: &[u8; 32]) -> bool {
-        match self {
-            Self::Prefix(prefix) => &vault_id[..4] == prefix,
-            Self::Full(full) => vault_id == full,
-        }
-    }
 }
 
 /// Decoded `ZK_SETTLE` payload (type 40, `"tl" || 0x28`, 79 bytes compact or 107 bytes full).
@@ -210,18 +211,18 @@ pub struct ZkSettlePayload {
 }
 
 impl ZkSettlePayload {
-    /// Encodes `"tl" 0x28 | vault_id (4 B or 32 B) | nonce u64 BE | proof_hash 32 B | payout_commitment 32 B`.
-    /// Compact prefix mode produces 79 bytes (`<= 80 B` standard Bitcoin Core OP_RETURN policy).
+    /// Encodes `"tl" 0x28 | vault_ref (4 B seq_id BE or 32 B vault_id) | nonce u64 BE | proof_hash 32 B | payout_commitment 32 B`.
+    /// Compact `SeqId` mode produces 79 bytes (`<= 80 B` standard Bitcoin Core OP_RETURN policy).
     pub fn encode_frame(&self) -> Vec<u8> {
         let cap = match self.vault_id {
-            VaultIdRef::Prefix(_) => ZK_SETTLE_COMPACT_FRAME_LEN,
+            VaultIdRef::SeqId(_) => ZK_SETTLE_COMPACT_FRAME_LEN,
             VaultIdRef::Full(_) => ZK_SETTLE_FULL_FRAME_LEN,
         };
         let mut out = Vec::with_capacity(cap);
         out.extend_from_slice(b"tl");
         out.push(ZK_SETTLE_FRAME_BYTE);
         match &self.vault_id {
-            VaultIdRef::Prefix(prefix) => out.extend_from_slice(prefix),
+            VaultIdRef::SeqId(seq_id) => out.extend_from_slice(&seq_id.to_be_bytes()),
             VaultIdRef::Full(full) => out.extend_from_slice(full),
         }
         out.extend_from_slice(&self.nonce.to_be_bytes());
@@ -235,10 +236,13 @@ impl ZkSettlePayload {
             return Err(ZkWireError::NotZkFrame);
         }
         let (vault_id, offset) = match raw.len() {
-            ZK_SETTLE_COMPACT_FRAME_LEN => (
-                VaultIdRef::Prefix(raw[3..7].try_into().expect("4 bytes")),
-                7usize,
-            ),
+            ZK_SETTLE_COMPACT_FRAME_LEN => {
+                let seq_id = u32::from_be_bytes(raw[3..7].try_into().expect("4 bytes"));
+                if seq_id == 0 {
+                    return Err(ZkWireError::InvalidVaultSeqId);
+                }
+                (VaultIdRef::SeqId(seq_id), 7usize)
+            }
             ZK_SETTLE_FULL_FRAME_LEN => (
                 VaultIdRef::Full(raw[3..35].try_into().expect("32 bytes")),
                 35usize,
@@ -264,9 +268,10 @@ impl ZkSettlePayload {
 // ---------------------------------------------------------------------------
 
 /// Persistent consensus record for one Slot 0x01 Keccak-WHIR vault.
-/// Stored in `Registry` and committed into `TLRG\x04` snapshots and `DurableEconomicChain` heads.
+/// Stored in `Registry` and committed into `TLRG\x05` snapshots and `DurableEconomicChain` heads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZkSlot01Vault {
+    pub seq_id: u32,
     pub vault_id: [u8; 32],
     pub creator: AccountId,
     pub property_id: PropertyId,
@@ -276,13 +281,6 @@ pub struct ZkSlot01Vault {
     pub vk_hash: [u8; 32],
     pub created_height: u64,
     pub last_settle_height: Option<u64>,
-}
-
-/// Error returned when resolving a `VaultIdRef` against the registry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Slot01VaultLookupError {
-    NotFound,
-    AmbiguousPrefix,
 }
 
 /// Computes deterministic `vault_id = keccak256(txid || vout_u32_be || sender_bytes || property_id_u32_be)`.
@@ -407,6 +405,8 @@ pub fn checked_payout_total(
 // ---------------------------------------------------------------------------
 
 /// Consensus-authoritative inputs supplied to a Slot 0x01 verifier on `ZK_SETTLE`.
+/// `vault_id` is ALWAYS the resolved vault's FULL 32-byte deterministic ID (even for compact
+/// `SeqId` settlements), preventing cross-fork replay after reorgs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Slot01VerifyRequest {
     pub vault_id: [u8; 32],
@@ -424,10 +424,15 @@ pub enum Slot01Reject {
     VerifierUnavailable,
     MissingProofBlob,
     MissingManifest,
+    MissingPolicy,
+    MissingLinearForm,
     ProofTooLarge,
     ManifestTooLarge,
+    PolicyTooLarge,
+    LinearFormTooLarge,
     ProofHashMismatch,
     MalformedManifest,
+    MalformedPolicy,
     EmptyPayouts,
     TooManyPayouts,
     InvalidPayoutAccount,
@@ -449,10 +454,15 @@ impl Slot01Reject {
             Self::VerifierUnavailable => "verifier_unavailable",
             Self::MissingProofBlob => "missing_proof_blob",
             Self::MissingManifest => "missing_manifest",
+            Self::MissingPolicy => "missing_policy",
+            Self::MissingLinearForm => "missing_linear_form",
             Self::ProofTooLarge => "proof_too_large",
             Self::ManifestTooLarge => "manifest_too_large",
+            Self::PolicyTooLarge => "policy_too_large",
+            Self::LinearFormTooLarge => "linear_form_too_large",
             Self::ProofHashMismatch => "proof_hash_mismatch",
             Self::MalformedManifest => "malformed_manifest",
+            Self::MalformedPolicy => "malformed_policy",
             Self::EmptyPayouts => "empty_payouts",
             Self::TooManyPayouts => "too_many_payouts",
             Self::InvalidPayoutAccount => "invalid_payout_account",
@@ -474,10 +484,15 @@ impl Slot01Reject {
             "verifier_unavailable" => Some(Self::VerifierUnavailable),
             "missing_proof_blob" => Some(Self::MissingProofBlob),
             "missing_manifest" => Some(Self::MissingManifest),
+            "missing_policy" => Some(Self::MissingPolicy),
+            "missing_linear_form" => Some(Self::MissingLinearForm),
             "proof_too_large" => Some(Self::ProofTooLarge),
             "manifest_too_large" => Some(Self::ManifestTooLarge),
+            "policy_too_large" => Some(Self::PolicyTooLarge),
+            "linear_form_too_large" => Some(Self::LinearFormTooLarge),
             "proof_hash_mismatch" => Some(Self::ProofHashMismatch),
             "malformed_manifest" => Some(Self::MalformedManifest),
+            "malformed_policy" => Some(Self::MalformedPolicy),
             "empty_payouts" => Some(Self::EmptyPayouts),
             "too_many_payouts" => Some(Self::TooManyPayouts),
             "invalid_payout_account" => Some(Self::InvalidPayoutAccount),
@@ -584,7 +599,6 @@ pub fn decode_settled_reason(reason: &str, property_id: PropertyId) -> Option<Ve
             }
             pos += 1;
             if pos == bytes.len() {
-                // Reject trailing semicolon.
                 return None;
             }
         }
@@ -871,7 +885,6 @@ impl<'a> JsonParser<'a> {
                 0x00..=0x1f => return Err("unescaped control char in JSON string"),
                 first if first < 0x80 => out.push(first as char),
                 _ => {
-                    // Multi-byte UTF-8 sequence starting at pos - 1.
                     let start = self.pos - 1;
                     let width = match b {
                         0xC2..=0xDF => 2,
@@ -945,20 +958,16 @@ impl<'a> JsonParser<'a> {
 }
 
 // ---------------------------------------------------------------------------
-// Manifest Parsing & PublicInputsJson Construction
+// Manifest & Policy Parsing + Consensus PublicInputsJson Construction
 // ---------------------------------------------------------------------------
 
 /// Parsed sidecar manifest `<SIDECAR_DIR>/<proof_hash_hex>.manifest.json`.
+/// Only carries dynamic payout details and `claimed_eval`; WHIR config, pinned commitment root,
+/// linear form, and predicate live strictly in `<vk_hash_hex>.policy.json` and `<lf_hash>.lf.json`.
 #[derive(Debug, Clone)]
 pub struct Slot01Manifest {
     pub payouts: Vec<Slot01Payout>,
     pub claimed_eval: JsonValue,
-    pub witness_size: u64,
-    pub layer_dims: Option<JsonValue>,
-    pub pow_bits: Option<JsonValue>,
-    pub starting_rate: Option<JsonValue>,
-    pub zk: Option<JsonValue>,
-    pub linear_form: JsonValue,
 }
 
 impl Slot01Manifest {
@@ -1075,42 +1084,16 @@ impl Slot01Manifest {
             .cloned()
             .filter(|v| !matches!(v, JsonValue::Null))
             .ok_or(Slot01Reject::MalformedManifest)?;
-        let witness_size = root
-            .field("witness_size")
-            .and_then(JsonValue::as_u64)
-            .ok_or(Slot01Reject::MalformedManifest)?;
-        let linear_form = root
-            .field("linear_form")
-            .cloned()
-            .filter(|v| v.as_object().is_some())
-            .ok_or(Slot01Reject::MalformedManifest)?;
 
         Ok(Self {
             payouts,
             claimed_eval,
-            witness_size,
-            layer_dims: root
-                .field("layer_dims")
-                .cloned()
-                .filter(|v| !matches!(v, JsonValue::Null)),
-            pow_bits: root
-                .field("pow_bits")
-                .cloned()
-                .filter(|v| !matches!(v, JsonValue::Null)),
-            starting_rate: root
-                .field("starting_rate")
-                .cloned()
-                .filter(|v| !matches!(v, JsonValue::Null)),
-            zk: root
-                .field("zk")
-                .cloned()
-                .filter(|v| !matches!(v, JsonValue::Null)),
-            linear_form,
         })
     }
 
-    /// Serializes the canonical `PublicInputsJson` with consensus-authoritative fields for
+    /// Serializes ONLY consensus-authoritative `PublicInputsJson` fields for
     /// `tl-whir-slot01 verify --public-inputs <path>`.
+    /// (`tl-whir-slot01 verify` reads `policy` and `linear_form` strictly from `--policy` and `--linear-form`.)
     pub fn to_canonical_public_inputs_json(
         &self,
         req: &Slot01VerifyRequest,
@@ -1136,7 +1119,7 @@ impl Slot01Manifest {
             })
             .collect();
 
-        let mut fields = vec![
+        let fields = vec![
             (
                 "version".to_owned(),
                 JsonValue::Number(SLOT01_VERSION.to_string()),
@@ -1161,26 +1144,33 @@ impl Slot01Manifest {
                 JsonValue::Str(encode_hex(&req.payout_commitment)),
             ),
             ("claimed_eval".to_owned(), self.claimed_eval.clone()),
-            (
-                "witness_size".to_owned(),
-                JsonValue::Number(self.witness_size.to_string()),
-            ),
         ];
-        if let Some(dims) = &self.layer_dims {
-            fields.push(("layer_dims".to_owned(), dims.clone()));
-        }
-        if let Some(pow) = &self.pow_bits {
-            fields.push(("pow_bits".to_owned(), pow.clone()));
-        }
-        if let Some(rate) = &self.starting_rate {
-            fields.push(("starting_rate".to_owned(), rate.clone()));
-        }
-        if let Some(zk) = &self.zk {
-            fields.push(("zk".to_owned(), zk.clone()));
-        }
-        fields.push(("linear_form".to_owned(), self.linear_form.clone()));
         Ok(JsonValue::Object(fields).to_json_string())
     }
+}
+
+/// Parses `<vk_hash_hex>.policy.json`, verifies its `vk_hash` field (if present) equals `expected_vk_hash`,
+/// and returns the canonical lowercase 64-hex `linear_form_hash` referencing `<lf_hash>.lf.json`.
+fn parse_policy_linear_form_hash(
+    policy_text: &str,
+    expected_vk_hash: &[u8; 32],
+) -> Result<[u8; 32], Slot01Reject> {
+    let root = parse_json(policy_text).map_err(|_| Slot01Reject::MalformedPolicy)?;
+    if root.as_object().is_none() {
+        return Err(Slot01Reject::MalformedPolicy);
+    }
+    if let Some(vk) = root.field("vk_hash") {
+        let s = vk.as_str().ok_or(Slot01Reject::MalformedPolicy)?;
+        let parsed = decode_hex_fixed::<32>(s).ok_or(Slot01Reject::MalformedPolicy)?;
+        if &parsed != expected_vk_hash {
+            return Err(Slot01Reject::MalformedPolicy);
+        }
+    }
+    let lf_hex = root
+        .field("linear_form_hash")
+        .and_then(JsonValue::as_str)
+        .ok_or(Slot01Reject::MalformedPolicy)?;
+    decode_hex_fixed::<32>(lf_hex).ok_or(Slot01Reject::MalformedPolicy)
 }
 
 /// Parses a payout list from a manifest JSON file (helper for CLI tooling and tests).
@@ -1293,14 +1283,35 @@ fn read_bounded_file(
     Ok(buf)
 }
 
-/// Production verifier adapter for Slot 0x01 (`ZK_SETTLE`) and Phase-1 Nova (`ZkVerifyV1`).
+fn check_bounded_file_exists(
+    path: &Path,
+    max_bytes: usize,
+    missing_err: Slot01Reject,
+    too_large_err: Slot01Reject,
+) -> Result<(), Slot01Reject> {
+    let meta = fs::metadata(path).map_err(|_| missing_err)?;
+    if !meta.is_file() {
+        return Err(missing_err);
+    }
+    if meta.len() > max_bytes as u64 {
+        return Err(too_large_err);
+    }
+    Ok(())
+}
+
+/// Production verifier adapter for hardened Slot 0x01 (`ZK_SETTLE`) and Phase-1 Nova (`ZkVerifyV1`).
 ///
 /// For `ZK_SETTLE`:
 /// 1. Loads `<sidecar_dir>/<proof_hash_hex>.proof` and verifies `keccak256(proof_bytes) == proof_hash`.
 /// 2. Loads `<sidecar_dir>/<proof_hash_hex>.manifest.json`, checks payouts against `vault_balance`
 ///    and `property_id`, and verifies `compute_payout_commitment(payouts) == payout_commitment`.
-/// 3. Spawns `tl-whir-slot01 verify` with `Command::env_clear()` and a strict timeout (default 2000 ms).
-/// 4. Accepts ONLY when the verifier exits with code 0 and prints `{"valid": true, ...}`.
+/// 3. Loads `<sidecar_dir>/<vk_hash_hex>.policy.json`, extracts `linear_form_hash`, and verifies
+///    `<sidecar_dir>/<linear_form_hash_hex>.lf.json` exists within size bounds.
+/// 4. Materializes consensus-authoritative `PublicInputsJson` (always carrying the full 32-byte
+///    `vault_id`) and spawns `tl-whir-slot01 verify --vk-hash ... --policy ... --linear-form ...
+///    --public-inputs ... --proof ... --expected-proof-hash ...` with `Command::env_clear()` and
+///    strict timeout (default 2000 ms).
+/// 5. Accepts ONLY when the verifier exits with code 0 and prints `{"valid": true, ...}`.
 #[derive(Debug, Clone)]
 pub struct Slot01SubprocessVerifier {
     bin_path: PathBuf,
@@ -1382,10 +1393,31 @@ impl Slot01SubprocessVerifier {
             core::str::from_utf8(&manifest_bytes).map_err(|_| Slot01Reject::MalformedManifest)?;
         let manifest = Slot01Manifest::parse_and_validate(manifest_str, req, self.chain_id)?;
 
+        // 3. Resolve & validate `<vk_hash_hex>.policy.json` and `<linear_form_hash_hex>.lf.json`.
+        let policy_path = self.sidecar_dir.join(format!("{vk_hash_hex}.policy.json"));
+        let policy_bytes = read_bounded_file(
+            &policy_path,
+            MAX_SLOT01_POLICY_BYTES,
+            Slot01Reject::MissingPolicy,
+            Slot01Reject::PolicyTooLarge,
+        )?;
+        let policy_str =
+            core::str::from_utf8(&policy_bytes).map_err(|_| Slot01Reject::MalformedPolicy)?;
+        let lf_hash = parse_policy_linear_form_hash(policy_str, &req.vk_hash)?;
+        let lf_hash_hex = encode_hex(&lf_hash);
+
+        let lf_path = self.sidecar_dir.join(format!("{lf_hash_hex}.lf.json"));
+        check_bounded_file_exists(
+            &lf_path,
+            MAX_SLOT01_LINEAR_FORM_BYTES,
+            Slot01Reject::MissingLinearForm,
+            Slot01Reject::LinearFormTooLarge,
+        )?;
+
         // Ensure canonical settlement receipt fits inside MAX_SOURCE_REASON_BYTES before invoking binary.
         let _ = encode_settled_reason(&manifest.payouts)?;
 
-        // 3. Materialize consensus-authoritative PublicInputsJson into a guarded temporary file.
+        // 4. Materialize consensus-authoritative PublicInputsJson (full 32-byte vault_id) into a guarded temp file.
         let pi_json = manifest.to_canonical_public_inputs_json(req, self.chain_id)?;
         let tmp_pi = TempFileGuard::create(
             &proof_hash_hex[..12],
@@ -1393,12 +1425,16 @@ impl Slot01SubprocessVerifier {
             &self.sidecar_dir,
         )?;
 
-        // 4. Spawn isolated `tl-whir-slot01 verify` with `env_clear()` and strict timeout.
+        // 5. Spawn isolated `tl-whir-slot01 verify` with `env_clear()` and strict timeout.
         let mut child = Command::new(&self.bin_path)
             .env_clear()
             .arg("verify")
             .arg("--vk-hash")
             .arg(&vk_hash_hex)
+            .arg("--policy")
+            .arg(&policy_path)
+            .arg("--linear-form")
+            .arg(&lf_path)
             .arg("--public-inputs")
             .arg(tmp_pi.path())
             .arg("--proof")
@@ -1568,8 +1604,8 @@ impl MockSlot01Verifier {
 
 /// Computes TradeLayer's deterministic Keccak-256 consensus state hash (`main_hash`) over the
 /// canonical economic state: registered property tickers, all Ledger properties & nonzero account
-/// balances (including `~zkv:` escrows), and all Registry Slot 0x01 vaults (`vault_id`, `creator`,
-/// `property_id`, `balance`, `nonce`, `slot_id`, `vk_hash`).
+/// balances (including `~zkv:` escrows), `next_vault_seq_id`, and all Registry Slot 0x01 vaults
+/// (`seq_id`, `vault_id`, `creator`, `property_id`, `balance`, `nonce`, `slot_id`, `vk_hash`).
 ///
 /// Crucially, rejected/no-op transactions do not mutate economic balances or vaults, so `main_hash`
 /// remains strictly unchanged across rejected blocks and strictly mutates on every accepted token
@@ -1579,7 +1615,7 @@ pub fn compute_consensus_main_hash(
     property_tickers: &BTreeMap<String, u32>,
 ) -> [u8; 32] {
     let mut hasher = Keccak256::new();
-    hasher.update(b"TradeLayer/Slot01MainHash/v1\0");
+    hasher.update(b"TradeLayer/Slot01MainHash/v2\0");
 
     // 1. Registered ticker -> property_id map (BTreeMap canonical order).
     hasher.update(&(property_tickers.len() as u32).to_be_bytes());
@@ -1613,10 +1649,13 @@ pub fn compute_consensus_main_hash(
         }
     }
 
-    // 3. Registry Slot 0x01 vaults (canonical BTreeMap order by vault_id).
-    let vaults = state.joint().registry().zk_slot01_vaults();
+    // 3. Registry Slot 0x01 next_vault_seq_id + vaults (canonical BTreeMap order by vault_id).
+    let registry = state.joint().registry();
+    hasher.update(&registry.next_zk_slot01_vault_seq_id().to_be_bytes());
+    let vaults = registry.zk_slot01_vaults();
     hasher.update(&(vaults.len() as u32).to_be_bytes());
     for vault in vaults.values() {
+        hasher.update(&vault.seq_id.to_be_bytes());
         hasher.update(&vault.vault_id);
         hasher.update(&(vault.creator.as_str().len() as u32).to_be_bytes());
         hasher.update(vault.creator.as_str().as_bytes());
@@ -1659,7 +1698,7 @@ impl ZkVerifier for MockSlot01Verifier {
         if computed != req.payout_commitment {
             return Err(Slot01Reject::PayoutCommitmentMismatch);
         }
-        // Simulated WHIR transcript binding check.
+        // Simulated WHIR transcript binding check (binds FULL 32-byte vault_id!).
         if entry.transcript_vault_id != req.vault_id
             || entry.transcript_nonce != req.nonce
             || entry.transcript_vk_hash != req.vk_hash

@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
-"""TradeLayer Slot 0x01: Quantized Looped-Layer Neural Network Witness Exporter.
+"""TradeLayer Slot 0x01: Hardened Quantized Looped-Layer Neural Network Witness Exporter.
 
-Self-contained, zero-third-party-dependency Python 3 exporter that:
+Self-contained, zero-third-party-dependency Python 3 utility that:
   1. Implements original Keccak-256 (0x01 domain padding, NOT NIST SHA3-256).
-  2. Runs a deterministic 4-iteration quantized looped 64x64 int16->Goldilocks
-     residual block over the settlement context and payout batch.
-  3. Emits canonical WitnessJson and PublicInputsJson files directly consumable
-     by `tl-whir-slot01 prove` and `tl-whir-slot01 verify`.
+  2. Vault Setup Mode (`--out-witness`, optional `--out-predicate`, `--out-linear-form`):
+     Runs a deterministic 4-iteration quantized looped 64x64 int16->Goldilocks
+     residual block (independent of vault_id/nonce/payouts) and emits a power-of-2
+     witness + base-field-only fixed LinearForm (`c1 == 0 && c2 == 0`) + predicate
+     JSON directly consumable by `tl-whir-slot01 commit`.
+  3. Per-Settlement Mode (`--out-public-inputs` with `--vault-id`, `--nonce`,
+     `--property-id`, `--payouts`):
+     Emits clean hardened `PublicInputsJson` with canonical `payout_commitment`
+     directly consumable by `tl-whir-slot01 prove`.
+  4. Rogue Dummy-Witness Mode (`--dummy-witness`):
+     Constructs a fabricated sparse witness whose dot product against the fixed
+     base-field LinearForm matches the exact same passing evaluation `eval_c0`
+     (for testing pinned commitment root rejection).
 """
 
 from __future__ import annotations
@@ -17,24 +26,25 @@ import os
 import struct
 import sys
 import time
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 # ---------------------------------------------------------------------------
-# Protocol Constants (must stay byte-for-byte synced with tl-whir-slot01/src/lib.rs)
+# Protocol Constants (byte-for-byte synced with tl-whir-slot01/src/lib.rs)
 # ---------------------------------------------------------------------------
 
 SLOT01_VERSION = 1
 SLOT01_ID = 1
-SLOT01_DEFAULT_POW_BITS = 20
-SLOT01_DEFAULT_RATE = 4
 
 GOLDILOCKS_MODULUS = (1 << 64) - (1 << 32) + 1  # 0xFFFFFFFF00000001
+GOLDILOCKS_HALF_MODULUS = (GOLDILOCKS_MODULUS - 1) // 2
 MASK64 = (1 << 64) - 1
 
 PAYOUT_COMMIT_DOMAIN = b"TL-SLOT01-PAYOUTS-V1\0"
 SEEDED_COVECTOR_DOMAIN = b"TL-SLOT01-COVECTOR-V1\0"
+LINEAR_FORM_HASH_DOMAIN = b"TL_SLOT01_LINEAR_FORM_V1"
 MODEL_WEIGHTS_DOMAIN = b"TL-SLOT01-LOOPED-NET-V1\0"
-QUERY_SEED_DOMAIN = b"TL-SLOT01-QUERY-SEED-V1\0"
+MODEL_INPUT_DOMAIN = b"TL-SLOT01-LOOPED-INPUT-V1\0"
+LINEAR_FORM_SEED_DOMAIN = b"TL-SLOT01-FIXED-LF-V1\0"
 
 # ---------------------------------------------------------------------------
 # Pure-Python Original Keccak-256 (0x01 padding, rate=136, capacity=64)
@@ -170,7 +180,6 @@ def _sponge_256(data: bytes, domain_byte: int) -> bytes:
         _keccak_f1600(state)
         offset += rate
 
-    # Final padded block (pad10*1 with domain separator)
     rem = n - offset
     block = bytearray(rate)
     if rem:
@@ -192,8 +201,17 @@ def keccak256(data: bytes) -> bytes:
 
 
 # ---------------------------------------------------------------------------
-# Canonical Payout Parsing & Commitment
+# Field, Hex & Canonical Payout Helpers
 # ---------------------------------------------------------------------------
+
+def goldilocks_to_signed_i64(c0: int) -> int:
+    """Canonical signed Goldilocks decoding matching `tl_whir_slot01::goldilocks_to_signed_i64`."""
+    if c0 < 0 or c0 >= GOLDILOCKS_MODULUS:
+        raise ValueError(f"non-canonical Goldilocks element: {c0}")
+    if c0 <= GOLDILOCKS_HALF_MODULUS:
+        return c0
+    return -(GOLDILOCKS_MODULUS - c0)
+
 
 def decode_hex_exact(name: str, value: str, expected_len: int) -> bytes:
     s = value.strip()
@@ -283,14 +301,15 @@ def compute_payout_commitment(payouts: Sequence[Dict[str, Any]]) -> bytes:
 
 
 # ---------------------------------------------------------------------------
-# Deterministic Quantized Looped-Layer Neural Network (int16 -> Goldilocks)
+# Deterministic Quantized Looped-Layer Neural Network (Vault-Setup Witness)
 # ---------------------------------------------------------------------------
 
 def _keccak_stream(seed: bytes, n_bytes: int) -> bytes:
     out = bytearray()
     ctr = 0
+    pack_q = struct.Struct(">Q").pack
     while len(out) < n_bytes:
-        out += keccak256(seed + struct.pack(">Q", ctr))
+        out += keccak256(seed + pack_q(ctr))
         ctr += 1
     return bytes(out[:n_bytes])
 
@@ -308,33 +327,24 @@ def _to_goldilocks(x: int) -> int:
 
 
 def run_quantized_looped_network(
-    chain_id: bytes,
-    vault_id: bytes,
-    nonce: int,
-    property_id: int,
-    payouts: Sequence[Dict[str, Any]],
-    payout_commitment: bytes,
-    witness_size: int,
+    model_seed_bytes: bytes,
+    witness_size: int = 4096,
     layer_dim: int = 64,
     num_loops: int = 4,
 ) -> Tuple[List[int], Dict[str, Any]]:
     """Evaluate a deterministic 4-iteration quantized looped 64x64 residual block.
 
+    Committed ONCE at vault setup (independent of settlement nonce or payouts).
     All arithmetic is exact fixed-point int16/int64 (Q10 matmul shift), mapped
     canonically into the Goldilocks prime field (p = 2^64 - 2^32 + 1).
     """
     if witness_size < 16 or (witness_size & (witness_size - 1)) != 0:
         raise ValueError(f"witness_size must be a power of 2 >= 16, got {witness_size}")
 
-    ordered = canonical_sort_payouts(payouts)
-    total_payout = sum(int(p["amount"]) for p in ordered)
-    if total_payout <= 0 or total_payout >= (1 << 64):
-        raise ValueError(f"total payout out of u64 range: {total_payout}")
-
-    # 1. Fixed model weights W (64x64 int16 in [-512, 511]) and bias b (64 int16 in [-1024, 1023])
-    model_seed = keccak256(MODEL_WEIGHTS_DOMAIN + struct.pack(">II", layer_dim, num_loops))
-    w_raw = _keccak_stream(model_seed + b"W", layer_dim * layer_dim * 2)
-    b_raw = _keccak_stream(model_seed + b"B", layer_dim * 2)
+    # 1. Fixed quantized model weights W (64x64 int16 in [-512, 511]) and bias b ([-1024, 1023])
+    w_seed = keccak256(MODEL_WEIGHTS_DOMAIN + struct.pack(">II", layer_dim, num_loops) + model_seed_bytes)
+    w_raw = _keccak_stream(w_seed + b"W", layer_dim * layer_dim * 2)
+    b_raw = _keccak_stream(w_seed + b"B", layer_dim * 2)
 
     w_unpack = struct.unpack(f"<{layer_dim * layer_dim}h", w_raw)
     weights: List[List[int]] = [
@@ -343,21 +353,10 @@ def run_quantized_looped_network(
     ]
     bias: List[int] = [(x >> 5) for x in struct.unpack(f"<{layer_dim}h", b_raw)]
 
-    # 2. Deterministic settlement context feature vector h^(0) (64 int16 values in [-2048, 2047])
-    ctx_preimage = (
-        b"TL-SLOT01-CTX-V1\0"
-        + chain_id
-        + vault_id
-        + struct.pack(">QIQ", nonce, property_id, total_payout)
-        + payout_commitment
-    )
-    ctx_seed = keccak256(ctx_preimage)
-    h0_raw = _keccak_stream(ctx_seed, layer_dim * 2)
+    # 2. Deterministic model calibration input h^(0) (64 int16 values in [-2048, 2047])
+    in_seed = keccak256(MODEL_INPUT_DOMAIN + model_seed_bytes)
+    h0_raw = _keccak_stream(in_seed, layer_dim * 2)
     h0: List[int] = [(x >> 4) for x in struct.unpack(f"<{layer_dim}h", h0_raw)]
-    # Inject explicit normalized payout basis-point features into the leading input channels
-    for idx, p in enumerate(ordered[: min(len(ordered), layer_dim // 2)]):
-        bps = (int(p["amount"]) * 10_000) // total_payout
-        h0[idx] = _clamp_i16((h0[idx] // 2) + (bps - 3333) // 4)
 
     # 3. 4-iteration looped residual block:
     #    z^(t) = ((W * h^(t)) >> 10) + b
@@ -382,48 +381,22 @@ def run_quantized_looped_network(
         hidden_states.append(h_next)
         h_cur = h_next
 
-    # 4. Readout logits & payout batch validation summary (64 elements)
+    # 4. Readout logits & energy block (64 elements)
     final_h = hidden_states[-1]
-    readout: List[int] = [0] * layer_dim
-    # First 4 limbs: payout_commitment as little-endian u64 mod p
-    pc_limbs = struct.unpack("<4Q", payout_commitment)
-    for i in range(4):
-        readout[i] = pc_limbs[i] % GOLDILOCKS_MODULUS
-    # Metadata & totals
-    readout[4] = len(ordered)
-    readout[5] = property_id
-    readout[6] = nonce % GOLDILOCKS_MODULUS
-    readout[7] = total_payout % GOLDILOCKS_MODULUS
+    readout: List[int] = []
+    for i in range(layer_dim):
+        quad = final_h[i] * final_h[(i + 1) % layer_dim] + bias[i]
+        readout.append(_to_goldilocks(quad))
 
-    # Deterministic per-payee logits and validated allocation shares
-    payee_logits: List[int] = []
-    for idx, p in enumerate(ordered):
-        # Fold 8 final hidden units per payout slot into a deterministic quantized logit
-        base = (idx * 8) % layer_dim
-        logit = sum(final_h[(base + k) % layer_dim] for k in range(8))
-        payee_logits.append(logit)
-        slot = 8 + idx * 3
-        if slot + 2 < layer_dim:
-            readout[slot] = _to_goldilocks(logit)
-            readout[slot + 1] = int(p["amount"]) % GOLDILOCKS_MODULUS
-            readout[slot + 2] = (int(p["amount"]) * 10_000) // total_payout
-
-    # Remaining readout slots capture final looped state energy
-    for i in range(8 + len(ordered) * 3, layer_dim):
-        readout[i] = _to_goldilocks(final_h[i] * final_h[(i + 1) % layer_dim])
-
-    # 5. Assemble power-of-2 Goldilocks witness vector
+    # 5. Assemble power-of-2 Goldilocks witness vector (all slots populated from real trace)
     trace: List[int] = []
     trace.extend(_to_goldilocks(x) for x in h0)
     for z in pre_acts:
         trace.extend(_to_goldilocks(x) for x in z)
     for h in hidden_states:
         trace.extend(_to_goldilocks(x) for x in h)
-    trace.extend(_to_goldilocks(x) for x in readout)
+    trace.extend(readout)
 
-    # Populate remaining slots up to witness_size with looped weight-activation products
-    # (for 2^12 = 4096 and dim=64, trace currently has 64 + 256 + 256 + 64 = 640 elements,
-    # leaving 3456 = 54 * 64 quantized weight-activation trace elements).
     row_cursor = 0
     while len(trace) < witness_size:
         loop_idx = row_cursor % num_loops
@@ -442,78 +415,139 @@ def run_quantized_looped_network(
         "architecture": f"{num_loops}x-looped-{layer_dim}x{layer_dim}-int16-residual",
         "witness_size": witness_size,
         "layer_dims": [layer_dim, layer_dim],
-        "num_payouts": len(ordered),
-        "total_payout": total_payout,
-        "payee_logits": payee_logits,
         "final_hidden_l1_norm": sum(abs(v) for v in final_h),
     }
     return witness, summary
 
 
 # ---------------------------------------------------------------------------
-# LinearForm Construction & Exact Field64_3 Claimed Evaluation
+# Fixed Base-Field LinearForm, Canonical Hashing, Predicate & Dummy Witness
 # ---------------------------------------------------------------------------
 
-def build_linear_form_and_eval(
+def build_base_field_linear_form(
     kind: str,
-    chain_id: bytes,
-    vault_id: bytes,
-    nonce: int,
-    payout_commitment: bytes,
-    witness: Sequence[int],
-    compute_eval: bool = True,
-) -> Tuple[Dict[str, Any], List[int] | None]:
-    """Build LinearFormSpec matching `tl-whir-slot01` and optionally compute claimed_eval."""
-    n = len(witness)
-    seed = keccak256(
-        QUERY_SEED_DOMAIN
-        + chain_id
-        + vault_id
-        + struct.pack(">Q", nonce)
-        + payout_commitment
-    )
-    p = GOLDILOCKS_MODULUS
+    model_seed_bytes: bytes,
+    witness_size: int,
+) -> Tuple[Dict[str, Any], List[int]]:
+    """Build a fixed base-field-only LinearFormSpec (`c1 == 0 && c2 == 0`).
 
-    if kind == "seeded_covector":
-        spec: Dict[str, Any] = {
-            "kind": "seeded_covector",
-            "seed_hex": seed.hex(),
-            "size": n,
-        }
-        if not compute_eval:
-            return spec, None
-        # Exact match to `tl_whir_slot01::LinearFormSpec::SeededCovector::compile`
-        # + `Covector::evaluate` (mixed_dot over BaseField witness & ExtField covector).
-        e0 = 0
-        e1 = 0
-        e2 = 0
-        prefix = SEEDED_COVECTOR_DOMAIN + seed
-        unpack3 = struct.Struct("<3Q").unpack_from
-        pack_u64_be = struct.Struct(">Q").pack
-        for idx, w in enumerate(witness):
-            digest = keccak256(prefix + pack_u64_be(idx))
-            c0, c1, c2 = unpack3(digest, 0)
-            e0 = (e0 + (c0 % p) * w) % p
-            e1 = (e1 + (c1 % p) * w) % p
-            e2 = (e2 + (c2 % p) * w) % p
-        return spec, [e0, e1, e2]
+    Returns `(spec_dict, weights_base)` where every weight is in `[0, GOLDILOCKS_MODULUS)`
+    so `<witness, weights>` lies strictly in the Goldilocks base field as required by
+    `ExactBaseField` and `SignedBaseFieldRange` predicates.
+    """
+    p = GOLDILOCKS_MODULUS
+    lf_seed = keccak256(LINEAR_FORM_SEED_DOMAIN + struct.pack(">I", witness_size) + model_seed_bytes)
 
     if kind == "covector":
-        # Compact deterministic base-field weights (embedded as [weight, 0, 0] in Field64_3)
-        raw = _keccak_stream(seed + b"COV", n * 8)
-        weights = [v % p for v in struct.unpack(f"<{n}Q", raw)]
-        spec = {
-            "kind": "covector",
-            "weights": weights,
-        }
-        if not compute_eval:
-            return spec, None
-        e0 = 0
-        for c0, w in zip(weights, witness):
-            e0 = (e0 + c0 * w) % p
-        return spec, [e0, 0, 0]
+        raw = _keccak_stream(lf_seed + b"BASECOV", witness_size * 8)
+        weights = [v % p for v in struct.unpack(f"<{witness_size}Q", raw)]
+        if weights[0] == 0:
+            weights[0] = 1
+        return {"kind": "covector", "weights": weights}, weights
 
-    raise ValueError(f"unsupported linear form kind '{kind}' (expected seeded_covector or covector)")
+    if kind == "seeded_covector":
+        spec = {
+            "kind": "seeded_covector",
+            "seed_hex": lf_seed.hex(),
+            "size": witness_size,
+            "base_field_only": True,
+        }
+        weights = expand_base_field_linear_form(spec, witness_size)
+        return spec, weights
+
+    raise ValueError(f"unsupported linear form kind '{kind}' (expected covector or seeded_covector)")
+
+
+def expand_base_field_linear_form(spec: Dict[str, Any], expected_size: Optional[int] = None) -> List[int]:
+    """Expand a `covector` or base-field `seeded_covector` JSON object into base-field u64 weights."""
+    p = GOLDILOCKS_MODULUS
+    kind = spec.get("kind")
+    if kind == "covector":
+        raw_weights = spec.get("weights")
+        if not isinstance(raw_weights, list) or not raw_weights:
+            raise ValueError("covector linear_form missing non-empty weights array")
+        if expected_size is not None and len(raw_weights) != expected_size:
+            raise ValueError(f"linear_form weight count {len(raw_weights)} != expected {expected_size}")
+        out: List[int] = []
+        for idx, item in enumerate(raw_weights):
+            if isinstance(item, int) and not isinstance(item, bool):
+                c0 = item
+            elif isinstance(item, list) and len(item) == 3 and item[1] == 0 and item[2] == 0:
+                c0 = int(item[0])
+            else:
+                raise ValueError(f"non-base-field covector weight at index {idx}: {item!r}")
+            if c0 < 0 or c0 >= p:
+                raise ValueError(f"non-canonical Goldilocks weight at index {idx}: {c0}")
+            out.append(c0)
+        return out
+
+    if kind == "seeded_covector":
+        size = int(spec["size"])
+        if expected_size is not None and size != expected_size:
+            raise ValueError(f"seeded_covector size {size} != expected {expected_size}")
+        if not spec.get("base_field_only", False):
+            raise ValueError("seeded_covector must set base_field_only=true for base-field predicates")
+        seed = decode_hex_exact("linear_form.seed_hex", str(spec["seed_hex"]), 32)
+        prefix = SEEDED_COVECTOR_DOMAIN + seed
+        unpack_q = struct.Struct("<Q").unpack_from
+        pack_be_q = struct.Struct(">Q").pack
+        return [unpack_q(keccak256(prefix + pack_be_q(idx)), 0)[0] % p for idx in range(size)]
+
+    raise ValueError(f"unsupported linear_form kind for base-field expansion: {kind!r}")
+
+
+def compute_linear_form_hash(weights_base: Sequence[int]) -> bytes:
+    """Matches `tl_whir_slot01::hash_query_vector` for base-field weights `[c0, 0, 0]`."""
+    buf = bytearray(LINEAR_FORM_HASH_DOMAIN)
+    buf += struct.pack(">I", len(weights_base))
+    pack3 = struct.Struct(">QQQ").pack
+    for c0 in weights_base:
+        buf += pack3(c0, 0, 0)
+    return keccak256(bytes(buf))
+
+
+def evaluate_base_dot(witness: Sequence[int], weights_base: Sequence[int]) -> int:
+    """Compute exact `<witness, weights_base> mod GOLDILOCKS_MODULUS` (`c1 == 0, c2 == 0`)."""
+    if len(witness) != len(weights_base):
+        raise ValueError(f"witness len {len(witness)} != weights len {len(weights_base)}")
+    p = GOLDILOCKS_MODULUS
+    acc = 0
+    for w, c in zip(witness, weights_base):
+        acc = (acc + w * c) % p
+    return acc
+
+
+def build_predicate(eval_c0: int, kind: str = "signed_base_field_range", range_margin: int = 1_000_000) -> Dict[str, Any]:
+    """Construct a `Slot01Predicate` JSON object satisfied by `[eval_c0, 0, 0]`."""
+    if kind == "exact_base_field":
+        return {"kind": "exact_base_field", "target": eval_c0}
+    if kind == "signed_base_field_range":
+        if range_margin < 0:
+            raise ValueError("range_margin must be >= 0")
+        signed = goldilocks_to_signed_i64(eval_c0)
+        lo = max(-GOLDILOCKS_HALF_MODULUS, signed - range_margin)
+        hi = min(GOLDILOCKS_HALF_MODULUS, signed + range_margin)
+        return {"kind": "signed_base_field_range", "min_i64": lo, "max_i64": hi}
+    raise ValueError(f"unsupported predicate kind '{kind}'")
+
+
+def build_dummy_witness(weights_base: Sequence[int], target_eval_c0: int) -> List[int]:
+    """Fabricate a sparse dummy witness satisfying `<dummy, weights_base> == target_eval_c0 (mod p)`.
+
+    Used to verify that Slot 0x01's pinned commitment root blocks arbitrary dummy witnesses
+    even when their linear-form evaluation passes the exact same policy predicate.
+    """
+    p = GOLDILOCKS_MODULUS
+    target = target_eval_c0 % p
+    nz_idx = next((i for i, w in enumerate(weights_base) if (w % p) != 0), None)
+    if nz_idx is None:
+        raise ValueError("cannot fabricate dummy witness for all-zero linear form")
+    inv_w = pow(weights_base[nz_idx] % p, p - 2, p)
+    dummy = [0] * len(weights_base)
+    dummy[nz_idx] = (target * inv_w) % p
+    # Sanity invariant
+    assert evaluate_base_dot(dummy, weights_base) == target
+    return dummy
 
 
 # ---------------------------------------------------------------------------
@@ -529,19 +563,9 @@ def run_selftest() -> int:
             b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
             "45d3b367a6904e6e8d502ee04999a7c27647f91fa845d456525fd352ae3d7371",
         ),
-        # Multi-block & exact rate=136 boundary vectors
-        (
-            b"a" * 135,
-            "34367dc248bbd832f4e3e69dfaac2f92638bd0bbd18f2912ba4ef454919cf446",
-        ),
-        (
-            b"a" * 136,
-            "a6c4d403279fe3e0af03729caada8374b5ca54d8065329a3ebcaeb4b60aa386e",
-        ),
-        (
-            b"a" * 200,
-            "96ea54061def936c4be90b518992fdc6f12f535068a256229aca54267b4d084d",
-        ),
+        (b"a" * 135, "34367dc248bbd832f4e3e69dfaac2f92638bd0bbd18f2912ba4ef454919cf446"),
+        (b"a" * 136, "a6c4d403279fe3e0af03729caada8374b5ca54d8065329a3ebcaeb4b60aa386e"),
+        (b"a" * 200, "96ea54061def936c4be90b518992fdc6f12f535068a256229aca54267b4d084d"),
     ]
     for msg, expected in vectors:
         got = keccak256(msg).hex()
@@ -549,7 +573,6 @@ def run_selftest() -> int:
             print(f"SELFTEST FAIL: keccak256(len={len(msg)}) = {got}, expected {expected}", file=sys.stderr)
             return 1
 
-    # Cross-check sponge multi-block absorb + pad10*1 boundaries against stdlib FIPS-202 SHA3-256 (0x06)
     import hashlib
     if keccak256(b"").hex() == hashlib.sha3_256(b"").hexdigest():
         print("SELFTEST FAIL: keccak256 matched sha3_256!", file=sys.stderr)
@@ -560,16 +583,14 @@ def run_selftest() -> int:
             print(f"SELFTEST FAIL: sponge boundary mismatch at len={length}", file=sys.stderr)
             return 1
 
-    # 2. Verify canonical payout commitment is order-independent and +1-sensitive
+    # 2. Canonical payout commitment order-independence & +1 sensitivity
     p_a = [
         {"address": "bcrt1qpayee_a", "property_id": 1, "amount": 500},
         {"address": "bcrt1qpayee_b", "property_id": 1, "amount": 300},
         {"address": "bcrt1qpayee_c", "property_id": 1, "amount": 200},
     ]
-    p_rev = list(reversed(p_a))
     c1 = compute_payout_commitment(p_a)
-    c2 = compute_payout_commitment(p_rev)
-    if c1 != c2:
+    if c1 != compute_payout_commitment(list(reversed(p_a))):
         print("SELFTEST FAIL: payout commitment not order-independent", file=sys.stderr)
         return 1
     p_tampered = [dict(x) for x in p_a]
@@ -578,47 +599,67 @@ def run_selftest() -> int:
         print("SELFTEST FAIL: payout commitment insensitive to +1 amount change", file=sys.stderr)
         return 1
 
-    # 3. Verify 2^12 looped-layer witness generation and Goldilocks canonical range
+    # 3. Vault-setup 2^12 looped-layer witness, base-field LinearForm, predicate, and dummy witness
     t0 = time.perf_counter()
-    vault_id = keccak256(b"selftest-vault-0001")
-    witness, summary = run_quantized_looped_network(
-        chain_id=b"REGT",
-        vault_id=vault_id,
-        nonce=1,
-        property_id=1,
-        payouts=p_a,
-        payout_commitment=c1,
-        witness_size=1 << 12,
-    )
-    if len(witness) != 4096:
-        print(f"SELFTEST FAIL: expected 4096 witness elements, got {len(witness)}", file=sys.stderr)
+    model_seed = keccak256(b"tl-slot01-looped-mlp-v1")
+    witness, summary = run_quantized_looped_network(model_seed, witness_size=1 << 12)
+    if len(witness) != 4096 or any(v < 0 or v >= GOLDILOCKS_MODULUS for v in witness):
+        print("SELFTEST FAIL: invalid Goldilocks witness vector", file=sys.stderr)
         return 1
-    if any(v < 0 or v >= GOLDILOCKS_MODULUS for v in witness):
-        print("SELFTEST FAIL: witness element outside Goldilocks modulus", file=sys.stderr)
-        return 1
-    lf_spec, claimed = build_linear_form_and_eval(
-        "seeded_covector", b"REGT", vault_id, 1, c1, witness, compute_eval=True
-    )
-    if lf_spec["kind"] != "seeded_covector" or lf_spec["size"] != 4096 or claimed is None:
-        print("SELFTEST FAIL: invalid seeded_covector output", file=sys.stderr)
-        return 1
-    elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
+    cov_spec, cov_weights = build_base_field_linear_form("covector", model_seed, 4096)
+    eval_c0 = evaluate_base_dot(witness, cov_weights)
+    pred = build_predicate(eval_c0, "signed_base_field_range")
+    signed_eval = goldilocks_to_signed_i64(eval_c0)
+    if not (pred["min_i64"] <= signed_eval <= pred["max_i64"]):
+        print("SELFTEST FAIL: predicate does not contain honest eval", file=sys.stderr)
+        return 1
+
+    lf_hash = compute_linear_form_hash(cov_weights)
+
+    # Verify dummy witness hits EXACT same base-field eval while differing from honest witness
+    dummy = build_dummy_witness(cov_weights, eval_c0)
+    if dummy == witness or evaluate_base_dot(dummy, cov_weights) != eval_c0:
+        print("SELFTEST FAIL: dummy witness invariant failed", file=sys.stderr)
+        return 1
+
+    # Also verify seeded_covector(base_field_only=True) expansion
+    seeded_spec, seeded_weights = build_base_field_linear_form("seeded_covector", model_seed, 4096)
+    if not seeded_spec.get("base_field_only") or len(seeded_weights) != 4096:
+        print("SELFTEST FAIL: seeded_covector base_field_only check failed", file=sys.stderr)
+        return 1
+
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
     result = {
         "selftest": "PASS",
         "keccak256_empty": keccak256(b"").hex(),
         "keccak256_abc": keccak256(b"abc").hex(),
-        "keccak256_135a": keccak256(b"a" * 135).hex(),
-        "keccak256_136a": keccak256(b"a" * 136).hex(),
-        "keccak256_200a": keccak256(b"a" * 200).hex(),
         "payout_commitment": c1.hex(),
         "witness_size": len(witness),
         "layer_dims": summary["layer_dims"],
-        "claimed_eval_limbs": claimed,
+        "linear_form_kind": cov_spec["kind"],
+        "linear_form_hash": lf_hash.hex(),
+        "eval_c0": eval_c0,
+        "eval_signed_i64": signed_eval,
+        "predicate": pred,
+        "dummy_eval_matches": evaluate_base_dot(dummy, cov_weights) == eval_c0,
         "elapsed_ms": round(elapsed_ms, 2),
     }
     print(json.dumps(result, indent=2))
     return 0
+
+
+# ---------------------------------------------------------------------------
+# JSON File Writer Helper
+# ---------------------------------------------------------------------------
+
+def _write_json(path_str: str, payload: Any) -> None:
+    parent = os.path.dirname(os.path.abspath(path_str))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(path_str, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(payload, fh, indent=2)
+        fh.write("\n")
 
 
 # ---------------------------------------------------------------------------
@@ -627,32 +668,56 @@ def run_selftest() -> int:
 
 def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        description="Export quantized looped-layer neural network witness and Slot 0x01 public inputs."
+        description="Hardened TradeLayer Slot 0x01 looped-layer NN witness, predicate, and public-inputs exporter."
     )
-    p.add_argument("--selftest", action="store_true", help="Run built-in Keccak-256 and witness self-tests and exit.")
-    p.add_argument("--vault-id", help="32-byte vault_id in hex (64 hex chars, optional 0x prefix).")
+    p.add_argument("--selftest", action="store_true", help="Run built-in Keccak-256, predicate, and dummy-witness self-tests.")
+
+    # Vault-setup witness / linear-form / predicate options
+    p.add_argument("--out-witness", help="Output path for WitnessJson (`tl-whir-slot01 commit --witness`).")
+    p.add_argument("--out-predicate", help="Optional output path for Slot01Predicate JSON (`tl-whir-slot01 commit --predicate`).")
+    p.add_argument("--out-linear-form", help="Optional output path for standalone base-field LinearFormSpec JSON.")
+    p.add_argument("--num-vars", type=int, default=12, help="log2(witness_size), default 12 (2^12 = 4096).")
+    p.add_argument("--model-seed", default="tl-slot01-looped-mlp-v1", help="Deterministic model seed label for vault-setup witness.")
+    p.add_argument(
+        "--linear-form",
+        choices=("covector", "seeded_covector"),
+        default="covector",
+        help="Base-field LinearFormSpec encoding (default: covector).",
+    )
+    p.add_argument(
+        "--predicate-kind",
+        choices=("signed_base_field_range", "exact_base_field"),
+        default="signed_base_field_range",
+        help="Predicate type emitted to --out-predicate (default: signed_base_field_range).",
+    )
+    p.add_argument("--range-margin", type=int, default=1_000_000, help="Signed range +/- margin around honest eval_c0.")
+
+    # Adversarial dummy-witness mode
+    p.add_argument(
+        "--dummy-witness",
+        action="store_true",
+        help="Emit a fabricated sparse dummy witness hitting the exact same passing base-field eval_c0.",
+    )
+    p.add_argument(
+        "--linear-form-file",
+        help="Existing fixed lf.json (from `tl-whir-slot01 commit`) used with --dummy-witness.",
+    )
+    p.add_argument(
+        "--target-eval",
+        type=int,
+        default=None,
+        help="Target Goldilocks base-field c0 for --dummy-witness (defaults to honest model eval).",
+    )
+
+    # Per-settlement PublicInputsJson options
+    p.add_argument("--out-public-inputs", help="Output path for hardened PublicInputsJson (`tl-whir-slot01 prove --public-inputs`).")
+    p.add_argument("--vault-id", help="Full 32-byte vault_id in hex (64 hex chars, optional 0x prefix).")
     p.add_argument("--nonce", type=int, help="Monotonic uint64 settlement nonce.")
     p.add_argument("--property-id", type=int, help="TradeLayer uint32 property_id.")
     p.add_argument("--payouts", help="Comma-separated payouts: addr:amt,addr:amt,... (or addr:prop_id:amt).")
-    p.add_argument("--out-witness", help="Output path for WitnessJson.")
-    p.add_argument("--out-public-inputs", help="Output path for PublicInputsJson.")
     p.add_argument("--chain-id", default="REGT", help="4-char ASCII chain_id (default: REGT).")
-    p.add_argument("--num-vars", type=int, default=12, help="log2(witness_size), default 12 (2^12 = 4096).")
-    p.add_argument("--vk-hash", default=None, help="Optional 32-byte Slot 0x01 vk_hash hex.")
-    p.add_argument("--zk", action="store_true", help="Enable Mode::ZeroKnowledge in emitted public inputs.")
-    p.add_argument("--pow-bits", type=int, default=SLOT01_DEFAULT_POW_BITS, help="WHIR PoW grinding bits (default: 20).")
-    p.add_argument("--rate", type=int, default=SLOT01_DEFAULT_RATE, help="WHIR starting log2 inverse rate (default: 4).")
-    p.add_argument(
-        "--linear-form",
-        choices=("seeded_covector", "covector"),
-        default="seeded_covector",
-        help="LinearFormSpec encoding (default: seeded_covector).",
-    )
-    p.add_argument(
-        "--skip-claimed-eval",
-        action="store_true",
-        help="Omit claimed_eval from PublicInputsJson (tl-whir-slot01 prove computes it automatically).",
-    )
+    p.add_argument("--vk-hash", default=None, help="Optional 32-byte hardened Slot 0x01 vk_hash hex.")
+    p.add_argument("--claimed-eval", type=int, default=None, help="Optional base-field claimed_eval u64.")
     return p
 
 
@@ -663,112 +728,141 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.selftest:
         return run_selftest()
 
-    missing = [
-        flag
-        for flag, val in (
-            ("--vault-id", args.vault_id),
-            ("--nonce", args.nonce),
-            ("--property-id", args.property_id),
-            ("--payouts", args.payouts),
-            ("--out-witness", args.out_witness),
-            ("--out-public-inputs", args.out_public_inputs),
-        )
-        if val is None
-    ]
-    if missing:
-        parser.error(f"missing required arguments: {', '.join(missing)}")
+    want_witness = bool(args.out_witness or args.out_predicate or args.out_linear_form or args.dummy_witness)
+    want_pi = bool(args.out_public_inputs)
 
-    chain_id_bytes = args.chain_id.encode("ascii")
-    if len(chain_id_bytes) != 4 or not all(0x21 <= b <= 0x7E for b in chain_id_bytes):
-        parser.error("--chain-id must be exactly 4 printable non-whitespace ASCII bytes")
+    if not want_witness and not want_pi:
+        parser.error("specify --out-witness, --out-public-inputs, --dummy-witness, or --selftest")
 
-    if args.nonce < 0 or args.nonce >= (1 << 64):
-        parser.error("--nonce must be a valid uint64")
-    if args.property_id < 0 or args.property_id >= (1 << 32):
-        parser.error("--property-id must be a valid uint32")
     if args.num_vars < 4 or args.num_vars > 24:
         parser.error("--num-vars must be between 4 and 24")
 
-    vault_id_bytes = decode_hex_exact("vault_id", args.vault_id, 32)
-    vk_hash_hex = decode_hex_exact("vk_hash", args.vk_hash, 32).hex() if args.vk_hash else None
-    payouts = canonical_sort_payouts(parse_payouts(args.payouts, args.property_id))
-    payout_commit = compute_payout_commitment(payouts)
-    witness_size = 1 << args.num_vars
-
     t0 = time.perf_counter()
-    witness, model_summary = run_quantized_looped_network(
-        chain_id=chain_id_bytes,
-        vault_id=vault_id_bytes,
-        nonce=args.nonce,
-        property_id=args.property_id,
-        payouts=payouts,
-        payout_commitment=payout_commit,
-        witness_size=witness_size,
-    )
-    linear_form, claimed_eval = build_linear_form_and_eval(
-        kind=args.linear_form,
-        chain_id=chain_id_bytes,
-        vault_id=vault_id_bytes,
-        nonce=args.nonce,
-        payout_commitment=payout_commit,
-        witness=witness,
-        compute_eval=not args.skip_claimed_eval,
-    )
-    eval_ms = (time.perf_counter() - t0) * 1000.0
+    summary_out: Dict[str, Any] = {"ok": True}
 
-    layer_dims = model_summary["layer_dims"]
+    # --- Vault Setup or Rogue Dummy-Witness Emission ---
+    if want_witness:
+        witness_size = 1 << args.num_vars
+        model_seed_bytes = keccak256(args.model_seed.encode("utf-8"))
 
-    witness_json: Dict[str, Any] = {
-        "witness": witness,
-        "layer_dims": layer_dims,
-        "linear_form": linear_form,
-    }
+        if args.dummy_witness:
+            if not args.out_witness:
+                parser.error("--dummy-witness requires --out-witness")
+            if args.linear_form_file:
+                with open(args.linear_form_file, "r", encoding="utf-8") as fh:
+                    lf_spec = json.load(fh)
+                weights_base = expand_base_field_linear_form(lf_spec)
+                witness_size = len(weights_base)
+            else:
+                lf_spec, weights_base = build_base_field_linear_form(
+                    args.linear_form, model_seed_bytes, witness_size
+                )
 
-    public_inputs_json: Dict[str, Any] = {
-        "version": SLOT01_VERSION,
-        "slot_id": SLOT01_ID,
-        "chain_id": args.chain_id,
-        "vault_id": vault_id_bytes.hex(),
-        "nonce": args.nonce,
-        "payouts": payouts,
-        "payout_commitment": payout_commit.hex(),
-        "witness_size": witness_size,
-        "layer_dims": layer_dims,
-        "pow_bits": args.pow_bits,
-        "starting_rate": args.rate,
-        "zk": bool(args.zk),
-        "linear_form": linear_form,
-    }
-    if vk_hash_hex is not None:
-        public_inputs_json["vk_hash"] = vk_hash_hex
-    if claimed_eval is not None:
-        public_inputs_json["claimed_eval"] = claimed_eval
+            if args.target_eval is not None:
+                target_eval = args.target_eval
+            else:
+                honest_w, _ = run_quantized_looped_network(model_seed_bytes, witness_size=witness_size)
+                target_eval = evaluate_base_dot(honest_w, weights_base)
 
-    for path_str, payload in (
-        (args.out_witness, witness_json),
-        (args.out_public_inputs, public_inputs_json),
-    ):
-        parent = os.path.dirname(os.path.abspath(path_str))
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        with open(path_str, "w", encoding="utf-8", newline="\n") as fh:
-            json.dump(payload, fh, indent=2)
-            fh.write("\n")
+            witness = build_dummy_witness(weights_base, target_eval)
+            eval_c0 = evaluate_base_dot(witness, weights_base)
+            lf_hash = compute_linear_form_hash(weights_base)
+            layer_dims = [64, 64]
+            summary_out["mode"] = "dummy_witness"
+        else:
+            witness, model_summary = run_quantized_looped_network(
+                model_seed_bytes, witness_size=witness_size
+            )
+            lf_spec, weights_base = build_base_field_linear_form(
+                args.linear_form, model_seed_bytes, witness_size
+            )
+            eval_c0 = evaluate_base_dot(witness, weights_base)
+            lf_hash = compute_linear_form_hash(weights_base)
+            layer_dims = model_summary["layer_dims"]
+            summary_out["mode"] = "vault_setup"
+            summary_out["model"] = model_summary
 
-    summary_out = {
-        "ok": True,
-        "model": model_summary,
-        "chain_id": args.chain_id,
-        "vault_id": vault_id_bytes.hex(),
-        "nonce": args.nonce,
-        "payout_commitment": payout_commit.hex(),
-        "vk_hash": vk_hash_hex,
-        "claimed_eval": claimed_eval,
-        "linear_form_kind": linear_form["kind"],
-        "out_witness": os.path.abspath(args.out_witness),
-        "out_public_inputs": os.path.abspath(args.out_public_inputs),
-        "export_ms": round(eval_ms, 2),
-    }
+        predicate = build_predicate(eval_c0, args.predicate_kind, args.range_margin)
+        signed_eval = goldilocks_to_signed_i64(eval_c0)
+
+        if args.out_witness:
+            witness_json: Dict[str, Any] = {
+                "witness": witness,
+                "layer_dims": layer_dims,
+                "linear_form": lf_spec,
+            }
+            _write_json(args.out_witness, witness_json)
+            summary_out["out_witness"] = os.path.abspath(args.out_witness)
+
+        if args.out_linear_form:
+            _write_json(args.out_linear_form, lf_spec)
+            summary_out["out_linear_form"] = os.path.abspath(args.out_linear_form)
+
+        if args.out_predicate:
+            _write_json(args.out_predicate, predicate)
+            summary_out["out_predicate"] = os.path.abspath(args.out_predicate)
+
+        summary_out["witness_size"] = witness_size
+        summary_out["linear_form_kind"] = lf_spec["kind"]
+        summary_out["linear_form_hash"] = lf_hash.hex()
+        summary_out["eval_c0"] = eval_c0
+        summary_out["eval_limbs"] = [eval_c0, 0, 0]
+        summary_out["eval_signed_i64"] = signed_eval
+        summary_out["predicate"] = predicate
+
+    # --- Per-Settlement Hardened PublicInputsJson Emission ---
+    if want_pi:
+        missing = [
+            flag
+            for flag, val in (
+                ("--vault-id", args.vault_id),
+                ("--nonce", args.nonce),
+                ("--property-id", args.property_id),
+                ("--payouts", args.payouts),
+            )
+            if val is None
+        ]
+        if missing:
+            parser.error(f"--out-public-inputs requires: {', '.join(missing)}")
+
+        chain_id_bytes = args.chain_id.encode("ascii")
+        if len(chain_id_bytes) != 4 or not all(0x21 <= b <= 0x7E for b in chain_id_bytes):
+            parser.error("--chain-id must be exactly 4 printable non-whitespace ASCII bytes")
+        if args.nonce < 0 or args.nonce >= (1 << 64):
+            parser.error("--nonce must be a valid uint64")
+        if args.property_id < 0 or args.property_id >= (1 << 32):
+            parser.error("--property-id must be a valid uint32")
+
+        vault_id_bytes = decode_hex_exact("vault_id", args.vault_id, 32)
+        vk_hash_hex = decode_hex_exact("vk_hash", args.vk_hash, 32).hex() if args.vk_hash else None
+        payouts = canonical_sort_payouts(parse_payouts(args.payouts, args.property_id))
+        payout_commit = compute_payout_commitment(payouts)
+
+        pi_json: Dict[str, Any] = {
+            "version": SLOT01_VERSION,
+            "slot_id": SLOT01_ID,
+            "chain_id": args.chain_id,
+            "vault_id": vault_id_bytes.hex(),
+            "nonce": args.nonce,
+            "payouts": payouts,
+            "payout_commitment": payout_commit.hex(),
+        }
+        if vk_hash_hex is not None:
+            pi_json["vk_hash"] = vk_hash_hex
+        if args.claimed_eval is not None:
+            if args.claimed_eval < 0 or args.claimed_eval >= GOLDILOCKS_MODULUS:
+                parser.error("--claimed-eval must be < Goldilocks modulus")
+            pi_json["claimed_eval"] = args.claimed_eval
+
+        _write_json(args.out_public_inputs, pi_json)
+        summary_out["chain_id"] = args.chain_id
+        summary_out["vault_id"] = vault_id_bytes.hex()
+        summary_out["nonce"] = args.nonce
+        summary_out["payout_commitment"] = payout_commit.hex()
+        summary_out["vk_hash"] = vk_hash_hex
+        summary_out["out_public_inputs"] = os.path.abspath(args.out_public_inputs)
+
+    summary_out["export_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
     print(json.dumps(summary_out, indent=2))
     return 0
 

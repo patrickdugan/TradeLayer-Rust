@@ -189,7 +189,6 @@ pub enum RegistryError {
     ZkRegistryFull,
     DuplicateZkVault,
     UnknownZkVault,
-    AmbiguousZkVaultPrefix,
     InvalidZkVaultSlot(u8),
     InvalidZkVaultNonce { expected: u64, got: u64 },
     InsufficientZkVaultBalance,
@@ -220,9 +219,13 @@ pub struct Registry {
     zk_receipts: Vec<StatementReceipt>,
     /// Statement nullifiers consumed by verified proofs of programs with a statement key.
     zk_statements: BTreeSet<[u8; 32]>,
-    /// Native Slot 0x01 Keccak-WHIR settlement vaults (types 39/40). Empty for chains without
-    /// Slot 0x01 vaults, preserving byte-identical v1..v3 snapshots.
+    /// Native Slot 0x01 Keccak-WHIR settlement vaults (types 39/40). Empty with
+    /// `next_vault_seq_id == 1` for chains without Slot 0x01 vaults, preserving byte-identical
+    /// v1..v3 snapshots.
     zk_slot01_vaults: BTreeMap<[u8; 32], ZkSlot01Vault>,
+    /// Collision-free 1:1 sequential lookup index: `vault_seq_id (1..=u32::MAX) -> vault_id`.
+    zk_slot01_vault_seq_index: BTreeMap<u32, [u8; 32]>,
+    next_vault_seq_id: u32,
     next_whitelist_id: u32,
     next_oracle_id: u32,
     processed: BTreeSet<TxId>,
@@ -245,6 +248,8 @@ impl Registry {
             zk_receipts: Vec::new(),
             zk_statements: BTreeSet::new(),
             zk_slot01_vaults: BTreeMap::new(),
+            zk_slot01_vault_seq_index: BTreeMap::new(),
+            next_vault_seq_id: 1,
             next_whitelist_id: 1,
             next_oracle_id: 1,
             processed: BTreeSet::new(),
