@@ -30,6 +30,7 @@ pub struct EconomicReadBackend<'a> {
     chain: &'a EconomicChain,
     durable_sequence: Option<u64>,
     channels: Option<&'a ChannelsState>,
+    pqsb_channels: Option<&'a crate::pqsb_channel_rollover::PqsbChannelBook>,
 }
 impl<'a> EconomicReadBackend<'a> {
     pub fn from_chain(chain: &'a EconomicChain) -> Result<Self> {
@@ -41,6 +42,7 @@ impl<'a> EconomicReadBackend<'a> {
             chain,
             durable_sequence: None,
             channels: None,
+            pqsb_channels: None,
         })
     }
     pub fn from_durable(owner: &'a DurableEconomicChain) -> Result<Self> {
@@ -55,6 +57,15 @@ impl<'a> EconomicReadBackend<'a> {
     /// own ledger never holds a commit and, without this owner, the reply is empty.
     pub fn with_source_channels(mut self, channels: &'a ChannelsState) -> Self {
         self.channels = Some(channels);
+        self
+    }
+    /// Attaches the PQSB-Legacy channel rollover book so `/tl_getChannelColumn`
+    /// and `/tl_getChannel` surface rotated `withdrawAuthority` bindings.
+    pub fn with_pqsb_channels(
+        mut self,
+        pqsb_channels: &'a crate::pqsb_channel_rollover::PqsbChannelBook,
+    ) -> Self {
+        self.pqsb_channels = Some(pqsb_channels);
         self
     }
     pub fn chain(&self) -> &'a EconomicChain {
@@ -1061,6 +1072,13 @@ impl ServiceBackend for EconomicReadBackend<'_> {
                 use crate::ledger::ChannelSide;
                 args.count(1)?;
                 let channel = args.owner(0)?;
+                if let Some(book) = self.pqsb_channels {
+                    if book.channel(&channel).is_some() {
+                        let json = book.channel_column_view_json(channel.as_str(), None);
+                        return RpcValue::parse(&json)
+                            .map_err(|_| ServiceError::Backend("pqsb_channel_json"));
+                    }
+                }
                 let owner_a = s.ledger().channel_owner(&channel, ChannelSide::A);
                 let owner_b = s.ledger().channel_owner(&channel, ChannelSide::B);
                 if owner_a.is_none() && owner_b.is_none() {
@@ -1119,7 +1137,18 @@ impl ServiceBackend for EconomicReadBackend<'_> {
                     ("channelAtoms", atoms(amount)?),
                 ])
             }
-            "channel.predict_column" => Err(ServiceError::Unavailable("channel_lifecycle_view")),
+            "channel.predict_column" => {
+                if let Some(book) = self.pqsb_channels {
+                    args.count(3)?;
+                    let channel = args.owner(0)?;
+                    let commit_addr = args.owner(1)?;
+                    let json =
+                        book.channel_column_view_json(channel.as_str(), Some(commit_addr.as_str()));
+                    RpcValue::parse(&json).map_err(|_| ServiceError::Backend("pqsb_channel_json"))
+                } else {
+                    Err(ServiceError::Unavailable("channel_lifecycle_view"))
+                }
+            }
             "issuance.intents" | "issuance.prepare_commit" => {
                 Err(ServiceError::Unavailable("issuance_intent_store"))
             }

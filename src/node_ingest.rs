@@ -256,6 +256,9 @@ fn transaction_outputs(raw: &[u8]) -> Option<Vec<(u64, &[u8])>> {
 }
 
 fn output_address(network: AdmissionNetwork, script: &[u8]) -> Option<String> {
+    if crate::pqsb_vault::is_ignored_output_script(script) {
+        return None;
+    }
     if script.len() == 25 && script[..3] == [0x76, 0xa9, 20] && script[23..] == [0x88, 0xac] {
         return Some(sender_address(
             network,
@@ -269,6 +272,12 @@ fn output_address(network: AdmissionNetwork, script: &[u8]) -> Option<String> {
             BitcoinInputTemplate::P2wpkh,
             script[2..].try_into().ok()?,
         ));
+    }
+    if crate::pqsb_vault::is_p2wsh_script(script) {
+        return crate::pqsb_vault::bech32_v0_program_address(network, &script[2..34]);
+    }
+    if let Ok(vault_id) = crate::pqsb_vault::PqsbVaultId::from_bare_script(script) {
+        return Some(vault_id.as_str().to_owned());
     }
     None
 }

@@ -1,0 +1,90 @@
+{
+  "bitcoind_subversion": "/Satoshi:31.1.0/",
+  "negative_tests": {
+    "4_1_ephemeral_key_cannot_withdraw": {
+      "error": "EphemeralKeyCannotWithdraw(\"bcrt1qyvf6qa3ss4d3qg0l5tt3wp3xd7d6vvw5ymeu569mks5x0n7qvh7sjty7zg\")",
+      "status": "PASS"
+    },
+    "4_2_conservation_violation_rejected": {
+      "error": "ConservationViolation { property_id: 1, before: 100000000, after_plus_fee: 100000036 }",
+      "status": "PASS"
+    },
+    "4_3_decoy_vout1_cannot_mutate_withdraw_authority": {
+      "preserved_withdraw_authority": "pqsb1_ddbe352430e27dec94fa47811ad71d2ab3ab3819fdc057040788aa2ddcc37e2f",
+      "status": "PASS"
+    },
+    "4_4_p2a_ref0_collision_rejected": {
+      "error": "ExplicitRefTargetsIgnoredOutput { raw_vout: 0 }",
+      "status": "PASS"
+    },
+    "4_5_second_spend_v2_rejected_all_three_layers": {
+      "consensus_error": "OtsVaultAlreadySpent(\"pqsb1_18e762d339b7a55b8e4df229d1ccd549f5dfe8f34db24bc79da02dcace2d8c19\")",
+      "relay_conflict_error": "relay OTS anti-leak refusal: vault pqsb1_18e762d339b7a55b8e4df229d1ccd549f5dfe8f34db24bc79da02dcace2d8c19 already bound to txid 6af7bb7136791d9e8e356c95f2e9f73870b3a4f517de603c827ee70ac8735572, refusing conflicting txid ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "signer_backup_restore_error": "OTS anti-leak refusal: PQSB vault pqsb1_18e762d339b7a55b8e4df229d1ccd549f5dfe8f34db24bc79da02dcace2d8c19 already consumed (status=SIGNED, purpose=withdraw_prop_1_col_A, outpoint=6084504c23f584035be64f05e5ae9fd4050f6b02bc1598ecf1941a7deb9e2b5b:1, txid=6af7bb7136791d9e8e356c95f2e9f73870b3a4f517de603c827ee70ac8735572)",
+      "status": "PASS"
+    },
+    "4_6_old_v1_ots_reuse_rejected": {
+      "error": "OtsVaultAlreadySpent(\"pqsb1_e6ed691532b728f147609caef8219c4785c5f4cb850ae1f10b45c7be84d11a67\")",
+      "status": "PASS"
+    }
+  },
+  "overall_status": "PASS",
+  "pqsb_level": 124,
+  "pqsb_regtest_D": [
+    58,
+    58,
+    58,
+    58
+  ],
+  "scenarios": {
+    "1_commit_pqsb_v1_to_c1_v2": {
+      "b2_withdraw_authority": "pqsb1_d8ad28cee6cbb317b791ed3a8b85a9cf87af38a7eb9c7b7e9aa01c11082cc3ba",
+      "c1_p2wsh_address": "bcrt1qxwy6hmll6e42wxyzdz5c978epp24vh4sgqhqzuky6uh5h7umwzpshttlrc",
+      "commit_a_bytes": 11809,
+      "commit_a_solve_seconds": 24.389,
+      "commit_a_txid": "6084504c23f584035be64f05e5ae9fd4050f6b02bc1598ecf1941a7deb9e2b5b",
+      "mempool_rejected_nonstandard": "scriptsig-size",
+      "mined_height": 115,
+      "status": "PASS",
+      "v1_vault_id": "pqsb1_e6ed691532b728f147609caef8219c4785c5f4cb850ae1f10b45c7be84d11a67",
+      "v2_withdraw_authority": "pqsb1_18e762d339b7a55b8e4df229d1ccd549f5dfe8f34db24bc79da02dcace2d8c19"
+    },
+    "2_bilateral_rollovers_c1_c2_c3": {
+      "c1_retired": true,
+      "c2_retired": true,
+      "c3_balances_A": {
+        "1": "400000000"
+      },
+      "c3_balances_B": {
+        "1": "595000000"
+      },
+      "c3_withdraw_authority_A_unchanged": "pqsb1_18e762d339b7a55b8e4df229d1ccd549f5dfe8f34db24bc79da02dcace2d8c19",
+      "rollover1_op_return": "tl~11,1,1:-22f6m8",
+      "rollover1_txid_private": "6db4e0ac58e7e2949aaccfe69608af8f18b94a6cff46ff93907a878384fb030e",
+      "rollover2_op_return": "tl~11,2,1:evu4g:-hv05c:2z60w,mldsa44:fe0380a5acd2fcba7a75db3372b224e4b64caecef8f163e49a5f02601d2c8190",
+      "rollover2_txid_public_mempool": "dc39186242c358f90849e3f93102fd48efd783b24622299be1a601b9e74bb50e",
+      "stale_c1_trade_error": "ChannelRetired(\"bcrt1qxwy6hmll6e42wxyzdz5c978epp24vh4sgqhqzuky6uh5h7umwzpshttlrc\")",
+      "status": "PASS"
+    },
+    "3a_cooperative_cold_exit_with_p2a_cpfp": {
+      "cpfp_child_txid": "8cd07ac70e127b2e4ee5bfc1ad61921cbc6e33c8d60f9dd19b2a8ecd268e0d54",
+      "fee_sink_atoms": "5000000",
+      "settled_height": 127,
+      "status": "PASS",
+      "v2_authority": "pqsb1_18e762d339b7a55b8e4df229d1ccd549f5dfe8f34db24bc79da02dcace2d8c19",
+      "v3_available_atoms": "400000000",
+      "v3_credit_target": "pqsb1_322584f6435f05f49524adc28131ed4dc5e7bfb689a97f20e87fefea7210ddfa",
+      "withdraw_height": 120,
+      "withdraw_txid": "6af7bb7136791d9e8e356c95f2e9f73870b3a4f517de603c827ee70ac8735572"
+    },
+    "3b_uncooperative_peer_fallback_cold_exit": {
+      "cpfp_child_txid": "1e6b90c07d381b38ea9bb660879a02bd8ab11c279bfa4d69bf8ed300153c9ee9",
+      "status": "PASS",
+      "vp2_authority": "pqsb1_102df6a03de36d78b36fce0032a2b3bb0a54822a3cd1e25ed2b9ead3ab73a2bd",
+      "vp3_available_atoms": "250000000",
+      "vp3_credit_target": "pqsb1_0211d8d9c6945d9ae86787371cdda1fe60188b1ad16f00eb8c0a7376c1673133",
+      "withdraw_txid": "56c34eed63af81efbbce32b7f80955c50b97471a0003747b07433d093bfd739f"
+    }
+  },
+  "schema": "tl-pqsb-rollover-regtest-report-v1"
+}
