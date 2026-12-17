@@ -516,22 +516,33 @@ impl ZkActivatePayload {
     }
 }
 
-/// Any frame of the type-36 family.
+/// Any binary ZK frame carried under the `"tl"` marker:
+/// - `0x24` (`36`): `ZkVerifyV1` proof verification
+/// - `0x25`: `RegisterZkProgram`
+/// - `0x26`: `ZkVerifyV1` type-36 activation
+/// - `0x27` (`39`): `ZK_VAULT_CREATE` (Slot 0x01 Keccak-WHIR vault lock, 48 bytes)
+/// - `0x28` (`40`): `ZK_SETTLE` (Slot 0x01 Keccak-WHIR batch settlement, 79 bytes compact / 107 bytes full)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ZkNodeFrame {
     Verify(ZkVerifyPayload),
     Register(ZkRegisterPayload),
     Activate(ZkActivatePayload),
+    VaultCreate(crate::zk_slot01::ZkVaultCreatePayload),
+    Settle(crate::zk_slot01::ZkSettlePayload),
 }
 
 impl ZkNodeFrame {
-    /// True when `raw` starts with `"tl"` and one of the three frame bytes.
+    /// True when `raw` starts with `"tl"` and one of the recognized ZK binary frame bytes.
     pub fn is_zk_frame(raw: &[u8]) -> bool {
         raw.len() >= 3
             && &raw[..2] == b"tl"
             && matches!(
                 raw[2],
-                ZK_FRAME_TYPE_BYTE | ZK_REGISTER_FRAME_BYTE | ZK_ACTIVATE_FRAME_BYTE
+                ZK_FRAME_TYPE_BYTE
+                    | ZK_REGISTER_FRAME_BYTE
+                    | ZK_ACTIVATE_FRAME_BYTE
+                    | crate::zk_slot01::ZK_VAULT_CREATE_FRAME_BYTE
+                    | crate::zk_slot01::ZK_SETTLE_FRAME_BYTE
             )
     }
 
@@ -543,6 +554,12 @@ impl ZkNodeFrame {
             ZK_FRAME_TYPE_BYTE => ZkVerifyPayload::decode_frame(raw).map(Self::Verify),
             ZK_REGISTER_FRAME_BYTE => ZkRegisterPayload::decode_frame(raw).map(Self::Register),
             ZK_ACTIVATE_FRAME_BYTE => ZkActivatePayload::decode_frame(raw).map(Self::Activate),
+            crate::zk_slot01::ZK_VAULT_CREATE_FRAME_BYTE => {
+                crate::zk_slot01::ZkVaultCreatePayload::decode_frame(raw).map(Self::VaultCreate)
+            }
+            crate::zk_slot01::ZK_SETTLE_FRAME_BYTE => {
+                crate::zk_slot01::ZkSettlePayload::decode_frame(raw).map(Self::Settle)
+            }
             _ => Err(ZkWireError::NotZkFrame),
         }
     }
@@ -552,6 +569,8 @@ impl ZkNodeFrame {
             Self::Verify(p) => p.encode_frame(),
             Self::Register(p) => p.encode_frame(),
             Self::Activate(p) => p.encode_frame(),
+            Self::VaultCreate(p) => p.encode_frame(),
+            Self::Settle(p) => p.encode_frame(),
         }
     }
 }
@@ -657,6 +676,15 @@ pub trait ZkVerifier {
         public_inputs: &[[u8; 32]],
         proof: &[u8],
     ) -> Result<VerifiedStatement, ZkReject>;
+
+    /// Verifies a native Slot 0x01 Keccak-WHIR settlement (`ZK_SETTLE`) against its sidecar proof
+    /// blob and manifest, returning the canonical sorted dynamic payout vector on success.
+    fn verify_slot01(
+        &self,
+        _request: &crate::zk_slot01::Slot01VerifyRequest,
+    ) -> Result<Vec<crate::zk_slot01::Slot01Payout>, crate::zk_slot01::Slot01Reject> {
+        Err(crate::zk_slot01::Slot01Reject::VerifierUnavailable)
+    }
 }
 
 /// Deterministic test verifier: accepts exactly [`MOCK_PROOF_MAGIC`] under Nova with a nonempty
@@ -713,9 +741,10 @@ pub fn zk_reason_rejected(reason: &ZkRejectReason) -> String {
 /// the block, and writes the verdict into the receipt's reason. Rebuilding a state (checkpoint
 /// verification, rollback) runs every other rule again and takes only the proof math from this
 /// record, so no replay repeats a multi-second verification.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordedZkVerifier {
     verdict: RecordedVerdict,
+    slot01: RecordedSlot01Verdict,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RecordedVerdict {
@@ -724,6 +753,12 @@ enum RecordedVerdict {
     /// The recorded outcome was `StatementMismatch`: the verifier answered with another hash.
     WrongStatement,
     /// The record shows the verifier was not reached; a call now contradicts it.
+    NotReached,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RecordedSlot01Verdict {
+    Settled(String),
+    Reject(crate::zk_slot01::Slot01Reject),
     NotReached,
 }
 impl RecordedZkVerifier {
@@ -743,7 +778,15 @@ impl RecordedZkVerifier {
             .find(|r| reason == zk_reason_rejected(&ZkRejectReason::Verifier(*r)))
             .map_or(RecordedVerdict::NotReached, RecordedVerdict::Reject)
         };
-        Self { verdict }
+        let slot01 = if reason.starts_with(crate::zk_slot01::ZK_SLOT01_SETTLED_PREFIX) {
+            RecordedSlot01Verdict::Settled(reason.to_owned())
+        } else if let Some(tag) = reason.strip_prefix(crate::zk_slot01::ZK_SLOT01_REJECTED_PREFIX) {
+            crate::zk_slot01::Slot01Reject::from_tag(tag)
+                .map_or(RecordedSlot01Verdict::NotReached, RecordedSlot01Verdict::Reject)
+        } else {
+            RecordedSlot01Verdict::NotReached
+        };
+        Self { verdict, slot01 }
     }
 }
 impl ZkVerifier for RecordedZkVerifier {
@@ -764,6 +807,29 @@ impl ZkVerifier for RecordedZkVerifier {
                 public_inputs_hash: [0; 32],
             }),
             RecordedVerdict::NotReached => Err(ZkReject::MalformedProof),
+        }
+    }
+
+    fn verify_slot01(
+        &self,
+        request: &crate::zk_slot01::Slot01VerifyRequest,
+    ) -> Result<Vec<crate::zk_slot01::Slot01Payout>, crate::zk_slot01::Slot01Reject> {
+        use crate::zk_slot01::{
+            checked_payout_total, compute_payout_commitment, decode_settled_reason, Slot01Reject,
+        };
+        match &self.slot01 {
+            RecordedSlot01Verdict::Settled(reason) => {
+                let payouts = decode_settled_reason(reason, request.property_id)
+                    .ok_or(Slot01Reject::MalformedManifest)?;
+                checked_payout_total(&payouts, request.property_id, request.vault_balance)?;
+                let computed = compute_payout_commitment(&payouts)?;
+                if computed != request.payout_commitment {
+                    return Err(Slot01Reject::PayoutCommitmentMismatch);
+                }
+                Ok(payouts)
+            }
+            RecordedSlot01Verdict::Reject(reject) => Err(*reject),
+            RecordedSlot01Verdict::NotReached => Err(Slot01Reject::VerifierUnavailable),
         }
     }
 }

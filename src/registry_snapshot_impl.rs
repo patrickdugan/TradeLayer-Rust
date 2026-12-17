@@ -9,6 +9,9 @@ const REGISTRY_MAGIC_ZK: &[u8; 5] = b"TLRG\x02";
 /// Written only when some type-36 program carries z0 pins or a statement key: the v2 body plus each
 /// program's extension and the consumed statement keys. v2 bytes stay unchanged otherwise.
 const REGISTRY_MAGIC_ZK_EXT: &[u8; 5] = b"TLRG\x03";
+/// Written only when one or more Slot 0x01 Keccak-WHIR vaults exist (`zk_slot01_vaults` nonempty).
+/// Earlier v1/v2/v3 bytes stay byte-identical when no Slot 0x01 vaults exist.
+const REGISTRY_MAGIC_ZK_SLOT01: &[u8; 5] = b"TLRG\x04";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RegistrySnapshotError {
@@ -153,8 +156,11 @@ impl Registry {
     }
 
     pub fn snapshot_bytes(&self) -> Result<Vec<u8>, RegistrySnapshotError> {
+        let has_slot01 = !self.zk_slot01_vaults.is_empty();
         let zk_extended = self.zk_fee.is_some() && self.zk_extended();
-        let mut out = if zk_extended {
+        let mut out = if has_slot01 {
+            REGISTRY_MAGIC_ZK_SLOT01.to_vec()
+        } else if zk_extended {
             REGISTRY_MAGIC_ZK_EXT.to_vec()
         } else if self.zk_fee.is_some() {
             REGISTRY_MAGIC_ZK.to_vec()
@@ -208,7 +214,15 @@ impl Registry {
         for id in &self.processed {
             out.extend_from_slice(&id.as_bytes());
         }
-        if self.zk_fee.is_some() {
+        if has_slot01 {
+            if self.zk_fee.is_some() {
+                out.push(1);
+                self.put_zk_section(&mut out, true)?;
+            } else {
+                out.push(0);
+            }
+            self.put_slot01_vaults(&mut out)?;
+        } else if self.zk_fee.is_some() {
             self.put_zk_section(&mut out, zk_extended)?;
         }
         with_crc(out).map_err(|_| err("registry snapshot too large"))
@@ -225,12 +239,14 @@ impl Registry {
         let magic = r
             .fixed::<5>()
             .map_err(|_| err("registry magic truncated"))?;
-        let (zk, zk_extended) = if magic == *REGISTRY_MAGIC_ZK_EXT {
-            (true, true)
+        let (zk, zk_extended, has_slot01) = if magic == *REGISTRY_MAGIC_ZK_SLOT01 {
+            (false, false, true)
+        } else if magic == *REGISTRY_MAGIC_ZK_EXT {
+            (true, true, false)
         } else if magic == *REGISTRY_MAGIC_ZK {
-            (true, false)
+            (true, false, false)
         } else if magic == *REGISTRY_MAGIC {
-            (false, false)
+            (false, false, false)
         } else {
             return Err(err("wrong registry magic"));
         };
@@ -323,7 +339,12 @@ impl Registry {
                 return Err(err("duplicate processed id"));
             }
         }
-        if zk {
+        if has_slot01 {
+            if read_flag(&mut r)? {
+                state.read_zk_section(&mut r, true)?;
+            }
+            state.read_slot01_vaults(&mut r)?;
+        } else if zk {
             state.read_zk_section(&mut r, zk_extended)?;
             // v3 exactly when some program is extended, so each state has one encoding.
             if zk_extended != state.zk_extended() {

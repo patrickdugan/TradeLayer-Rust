@@ -455,6 +455,49 @@ impl SpotExchange {
         Ok(())
     }
 
+    /// Private Slot 0x01 vault escrow custody leg (`~zkv:<vault_id_hex>`).
+    /// Exactly one endpoint must be a `~zkv:` escrow account and the other a normal non-`~`
+    /// account. Does not set `clearing_activity`; `JointProtocolState` reconciles every `~zkv:`
+    /// balance 1:1 against `Registry::zk_slot01_vaults`.
+    pub(crate) fn apply_zk_vault_transfer_unverified(
+        &mut self,
+        txid: TxId,
+        property: PropertyId,
+        from: AccountId,
+        to: AccountId,
+        amount_atoms: u128,
+    ) -> Result<(), SpotError> {
+        let zkv_from = from
+            .as_str()
+            .starts_with(crate::zk_slot01::ZK_VAULT_ACCOUNT_PREFIX);
+        let zkv_to = to
+            .as_str()
+            .starts_with(crate::zk_slot01::ZK_VAULT_ACCOUNT_PREFIX);
+        if amount_atoms == 0
+            || zkv_from == zkv_to
+            || (from.as_str().starts_with('~') && !zkv_from)
+            || (to.as_str().starts_with('~') && !zkv_to)
+        {
+            return Err(SpotError::ReservedAccount);
+        }
+        if self.seen.contains(&txid) || self.ledger.is_processed(txid) {
+            return Err(SpotError::Replay(txid));
+        }
+        let mut staged = self.clone();
+        staged.ledger.apply(
+            txid,
+            Operation::Transfer {
+                id: property,
+                from,
+                to,
+                amount_atoms,
+            },
+        )?;
+        staged.verify_reserves()?;
+        *self = staged;
+        Ok(())
+    }
+
     /// One internal leg of the combined-economic owner. The owner's sequence
     /// high-water mark identifies the leg, so the leg leaves no replay marker
     /// and `leg` consults no replay set; the reserved-account rules are those
@@ -895,6 +938,9 @@ impl SpotExchange {
             .iter()
             .any(|(_, account, _)| {
                 !(account.as_str().starts_with(ESCROW_PREFIX)
+                    || account
+                        .as_str()
+                        .starts_with(crate::zk_slot01::ZK_VAULT_ACCOUNT_PREFIX)
                     || (self.native_policy.is_some() && account.as_str().starts_with("~native:")))
             })
         {

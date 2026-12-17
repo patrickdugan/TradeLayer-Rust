@@ -337,10 +337,10 @@ fn register_and_activate_frames_round_trip_and_reject_malformed_input() {
         longer.push(0);
         assert!(ZkNodeFrame::decode(&longer).is_err());
     }
-    // Wrong marker, wrong frame byte, oversized key.
+    // Wrong marker, wrong frame byte (0x27/0x28 are now Slot 0x01 VaultCreate/Settle), oversized key.
     assert_eq!(ZkNodeFrame::decode(b"xx\x25"), Err(ZkWireError::NotZkFrame));
     assert_eq!(
-        ZkNodeFrame::decode(b"tl\x27abc"),
+        ZkNodeFrame::decode(b"tl\x29abc"),
         Err(ZkWireError::NotZkFrame)
     );
     let mut huge = register.clone();

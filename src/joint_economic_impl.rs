@@ -42,6 +42,9 @@ impl JointProtocolState {
             .any(|(_, account, _)| {
                 !(account.as_str().starts_with("~spot:")
                     || account.as_str().starts_with("~econ:")
+                    || account
+                        .as_str()
+                        .starts_with(crate::zk_slot01::ZK_VAULT_ACCOUNT_PREFIX)
                     || (self.native_policy().is_some() && account.as_str().starts_with("~native:")))
             })
         {

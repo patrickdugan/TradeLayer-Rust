@@ -411,6 +411,232 @@ impl Registry {
                 .zk_receipts
                 .windows(2)
                 .all(|w| w[0].height <= w[1].height)
+            && self.zk_slot01_vaults.values().all(|v| {
+                v.created_height <= latest
+                    && v.last_settle_height
+                        .is_none_or(|h| h >= v.created_height && h <= latest)
+            })
+    }
+
+    // -----------------------------------------------------------------------
+    // Native Slot 0x01 Keccak-WHIR Vaults (Types 39/40)
+    // -----------------------------------------------------------------------
+
+    pub fn zk_slot01_vault(&self, vault_id: &[u8; 32]) -> Option<&crate::zk_slot01::ZkSlot01Vault> {
+        self.zk_slot01_vaults.get(vault_id)
+    }
+
+    pub fn zk_slot01_vaults(&self) -> &BTreeMap<[u8; 32], crate::zk_slot01::ZkSlot01Vault> {
+        &self.zk_slot01_vaults
+    }
+
+    pub fn zk_slot01_vault_count(&self) -> usize {
+        self.zk_slot01_vaults.len()
+    }
+
+    pub fn has_zk_slot01_vaults(&self) -> bool {
+        !self.zk_slot01_vaults.is_empty()
+    }
+
+    /// Resolves either a full 32-byte `vault_id` or a compact 4-byte prefix unambiguously against
+    /// the vault registry. Fails closed with `AmbiguousPrefix` if two vaults share a 4-byte prefix.
+    pub fn resolve_zk_slot01_vault(
+        &self,
+        reference: &crate::zk_slot01::VaultIdRef,
+    ) -> Result<&crate::zk_slot01::ZkSlot01Vault, crate::zk_slot01::Slot01VaultLookupError> {
+        use crate::zk_slot01::{Slot01VaultLookupError, VaultIdRef};
+        match reference {
+            VaultIdRef::Full(id) => self
+                .zk_slot01_vaults
+                .get(id)
+                .ok_or(Slot01VaultLookupError::NotFound),
+            VaultIdRef::Prefix(prefix) => {
+                let mut lo = [0u8; 32];
+                let mut hi = [0xffu8; 32];
+                lo[..4].copy_from_slice(prefix);
+                hi[..4].copy_from_slice(prefix);
+                let mut iter = self.zk_slot01_vaults.range(lo..=hi);
+                let Some((_, first)) = iter.next() else {
+                    return Err(Slot01VaultLookupError::NotFound);
+                };
+                if iter.next().is_some() {
+                    return Err(Slot01VaultLookupError::AmbiguousPrefix);
+                }
+                Ok(first)
+            }
+        }
+    }
+
+    /// Records a newly locked Slot 0x01 vault (`ZK_VAULT_CREATE`, type 39).
+    /// Caller must have already transferred `vault.balance` from `vault.creator` into
+    /// `~zkv:<vault_id_hex>` on a staged clone.
+    pub(crate) fn record_zk_slot01_vault_create(
+        &mut self,
+        txid: TxId,
+        height: u64,
+        vault: crate::zk_slot01::ZkSlot01Vault,
+    ) -> Result<(), RegistryError> {
+        if self.zk_fee.is_none() {
+            return Err(RegistryError::ZkVerifyDisabled);
+        }
+        if height == 0 {
+            return Err(RegistryError::InvalidHeight);
+        }
+        if self.last_height.is_some_and(|prior| height < prior) {
+            return Err(RegistryError::HeightRegression);
+        }
+        if self.processed.contains(&txid) {
+            return Err(RegistryError::Replay(txid));
+        }
+        if vault.slot_id != crate::zk_slot01::SLOT01_ID {
+            return Err(RegistryError::InvalidZkVaultSlot(vault.slot_id));
+        }
+        if vault.creator.as_str().starts_with('~')
+            || vault.balance == 0
+            || vault.nonce != 0
+            || vault.created_height != height
+            || vault.last_settle_height.is_some()
+        {
+            return Err(RegistryError::InvalidField("zk slot01 vault"));
+        }
+        if self.zk_slot01_vaults.contains_key(&vault.vault_id) {
+            return Err(RegistryError::DuplicateZkVault);
+        }
+        if self.zk_slot01_vaults.len() >= crate::zk_slot01::MAX_SLOT01_VAULTS {
+            return Err(RegistryError::ZkRegistryFull);
+        }
+        self.processed.insert(txid);
+        self.last_height = Some(height);
+        self.zk_slot01_vaults.insert(vault.vault_id, vault);
+        Ok(())
+    }
+
+    /// Records a verified Slot 0x01 settlement (`ZK_SETTLE`, type 40): deducts `total_payout`
+    /// from `vault.balance` and increments `vault.nonce` to `nonce`.
+    pub(crate) fn record_zk_slot01_vault_settle(
+        &mut self,
+        txid: TxId,
+        height: u64,
+        vault_id: [u8; 32],
+        nonce: u64,
+        total_payout: u64,
+    ) -> Result<(), RegistryError> {
+        if self.zk_fee.is_none() {
+            return Err(RegistryError::ZkVerifyDisabled);
+        }
+        if height == 0 {
+            return Err(RegistryError::InvalidHeight);
+        }
+        if self.last_height.is_some_and(|prior| height < prior) {
+            return Err(RegistryError::HeightRegression);
+        }
+        if self.processed.contains(&txid) {
+            return Err(RegistryError::Replay(txid));
+        }
+        if total_payout == 0 {
+            return Err(RegistryError::InvalidField("zk slot01 total payout"));
+        }
+        let vault = self
+            .zk_slot01_vaults
+            .get_mut(&vault_id)
+            .ok_or(RegistryError::UnknownZkVault)?;
+        if vault.slot_id != crate::zk_slot01::SLOT01_ID {
+            return Err(RegistryError::InvalidZkVaultSlot(vault.slot_id));
+        }
+        let expected_nonce = vault
+            .nonce
+            .checked_add(1)
+            .ok_or(RegistryError::IdExhausted)?;
+        if nonce != expected_nonce {
+            return Err(RegistryError::InvalidZkVaultNonce {
+                expected: expected_nonce,
+                got: nonce,
+            });
+        }
+        let remaining = vault
+            .balance
+            .checked_sub(total_payout)
+            .ok_or(RegistryError::InsufficientZkVaultBalance)?;
+        if height < vault.created_height {
+            return Err(RegistryError::HeightRegression);
+        }
+        vault.balance = remaining;
+        vault.nonce = nonce;
+        vault.last_settle_height = Some(height);
+        self.processed.insert(txid);
+        self.last_height = Some(height);
+        Ok(())
+    }
+
+    pub(super) fn put_slot01_vaults(&self, out: &mut Vec<u8>) -> Result<(), RegistrySnapshotError> {
+        put_u32(out, self.zk_slot01_vaults.len())?;
+        for v in self.zk_slot01_vaults.values() {
+            out.extend_from_slice(&v.vault_id);
+            put_account(out, &v.creator)?;
+            out.extend_from_slice(&v.property_id.get().to_be_bytes());
+            out.extend_from_slice(&v.balance.to_be_bytes());
+            out.extend_from_slice(&v.nonce.to_be_bytes());
+            out.push(v.slot_id);
+            out.extend_from_slice(&v.vk_hash);
+            out.extend_from_slice(&v.created_height.to_be_bytes());
+            put_optional_height(out, v.last_settle_height);
+        }
+        Ok(())
+    }
+
+    pub(super) fn read_slot01_vaults(
+        &mut self,
+        r: &mut Cursor<'_>,
+    ) -> Result<(), RegistrySnapshotError> {
+        let count = read_count(r)?;
+        if count == 0 || count > crate::zk_slot01::MAX_SLOT01_VAULTS {
+            return Err(err("zk slot01 vault count"));
+        }
+        let mut last_id: Option<[u8; 32]> = None;
+        for _ in 0..count {
+            let vault_id = r.fixed::<32>().map_err(|_| err("zk slot01 vault id"))?;
+            if last_id.is_some_and(|prior| prior >= vault_id) {
+                return Err(err("noncanonical zk slot01 vaults"));
+            }
+            let creator = read_account(r)?;
+            if creator.as_str().starts_with('~') {
+                return Err(err("reserved zk slot01 vault creator"));
+            }
+            let property_id =
+                PropertyId::try_from(r.u32().map_err(|_| err("zk slot01 property"))?)
+                    .map_err(|_| err("zk slot01 property"))?;
+            let balance = r.u64().map_err(|_| err("zk slot01 balance"))?;
+            let nonce = r.u64().map_err(|_| err("zk slot01 nonce"))?;
+            let slot_id = r.u8().map_err(|_| err("zk slot01 slot id"))?;
+            if slot_id != crate::zk_slot01::SLOT01_ID {
+                return Err(err("invalid zk slot01 slot id"));
+            }
+            let vk_hash = r.fixed::<32>().map_err(|_| err("zk slot01 vk hash"))?;
+            let created_height = r.u64().map_err(|_| err("zk slot01 created height"))?;
+            let last_settle_height = read_optional_height(r)?;
+            if created_height == 0
+                || (nonce > 0) != last_settle_height.is_some()
+                || last_settle_height.is_some_and(|h| h < created_height)
+            {
+                return Err(err("invalid zk slot01 vault history"));
+            }
+            self.zk_slot01_vaults.insert(
+                vault_id,
+                crate::zk_slot01::ZkSlot01Vault {
+                    vault_id,
+                    creator,
+                    property_id,
+                    balance,
+                    nonce,
+                    slot_id,
+                    vk_hash,
+                    created_height,
+                    last_settle_height,
+                },
+            );
+            last_id = Some(vault_id);
+        }
+        Ok(())
     }
 }
 

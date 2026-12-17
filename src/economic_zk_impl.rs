@@ -106,11 +106,12 @@ impl EconomicBlockStage {
                 )
                 .map(|outcome| match outcome {
                     ZkOutcome::Verified(_) => {
-                        (SourceDisposition::Applied, ZK_REASON_VERIFIED.into())
+                        (SourceDisposition::Applied, ZK_REASON_VERIFIED.into(), true)
                     }
                     ZkOutcome::Rejected(reason) => (
                         SourceDisposition::EconomicRejected,
                         zk_reason_rejected(&reason),
+                        true,
                     ),
                 }),
             ZkNodeFrame::Register(payload) => {
@@ -126,7 +127,7 @@ impl EconomicBlockStage {
                             operation: JointOperation::Registry(action),
                         },
                     )
-                    .map(|()| (SourceDisposition::Applied, "zk:registered".to_owned()))
+                    .map(|()| (SourceDisposition::Applied, "zk:registered".to_owned(), true))
             }
             ZkNodeFrame::Activate(payload) => joint
                 .apply_one_for_economic_unverified(
@@ -137,13 +138,43 @@ impl EconomicBlockStage {
                         operation: JointOperation::Registry(payload.into_action()),
                     },
                 )
-                .map(|()| (SourceDisposition::Applied, "zk:activated".to_owned())),
+                .map(|()| (SourceDisposition::Applied, "zk:activated".to_owned(), true)),
+            ZkNodeFrame::VaultCreate(payload) => {
+                let vout = extract_zk_carrier_vout(&tx.reference);
+                joint
+                    .apply_zk_slot01_vault_create_for_economic_unverified(
+                        height, tx.txid, vout, actor, &payload,
+                    )
+                    .map(|vault_id| {
+                        (
+                            SourceDisposition::Applied,
+                            crate::zk_slot01::slot01_reason_vault_created(&vault_id),
+                            true,
+                        )
+                    })
+            }
+            ZkNodeFrame::Settle(payload) => joint
+                .apply_zk_slot01_settle_for_economic_unverified(height, tx.txid, &payload, verifier)
+                .map(|outcome| match outcome {
+                    Ok(payouts) => {
+                        let reason = crate::zk_slot01::encode_settled_reason(&payouts)
+                            .expect("validated before commit");
+                        (SourceDisposition::Applied, reason, true)
+                    }
+                    Err(reject) => (
+                        SourceDisposition::EconomicRejected,
+                        crate::zk_slot01::slot01_reason_rejected(reject),
+                        false,
+                    ),
+                }),
         };
         match applied {
-            Ok(result) => {
-                self.state.joint = joint;
-                *budget = trial;
-                result
+            Ok((disposition, reason, commit)) => {
+                if commit {
+                    self.state.joint = joint;
+                    *budget = trial;
+                }
+                (disposition, reason)
             }
             Err(error) => (
                 SourceDisposition::EconomicRejected,
@@ -151,4 +182,20 @@ impl EconomicBlockStage {
             ),
         }
     }
+}
+
+fn extract_zk_carrier_vout(reference: &SourceValue) -> u32 {
+    if let SourceValue::Object(entries) = reference {
+        for (key, value) in entries {
+            if key == "vout" {
+                if let SourceValue::Number(bits) = value {
+                    let v = f64::from_bits(*bits);
+                    if v.is_finite() && v >= 0.0 && v <= f64::from(u32::MAX) && v.fract() == 0.0 {
+                        return v as u32;
+                    }
+                }
+            }
+        }
+    }
+    0
 }

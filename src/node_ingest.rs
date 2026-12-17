@@ -305,7 +305,13 @@ fn source_transaction(
         && payload.format == CarrierFormat::LegacyAscii
         && ZkNodeFrame::is_zk_frame(&payload.payload)
     {
-        return zk_transaction(*txid, *position, &sender.address, &payload.payload);
+        return zk_transaction(
+            *txid,
+            *position,
+            payload.vout,
+            &sender.address,
+            &payload.payload,
+        );
     }
     if payload.format != CarrierFormat::LegacyAscii || !payload.payload.starts_with(b"tl") {
         return None;
@@ -341,28 +347,82 @@ fn source_transaction(
     })
 }
 
-/// The source-runner row of an authenticated `ZkVerifyV1` frame: the position, the display-order
-/// txid and the admitted sender, with the frame in hex behind `ZK_ROW_PREFIX`. A frame that does
-/// not decode, or that is too large for a retained row, has no row.
+/// The source-runner row of an authenticated ZK frame: the position, the display-order
+/// txid and the admitted sender, with the frame in hex behind `ZK_ROW_PREFIX`. Slot 0x01
+/// vault frames (`0x27`/`0x28`) also record the OP_RETURN carrier `vout` in `reference` so
+/// `vault_id = keccak256(txid || vout || sender || property_id)` is bound to the exact output.
 fn zk_transaction(
     txid: [u8; 32],
     position: u32,
+    vout: u32,
     sender: &str,
     frame: &[u8],
 ) -> Option<SourceTransaction> {
-    if frame.len() > MAX_ZK_NODE_FRAME_BYTES || ZkNodeFrame::decode(frame).is_err() {
+    if frame.len() > MAX_ZK_NODE_FRAME_BYTES {
         return None;
     }
+    let decoded = ZkNodeFrame::decode(frame).ok()?;
+    let reference = match decoded {
+        ZkNodeFrame::VaultCreate(_) | ZkNodeFrame::Settle(_) => {
+            SourceValue::Object(vec![("vout".to_owned(), number(vout as f64))])
+        }
+        ZkNodeFrame::Verify(_) | ZkNodeFrame::Register(_) | ZkNodeFrame::Activate(_) => {
+            SourceValue::Array(Vec::new())
+        }
+    };
     Some(SourceTransaction {
         position,
         txid: TxId::from_bytes(txid),
         payload: zk_row_payload(frame),
         marker: SourceValue::String("tl".into()),
         sender: SourceValue::String(sender.to_owned()),
-        reference: SourceValue::Array(Vec::new()),
+        reference,
         sender_amount: number(0.0),
         reference_amount: number(0.0),
     })
+}
+
+/// Admits one raw Bitcoin block and converts its authenticated candidates into `SourceTransaction`
+/// rows (including binary ZK and Slot 0x01 vault frames when `zk_frames` is true).
+pub fn admit_raw_block_source_transactions<S: ParentOutputSource + ?Sized>(
+    raw_block: &[u8],
+    context: &AdmissionContext,
+    source: &mut S,
+    zk_frames: bool,
+) -> core::result::Result<(Vec<SourceTransaction>, Vec<CandidateOutcome>), AdmissionError> {
+    let outcomes = admit_block_with_zk_frames(raw_block, context, source, zk_frames)?;
+    let mut transactions = Vec::new();
+    if outcomes.iter().any(CandidateOutcome::is_authenticated) {
+        let relation = inspect_bitcoin_witness_binding(
+            raw_block,
+            ExpectedWitnessBlock {
+                tip: Tip {
+                    height: context.height,
+                    id: context.block,
+                },
+                parent: context.parent,
+                rules: context.rules,
+            },
+        )
+        .map_err(AdmissionError::Witness)?;
+        for outcome in &outcomes {
+            if !outcome.is_authenticated() {
+                continue;
+            }
+            let raw = relation
+                .raw_transaction(outcome.position() as usize)
+                .ok_or(AdmissionError::Transaction(
+                    crate::read_only::ScanError::Truncated,
+                ))?;
+            let outputs = transaction_outputs(raw).ok_or(AdmissionError::Transaction(
+                crate::read_only::ScanError::Truncated,
+            ))?;
+            if let Some(row) = source_transaction(context.network, outcome, &outputs, zk_frames) {
+                transactions.push(row);
+            }
+        }
+    }
+    Ok((transactions, outcomes))
 }
 
 /// Proof verification for the node: the verifier `NodeIngest` hands to the economic chain.

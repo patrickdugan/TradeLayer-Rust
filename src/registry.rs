@@ -7,6 +7,7 @@
 //! This module is not integrated with live chain consensus or the Rust ledger.
 
 use crate::ledger::{AccountId, TxId};
+use crate::zk_slot01::ZkSlot01Vault;
 use crate::zk_verify::{
     StatementReceipt, ZkEffect, ZkFeePolicy, ZkProgram, ZkProgramExt, ZkSystem, ZK_TX_TYPE,
 };
@@ -186,6 +187,12 @@ pub enum RegistryError {
     ZkSystemReserved,
     ZkProgramIdMismatch,
     ZkRegistryFull,
+    DuplicateZkVault,
+    UnknownZkVault,
+    AmbiguousZkVaultPrefix,
+    InvalidZkVaultSlot(u8),
+    InvalidZkVaultNonce { expected: u64, got: u64 },
+    InsufficientZkVaultBalance,
 }
 
 impl core::fmt::Display for RegistryError {
@@ -213,6 +220,9 @@ pub struct Registry {
     zk_receipts: Vec<StatementReceipt>,
     /// Statement nullifiers consumed by verified proofs of programs with a statement key.
     zk_statements: BTreeSet<[u8; 32]>,
+    /// Native Slot 0x01 Keccak-WHIR settlement vaults (types 39/40). Empty for chains without
+    /// Slot 0x01 vaults, preserving byte-identical v1..v3 snapshots.
+    zk_slot01_vaults: BTreeMap<[u8; 32], ZkSlot01Vault>,
     next_whitelist_id: u32,
     next_oracle_id: u32,
     processed: BTreeSet<TxId>,
@@ -234,6 +244,7 @@ impl Registry {
             zk_programs: BTreeMap::new(),
             zk_receipts: Vec::new(),
             zk_statements: BTreeSet::new(),
+            zk_slot01_vaults: BTreeMap::new(),
             next_whitelist_id: 1,
             next_oracle_id: 1,
             processed: BTreeSet::new(),

@@ -578,6 +578,217 @@ impl JointProtocolState {
         Ok(outcome)
     }
 
+    /// Applies one `ZK_VAULT_CREATE` (type 39, Slot 0x01) transaction on the economic owner's
+    /// staged block. Atomically locks `payload.amount` of `payload.property_id` from `actor` into
+    /// `~zkv:<vault_id_hex>` and records the vault in `Registry`.
+    pub(crate) fn apply_zk_slot01_vault_create_for_economic_unverified(
+        &mut self,
+        height: u64,
+        txid: TxId,
+        vout: u32,
+        actor: AccountId,
+        payload: &crate::zk_slot01::ZkVaultCreatePayload,
+    ) -> Result<[u8; 32], JointError> {
+        use crate::zk_slot01::{compute_vault_id, vault_escrow_account, ZkSlot01Vault, SLOT01_ID};
+        self.check_economic_pending_height(height)?;
+        self.check_new_input_unverified(height, txid)?;
+        if self.registry.zk_policy().is_none() {
+            return Err(JointError::Registry(RegistryError::ZkVerifyDisabled));
+        }
+        if payload.slot_id != SLOT01_ID {
+            return Err(JointError::Registry(RegistryError::InvalidZkVaultSlot(
+                payload.slot_id,
+            )));
+        }
+        if payload.amount == 0 {
+            return Err(JointError::Registry(RegistryError::InvalidField(
+                "zk slot01 amount",
+            )));
+        }
+        if actor.as_str().starts_with('~') {
+            return Err(JointError::Spot(SpotError::ReservedAccount));
+        }
+        let property_id = PropertyId::try_from(payload.property_id)
+            .map_err(|_| JointError::Registry(RegistryError::InvalidField("zk slot01 property")))?;
+        let vault_id = compute_vault_id(txid, vout, &actor, property_id);
+        let vault_account = vault_escrow_account(&vault_id).map_err(SpotError::Ledger)?;
+
+        let mut preimage = b"TradeLayer/ZkVaultLock/v1/".to_vec();
+        preimage.extend_from_slice(&txid.as_bytes());
+        let lock_txid = TxId::from_bytes(crate::hash256::sha256(&preimage));
+        if lock_txid == txid || self.global_input_ids.contains(&lock_txid) {
+            return Err(JointError::Replay(lock_txid));
+        }
+        if self
+            .global_input_ids
+            .len()
+            .saturating_add(self.system_epoch_ids.len())
+            .saturating_add(2)
+            > MAX_JOINT_REPLAY_MARKERS
+        {
+            return Err(JointError::ReplayLimit);
+        }
+
+        let mut staged = self.clone();
+        staged.spot.apply_zk_vault_transfer_unverified(
+            lock_txid,
+            property_id,
+            actor.clone(),
+            vault_account,
+            u128::from(payload.amount),
+        )?;
+        staged.registry.record_zk_slot01_vault_create(
+            txid,
+            height,
+            ZkSlot01Vault {
+                vault_id,
+                creator: actor,
+                property_id,
+                balance: payload.amount,
+                nonce: 0,
+                slot_id: payload.slot_id,
+                vk_hash: payload.vk_hash,
+                created_height: height,
+                last_settle_height: None,
+            },
+        )?;
+        staged.ledger_input_ids.insert(lock_txid);
+        staged.global_input_ids.insert(lock_txid);
+        staged.global_input_ids.insert(txid);
+        staged.economic_pending_height = Some(height);
+        *self = staged;
+        Ok(vault_id)
+    }
+
+    /// Applies one `ZK_SETTLE` (type 40, Slot 0x01) transaction on the economic owner's staged
+    /// block. Validates vault existence, slot 0x01, monotonic `nonce == vault.nonce + 1`, sidecar
+    /// proof hash, canonical payout commitment, and `verifier.verify_slot01`. Any failure leaves
+    /// `self` completely untouched (deterministic no-op).
+    pub(crate) fn apply_zk_slot01_settle_for_economic_unverified(
+        &mut self,
+        height: u64,
+        txid: TxId,
+        payload: &crate::zk_slot01::ZkSettlePayload,
+        verifier: &dyn ZkVerifier,
+    ) -> Result<Result<Vec<crate::zk_slot01::Slot01Payout>, crate::zk_slot01::Slot01Reject>, JointError>
+    {
+        use crate::zk_slot01::{
+            canonical_sort_payouts, checked_payout_total, compute_payout_commitment,
+            encode_settled_reason, vault_escrow_account, Slot01Reject, Slot01VaultLookupError,
+            Slot01VerifyRequest, SLOT01_ID,
+        };
+        self.check_economic_pending_height(height)?;
+        self.check_new_input_unverified(height, txid)?;
+        if self.registry.zk_policy().is_none() {
+            return Err(JointError::Registry(RegistryError::ZkVerifyDisabled));
+        }
+        let vault = self
+            .registry
+            .resolve_zk_slot01_vault(&payload.vault_id)
+            .map_err(|err| match err {
+                Slot01VaultLookupError::NotFound => {
+                    JointError::Registry(RegistryError::UnknownZkVault)
+                }
+                Slot01VaultLookupError::AmbiguousPrefix => {
+                    JointError::Registry(RegistryError::AmbiguousZkVaultPrefix)
+                }
+            })?
+            .clone();
+        if vault.slot_id != SLOT01_ID {
+            return Err(JointError::Registry(RegistryError::InvalidZkVaultSlot(
+                vault.slot_id,
+            )));
+        }
+        let expected_nonce = vault
+            .nonce
+            .checked_add(1)
+            .ok_or(JointError::Registry(RegistryError::IdExhausted))?;
+        if payload.nonce != expected_nonce {
+            return Err(JointError::Registry(RegistryError::InvalidZkVaultNonce {
+                expected: expected_nonce,
+                got: payload.nonce,
+            }));
+        }
+        if vault.balance == 0 {
+            return Err(JointError::Registry(
+                RegistryError::InsufficientZkVaultBalance,
+            ));
+        }
+
+        let request = Slot01VerifyRequest {
+            vault_id: vault.vault_id,
+            property_id: vault.property_id,
+            vault_balance: vault.balance,
+            nonce: payload.nonce,
+            vk_hash: vault.vk_hash,
+            proof_hash: payload.proof_hash,
+            payout_commitment: payload.payout_commitment,
+        };
+        let mut payouts = match verifier.verify_slot01(&request) {
+            Ok(payouts) => payouts,
+            Err(reject) => return Ok(Err(reject)),
+        };
+
+        // Defense-in-depth consensus re-check of verifier-returned payouts.
+        canonical_sort_payouts(&mut payouts);
+        let total = match checked_payout_total(&payouts, vault.property_id, vault.balance) {
+            Ok(total) => total,
+            Err(reject) => return Ok(Err(reject)),
+        };
+        match compute_payout_commitment(&payouts) {
+            Ok(computed) if computed == payload.payout_commitment => {}
+            Ok(_) => return Ok(Err(Slot01Reject::PayoutCommitmentMismatch)),
+            Err(reject) => return Ok(Err(reject)),
+        }
+        if let Err(reject) = encode_settled_reason(&payouts) {
+            return Ok(Err(reject));
+        }
+
+        if self
+            .global_input_ids
+            .len()
+            .saturating_add(self.system_epoch_ids.len())
+            .saturating_add(payouts.len())
+            .saturating_add(1)
+            > MAX_JOINT_REPLAY_MARKERS
+        {
+            return Err(JointError::ReplayLimit);
+        }
+
+        let vault_account = vault_escrow_account(&vault.vault_id).map_err(SpotError::Ledger)?;
+        let mut staged = self.clone();
+        for (idx, payout) in payouts.iter().enumerate() {
+            let leg_idx = u32::try_from(idx).map_err(|_| JointError::ReplayLimit)?;
+            let mut preimage = b"TradeLayer/ZkSettleLeg/v1/".to_vec();
+            preimage.extend_from_slice(&txid.as_bytes());
+            preimage.extend_from_slice(&leg_idx.to_be_bytes());
+            let leg_txid = TxId::from_bytes(crate::hash256::sha256(&preimage));
+            if leg_txid == txid || staged.global_input_ids.contains(&leg_txid) {
+                return Err(JointError::Replay(leg_txid));
+            }
+            staged.spot.apply_zk_vault_transfer_unverified(
+                leg_txid,
+                vault.property_id,
+                vault_account.clone(),
+                payout.address.clone(),
+                u128::from(payout.amount),
+            )?;
+            staged.ledger_input_ids.insert(leg_txid);
+            staged.global_input_ids.insert(leg_txid);
+        }
+        staged.registry.record_zk_slot01_vault_settle(
+            txid,
+            height,
+            vault.vault_id,
+            payload.nonce,
+            total,
+        )?;
+        staged.global_input_ids.insert(txid);
+        staged.economic_pending_height = Some(height);
+        *self = staged;
+        Ok(Ok(payouts))
+    }
+
     /// End-of-block queue matching spends the exact same ledger balances
     /// touched by preceding ordinary token operations in the block.
     pub(crate) fn finalize_block_unverified(&mut self, height: u64) -> Result<(), JointError> {
@@ -659,6 +870,33 @@ impl JointProtocolState {
             .verify_conservation()
             .map_err(SpotError::Ledger)?;
         self.spot.verify_reserves()?;
+        {
+            // Reconcile every ~zkv:<vault_id_hex> ledger escrow 1:1 against Registry Slot 0x01 vaults.
+            let mut expected_zkv = std::collections::BTreeMap::new();
+            for vault in self.registry.zk_slot01_vaults().values() {
+                if vault.balance > 0 {
+                    let escrow = crate::zk_slot01::vault_escrow_account(&vault.vault_id)
+                        .map_err(|_| JointError::InconsistentComponents)?;
+                    if expected_zkv
+                        .insert((vault.property_id, escrow), u128::from(vault.balance))
+                        .is_some()
+                    {
+                        return Err(JointError::InconsistentComponents);
+                    }
+                }
+            }
+            for (property, account, atoms) in self
+                .ledger()
+                .balances_with_account_prefix(crate::zk_slot01::ZK_VAULT_ACCOUNT_PREFIX)
+            {
+                if expected_zkv.remove(&(property, account)) != Some(atoms) {
+                    return Err(JointError::InconsistentComponents);
+                }
+            }
+            if !expected_zkv.is_empty() {
+                return Err(JointError::InconsistentComponents);
+            }
+        }
         if economic {
             self.verify_economic_custody_fence_unverified()?;
         } else {
