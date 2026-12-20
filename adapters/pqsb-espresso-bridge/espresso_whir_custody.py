@@ -1,4 +1,4 @@
-"""Regtest-only EspressoVM disclosure, authenticated State Oracle and CPU WHIR custody."""
+"""Isolated test chains only. EspressoVM disclosure, authenticated State Oracle and CPU WHIR."""
 
 from __future__ import annotations
 
@@ -6,10 +6,12 @@ import hashlib
 import json
 import os
 import select
+import sqlite3
 import struct
 import subprocess
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 from decimal import Decimal
 from typing import Any, Dict, Optional, Sequence, Tuple
@@ -301,6 +303,8 @@ class ShzWhirClient:
 
 
 GENESIS = "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206"
+SIGNET_GENESIS = "00000008819873e925422c1ff0f99f7cc9bbb232af63a077a480a3633bee1ef6"
+SIGNET_CONTEXT = {"network": "signet", "genesis_hash": SIGNET_GENESIS, "signet_challenge": "51"}
 # Reviewed pin from the pre-existing 8-block CPU fixture. Never learn it from prove-espresso.
 VK_PIN = "ee146cd80b0ec03b78ecbcbb0c86dfcfcb524f65507dbc104b7f5a4e5d9eb39a"
 PROFILE = "r1_f6_4_p16"
@@ -329,13 +333,14 @@ def quorum_root(keys):
     return digest(b"TL-ORACLE-2OF3-ED25519-V2|" + b"".join(canonical_hex(k, 32) for k in keys))
 
 
-def attested_message(validated):
-    return (b"TL-ORACLE-RELEASE-V2|" + bytes.fromhex(GENESIS)
+def attested_message(validated, genesis=GENESIS):
+    require(genesis in (GENESIS, SIGNET_GENESIS), "unsupported network")
+    return (b"TL-ORACLE-RELEASE-V2|" + bytes.fromhex(genesis)
             + canonical_hex(validated["checkpointDigest"], 32)
             + canonical_hex(validated["statementDigest"], 32))
 
 
-def authenticate(keys, signatures, validated):
+def authenticate(keys, signatures, validated, genesis=GENESIS):
     quorum_root(keys)
     require(type(signatures) is list and 2 <= len(signatures) <= 3, "missing quorum")
     seen = set()
@@ -346,7 +351,7 @@ def authenticate(keys, signatures, validated):
         seen.add(index)
         try:
             Ed25519PublicKey.from_public_bytes(bytes.fromhex(keys[index])).verify(
-                canonical_hex(vote["signature"], 64), attested_message(validated))
+                canonical_hex(vote["signature"], 64), attested_message(validated, genesis))
         except InvalidSignature as exc:
             raise StateOracleRejectedError("unauthenticated checkpoint") from exc
 
@@ -359,30 +364,65 @@ def guardian_script(keys):
     return b"\x57\xb2\x75\x52" + b"".join(b"\x21" + bytes.fromhex(k) for k in keys) + b"\x52\xae"
 
 
-def funding_root(prevouts):
-    buf = bytearray(b"TL-FUNDING-SET-V2|regtest|")
+def funding_root(prevouts, network="regtest"):
+    require(network in ("regtest", "signet"), "unsupported network")
+    buf = bytearray(b"TL-FUNDING-SET-V2|signet-51|" if network == "signet"
+                    else b"TL-FUNDING-SET-V2|regtest|")
     for item in prevouts:
         buf += canonical_hex(item["txid"], 32)[::-1] + struct.pack("<IQ", item["vout"], item["sats"])
         buf += canonical_hex(item["script"], 34)
     return digest(buf)
 
 
-def live_height(rpc, policy):
+def isolated_chain(rpc, chain):
     network = rpc.call("getnetworkinfo")
+    info = rpc.call("getblockchaininfo")
+    genesis = {"regtest": GENESIS, "signet": SIGNET_GENESIS}[chain]
     require(network["networkactive"] is False and network["connections"] == 0
-            and rpc.call("getblockchaininfo")["chain"] == "regtest"
-            and rpc.call("getblockhash", 0) == GENESIS, "isolated regtest required")
+            and info["chain"] == chain and rpc.call("getblockhash", 0) == genesis
+            and (chain == "regtest" or info.get("signet_challenge") == "51"),
+            "isolated test chain required")
+    return genesis
+
+
+def live_height(rpc, policy):
+    require(policy["genesis"] == isolated_chain(rpc, policy["network"]), "wrong genesis")
     tip = rpc.call("getbestblockhash")
     height = rpc.call("getblockcount")
     require(rpc.call("getblockhash", policy["checkpoint_height"]) == policy["checkpoint_block"],
             "checkpoint off active chain")
+    if policy["network"] == "signet":
+        issued = policy["redemption"]["issued"]
+        require(issued["blockHeight"] + 1 == policy["checkpoint_height"]
+                and rpc.call("getblockhash", issued["blockHeight"]) == issued["blockHash"],
+                "issuance off active chain")
     for item in policy["prevouts"]:
         coin = rpc.call("gettxout", item["txid"], item["vout"], True)
         require(coin and coin["bestblock"] == tip and coin["confirmations"] >= 7
+                and height - coin["confirmations"] + 1 <= policy["checkpoint_height"] - 6
                 and Decimal(str(coin["value"])) * 100_000_000 == item["sats"]
                 and coin["scriptPubKey"]["hex"] == item["script"], "missing or changed prevout")
     require(tip == rpc.call("getbestblockhash"), "chain moved")
     return height
+
+
+def replay_redemption(policy, rpc, rust):
+    """Execute the two TL transitions in this signer's own fresh Rust book."""
+    live_height(rpc, policy)
+    evidence = policy["redemption"]
+    issued, burned = evidence["issued"], evidence["redeemed"]
+    deposit = policy["prevouts"][0]
+    require(issued["stateRoot"] == policy["previous"] and burned["stateRoot"] == policy["next"]
+            and issued["receiptId"] == burned["receiptId"]
+            and issued["availableAtoms"] == issued["supplyAtoms"] == str(deposit["sats"])
+            and burned["availableAtoms"] == burned["supplyAtoms"] == "0", "invalid redemption")
+    result = rust(dict(SIGNET_CONTEXT, cmd="issue_private_signet_receipt",
+                       vault_prevout=deposit, destination=evidence["destination"],
+                       block_height=issued["blockHeight"], block_hash=issued["blockHash"]))
+    require(result == issued and result["ok"] is True, "issuance replay mismatch")
+    result = rust(dict(SIGNET_CONTEXT, cmd="redeem_private_signet_receipt", receipt_id=issued["receiptId"],
+                       block_height=policy["checkpoint_height"], block_hash=policy["checkpoint_block"]))
+    require(result == burned and result["ok"] is True, "redemption replay mismatch")
 
 
 def check_verdict(v, record, envelope):
@@ -498,7 +538,9 @@ timelocked_unwind whir_program_id soundness_regime
 def reconstruct(policy, stmt, raw, height, rust):
     """Derive trusted inputs locally. The sender cannot set tip, pins, prevouts or expected roots."""
     require(set(stmt) == STATEMENT_FIELDS, "missing or unexpected evidence")
-    require(policy["network"] == "regtest" and policy["genesis"] == GENESIS, "wrong network")
+    signet = policy["network"] == "signet"
+    require((signet and policy["genesis"] == SIGNET_GENESIS and policy["signet_challenge"] == "51")
+            or (policy["network"] == "regtest" and policy["genesis"] == GENESIS), "wrong network")
     require(stmt["fraud_halted"] is False and policy["halted"] is False
             and stmt["timelocked_unwind"] is True, "halted or invalid profile")
     for field in ("oracle_epoch", "checkpoint_height", "freshness_max_blocks", "funding_total_sats",
@@ -513,13 +555,14 @@ def reconstruct(policy, stmt, raw, height, rust):
     script = guardian_script(policy["guardians"])
     require(guardian["script"] == p2wsh_script_pubkey(script).hex()
             and vault["script"] == p2wsh_script_pubkey(bytes.fromhex(policy["vault_script"])).hex()
-            and stmt["funding_set_root"] == funding_root([vault, guardian]), "wrong funding")
+            and stmt["funding_set_root"] == funding_root([vault, guardian], policy["network"]), "wrong funding")
     require(stmt["residual_vault_id"] == pqsb_segwit_vault_id(bytes.fromhex(policy["residual_script"])),
             "wrong residual")
     require(all(set(p) == {"amount_sats", "script_pubkey_hex"} and type(p["amount_sats"]) is int
                 for p in stmt["payouts"]), "malformed payout")
     result = rust({
-        **stmt, "cmd": "validate_whir_settlement_statement", "network": "regtest",
+        **stmt, **(SIGNET_CONTEXT if signet else {"network": "regtest"}),
+        "cmd": "validate_private_signet_redemption" if signet else "validate_whir_settlement_statement",
         "current_height": height, "expected_prev_state_root": policy["previous"],
         "expected_next_state_root": policy["next"], "checkpoint_block": policy["checkpoint_block"],
         "residual_witness_script": policy["residual_script"], "vault_prevout": vault,
@@ -572,7 +615,10 @@ class EspressoWhirCustodyController:
     def __init__(self, directory: Path, rpc, rust, verifier: CpuVerifier):
         self.verifier = verifier
         self.directory = directory
-        self.policy = strict_json((directory / "policy.json").read_bytes())
+        encoded = (directory / "policy.json").read_bytes()
+        self.policy = strict_json(encoded)
+        self.policy_digest = digest(encoded)
+        require(directory.name == self.policy["role"], "wrong signer directory")
         self.rpc = rpc
         self.rust = rust
         self.domain = pqsb_segwit_vault_id(bytes.fromhex(self.policy["vault_script"]))
@@ -585,22 +631,43 @@ class EspressoWhirCustodyController:
         require(height <= stmt["expiry_height"], "expired statement")
         return height
 
+    def _registration(self):
+        # DisclosureRecord does not expose the two registration commitments.
+        # Read them without creating a database or registering an absent domain.
+        with closing(sqlite3.connect(self.journal.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            row = db.execute("SELECT script_sha256, policy_digest, state, reserved_fingerprint, "
+                             "confirmed_bytes_sha256, quarantine_reason FROM domains WHERE domain_id = ?",
+                             (self.domain,)).fetchone()
+        require(row and row[0] == digest(bytes.fromhex(self.policy["vault_script"])), "unregistered vault")
+        require(row[2:] == (DomainState.UNRESERVED.value, None, None, None), "already reserved")
+        return row[1]
+
+    def _check_policy(self):
+        require(digest((self.directory / "policy.json").read_bytes()) == self.policy_digest,
+                "local policy changed")
+
+    def _check_ots(self, queue, outpoint, residual):
+        snapshot = queue.ots_ledger.snapshot()
+        require(self.domain not in snapshot["vaults"] and residual not in snapshot["vaults"]
+                and outpoint not in snapshot["outpoints"], "spent vault or outpoint")
+
     def authorize_and_sign_settlement(self, request, envelope, barrier):
         import fcntl
 
         # The existing ledger's read/modify/write must be serialized across workers.
-        with (self.directory / "policy.json").open("rb") as lock:
+        require(self.journal.is_file(), "missing disclosure journal")
+        with self.journal.open("rb") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            require(strict_json(lock.read()) == self.policy, "local policy changed")
-            require(self.journal.is_file(), "missing disclosure journal")
+            self._check_policy()
             ledger = DurableSQLiteLedger(self.journal)
             try:
                 require(ledger.get_record(self.domain).state == DomainState.UNRESERVED, "already reserved")
-                return self._authorize(request, envelope, barrier, ledger)
+                registered = self._registration()
+                return self._authorize(request, envelope, barrier, ledger, registered)
             finally:
                 ledger.close()
 
-    def _authorize(self, request, envelope, barrier, ledger):
+    def _authorize(self, request, envelope, barrier, ledger, registered):
         p = self.policy
         data = strict_json(request)
         require(set(data) == {"unsigned_tx", "statement", "attestations"}, "unexpected request fields")
@@ -609,23 +676,26 @@ class EspressoWhirCustodyController:
         require(0 < len(raw) <= 100_000 and raw.hex() == data["unsigned_tx"], "invalid raw transaction")
         height = self._chain(stmt)
         result, record = reconstruct(p, stmt, raw, height, self.rust)
-        authenticate(p["oracle_keys"], data["attestations"], result)
+        authenticate(p["oracle_keys"], data["attestations"], result, p["genesis"])
         tx = bitcoin.parse_tx(raw)
         require(tx.serialize(False) == raw, "noncanonical or witnessed proposal")
         verdict = self.verifier.verify(p, record, envelope)
+        require(registered == self.policy_digest, "policy registration mismatch")
         fingerprint = digest(b"TL-ESPRESSO-RESERVE-V2|" + bytes.fromhex(digest(record)) + raw)
         role = p["role"]
         if role == "pqsb":
             require((self.directory / "ots.json").is_file(), "missing OTS journal")
-            queue = HdSegWitPqsbVaultQueue(vault_dir=self.directory / "vaults", network="regtest",
+            queue = HdSegWitPqsbVaultQueue(vault_dir=self.directory / "vaults", network=p["network"],
                                           level=80, test_limits=True, ots_ledger_path=self.directory / "ots.json")
-            require(not queue.ots_ledger.is_vault_consumed(self.domain), "spent vault")
-            require(not queue.ots_ledger.is_vault_consumed(stmt["residual_vault_id"]), "spent residual")
+            point = p["prevouts"][0]
+            outpoint = f"{point['txid']}:{point['vout']}"
+            self._check_ots(queue, outpoint, stmt["residual_vault_id"])
         else:
             require(role in ("guardian0", "guardian1"), "unknown signer")
             key = serialization.load_pem_private_key((self.directory / "guardian.pem").read_bytes(), None)
             require(public_key(key) == p["guardians"][int(role[-1])], "wrong guardian key")
-        decision = barrier({"fingerprint": fingerprint, "record_sha256": digest(record),
+        decision = barrier({"role": role, "policy_sha256": self.policy_digest,
+                            "fingerprint": fingerprint, "record_sha256": digest(record),
                             "unsigned_sha256": digest(raw), "bip143_all": signing_hash(tx, p).hex(),
                             "receipt": verdict["receipt"], "soundness_gate": verdict["soundness_gate"],
                             "vk_in_memory_hit": verdict["vk_in_memory_hit"], "verify_ms": verdict["verify_ms"]})
@@ -636,8 +706,13 @@ class EspressoWhirCustodyController:
             tx.inputs[1].witness = [b"", *signatures, guardian_script(p["guardians"])]
         # Never reserve on a refusal, including a tip change during a slow verifier.
         require(self._chain(stmt) == height, "tip changed")
-        require(strict_json((self.directory / "policy.json").read_bytes()) == p, "local policy changed")
-        ledger.reserve(self.domain, fingerprint)
+        self._check_policy()
+        require(self._registration() == self.policy_digest, "policy registration mismatch")
+        if role == "pqsb":
+            self._check_ots(queue, outpoint, stmt["residual_vault_id"])
+        reserved = ledger.reserve(self.domain, fingerprint)
+        require(reserved.state == DomainState.RESERVED and reserved.reserved_fingerprint == fingerprint,
+                "reservation mismatch")
         if role != "pqsb":
             self.releases += 1
             der = key.sign(signing_hash(tx, p), SIGHASH)
@@ -647,8 +722,6 @@ class EspressoWhirCustodyController:
 
         # The controller never runs a mutable search. Recompute the solution for
         # the verified bytes only after reserving, then check the final witness.
-        point = p["prevouts"][0]
-        outpoint = f"{point['txid']}:{point['vout']}"
         queue.ots_ledger.reserve_before_solve(vault_id=self.domain, outpoint=outpoint,
                                               purpose="espresso_v2", destination_digest=fingerprint)
         lock = queue._load_lock_for_spend(queue._vault_path(0), self.domain,

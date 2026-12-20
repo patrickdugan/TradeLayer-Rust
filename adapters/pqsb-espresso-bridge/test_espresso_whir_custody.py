@@ -11,6 +11,7 @@ from espresso_whir_custody import (
     WhirCustodyError, authenticate, build_espresso_whir_record, check_verdict,
     compute_ordered_payout_vector_hash_v2, digest, funding_root, guardian_script,
     p2wsh_script_pubkey, quorum_root, strict_json, verify_guardians, VK_PIN,
+    isolated_chain, SIGNET_GENESIS, GENESIS,
 )
 
 
@@ -35,10 +36,48 @@ class CustodyTests(unittest.TestCase):
         for field in values:
             with self.assertRaises(WhirCustodyError):
                 authenticate(keys, votes, {**values, field: "ff"*32})
+        with self.assertRaises(WhirCustodyError):
+            authenticate(keys, votes, values, SIGNET_GENESIS)
+
+    def test_explicit_private_chain_only(self):
+        class View:
+            def __init__(self):
+                self.network = dict(networkactive=False, connections=0)
+                self.info = dict(chain="signet", signet_challenge="51")
+
+            def call(self, method, *args):
+                return {"getnetworkinfo": self.network, "getblockchaininfo": self.info,
+                        "getblockhash": SIGNET_GENESIS}[method]
+
+        view = View()
+        self.assertEqual(isolated_chain(view, "signet"), SIGNET_GENESIS)
+        self.assertNotEqual(SIGNET_GENESIS, GENESIS)
+        with self.assertRaises(WhirCustodyError):
+            isolated_chain(view, "regtest")
+        for key, value in (("connections", 1), ("networkactive", True)):
+            view = View()
+            view.network[key] = value
+            with self.assertRaises(WhirCustodyError):
+                isolated_chain(view, "signet")
+        view = View()
+        for challenge in ("", None, "different"):
+            view.info["signet_challenge"] = challenge
+            with self.assertRaises(WhirCustodyError):
+                isolated_chain(view, "signet")
 
     def test_reconstruct_signed_statement_and_public_record(self):
         """Cross-check the Rust preimages with only the published test evidence."""
-        r = self.report
+        self._check_statement(self.report, b"regtest")
+
+    def test_reconstruct_private_signet_statement_and_public_record(self):
+        path = Path(__file__).resolve().parents[2] / "fixtures/private_signet_whir_redemption.json"
+        r = strict_json(path.read_bytes())
+        self.assertEqual(r["network"], "signet")
+        self.assertEqual(funding_root(r["prevouts"], "signet"), r["statement"]["funding_set_root"])
+        self.assertNotEqual(funding_root(r["prevouts"]), r["statement"]["funding_set_root"])
+        self._check_statement(r, b"signet-51")
+
+    def _check_statement(self, r, network):
         s = r["statement"]
         raw = bytes.fromhex(r["unsigned_tx"])
         tx = bitcoin.parse_tx(raw)
@@ -71,7 +110,7 @@ class CustodyTests(unittest.TestCase):
             + field("residual_vault_id") + field("residual_profile")
             + number("residual_sats", 16) + number("fee_sats", 16) + number("expiry_height")
             + bytes([s["timelocked_unwind"]]) + field("whir_program_id") + field("soundness_regime"))
-        statement = digest(b"TL-WHIR-ORACLE-SETTLEMENT-V2|regtest|r1_f6_4_p16|ALL|"
+        statement = digest(b"TL-WHIR-ORACLE-SETTLEMENT-V2|" + network + b"|r1_f6_4_p16|ALL|"
                            + unpack(economic) + unpack(r["checkpoint_block"]) + unpack(digest(raw)))
         self.assertEqual(statement, r["statement_digest"])
         record = build_espresso_whir_record(
@@ -86,6 +125,8 @@ class CustodyTests(unittest.TestCase):
             oracle_epoch=s["oracle_epoch"], checkpoint_height=s["checkpoint_height"])
         self.assertEqual(digest(record), r["whir_record_sha256"])
         for signer in r["signers"].values():
+            self.assertEqual(signer["receipt"]["vk_sha256"], VK_PIN)
+            self.assertEqual(signer["receipt"]["statement_sha256"], digest(record))
             self.assertEqual(signer["fingerprint"], digest(b"TL-ESPRESSO-RESERVE-V2|" + unpack(digest(record)) + raw))
 
     def test_two_bitcoin_signatures_and_exact_transaction(self):

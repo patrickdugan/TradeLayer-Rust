@@ -1,7 +1,8 @@
-"""Exercise the only supported signer on an isolated, disposable Bitcoin regtest."""
+"""Exercise the supported signer on isolated regtest or a private challenge-51 Signet."""
 from __future__ import annotations
 
 import base64
+import argparse
 import multiprocessing
 import http.client
 import json
@@ -9,6 +10,7 @@ import os
 import secrets
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -31,7 +33,8 @@ from espresso_whir_custody import (
     CpuVerifier, EspressoWhirCustodyController, FLAGS, GENESIS, PROFILE, VK_PIN, REL_ESPRESSO_RELEASE_V1_ID,
     ShzWhirClient, WhirCustodyError, WhirProofRejectedError, attested_message,
     compute_ordered_payout_vector_hash_v2, digest, funding_root, guardian_script, public_key,
-    quorum_root, reconstruct, strict_json, verify_guardians,
+    quorum_root, reconstruct, strict_json, verify_guardians, isolated_chain, replay_redemption,
+    SIGNET_CONTEXT, SIGNET_GENESIS,
 )
 from hardened_vault import N_MIN_V2
 from pqsb_bridge import (
@@ -54,6 +57,7 @@ TL_BIN = Path(
 SHZ_WHIR_PROVER_BIN = Path(os.environ.get("SHZ_WHIR_PROVER_BIN", ""))
 SHZ_WHIR_VERIFIER_BIN = Path(os.environ.get("SHZ_WHIR_VERIFIER_BIN", ""))
 REPORT_PATH = ROOT / "fixtures" / "espresso_whir_oracle_custody_report.json"
+SIGNET_REPORT = ROOT / "fixtures" / "private_signet_whir_redemption.json"
 
 
 def free_port() -> int:
@@ -90,9 +94,11 @@ class BitcoinRpc:
         return parsed["result"]
 
 
-class RegtestBitcoind:
-    def __init__(self) -> None:
-        self.datadir = Path(tempfile.mkdtemp(prefix="tl-whir-regtest-"))
+class IsolatedBitcoind:
+    def __init__(self, signet_dir: Optional[Path]) -> None:
+        self.chain = "signet" if signet_dir else "regtest"
+        self.datadir = Path(tempfile.mkdtemp(prefix=f"tl-whir-{self.chain}-", dir=signet_dir))
+        self.walletdir = tempfile.TemporaryDirectory(prefix="tl-disposable-wallet-")
         self.rpc_port = free_port()
         self.p2p_port = free_port()
         self.rpc_user = "tlwhir"
@@ -109,7 +115,11 @@ class RegtestBitcoind:
             raise FileNotFoundError(f"bitcoind not found at {BITCOIND_BIN}")
         cmd = [
             str(BITCOIND_BIN),
-            "-regtest",
+            "-chain=" + self.chain,
+            "-nosettings",
+            "-fixedseeds=0",
+            "-discover=0",
+            f"-walletdir={self.walletdir.name}",
             "-server=1",
             "-txindex=1",
             "-acceptnonstdtxn=0",
@@ -124,6 +134,8 @@ class RegtestBitcoind:
             f"-rpcuser={self.rpc_user}",
             f"-rpcpassword={self.rpc_pass}",
         ]
+        if self.chain == "signet":
+            cmd.append("-signetchallenge=51")
         self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.monotonic() + int(os.environ.get("TL_REGTEST_STARTUP_TIMEOUT", "180"))
         while time.monotonic() < deadline:
@@ -138,14 +150,13 @@ class RegtestBitcoind:
         else:
             raise RuntimeError("isolated bitcoind startup timed out")
 
-        if (self.rpc.call("getblockchaininfo")["chain"] != "regtest"
-                or info["networkactive"] or info["connections"]
-                or self.rpc.call("getblockhash", 0) != GENESIS):
-            raise RuntimeError("refusing to create wallet outside isolated regtest")
+        self.genesis_hash = isolated_chain(self.rpc, self.chain)
+        if self.height() != 0:
+            raise RuntimeError("fresh chain required")
         self.rpc.call("createwallet", "miner")
         self.miner_addr = self.wallet_rpc.call("getnewaddress", "", "bech32")
-        self.wallet_rpc.call("generatetoaddress", 110, self.miner_addr)
-        self.genesis_hash = str(self.rpc.call("getblockhash", 0))
+        for _ in range(11):
+            self.mine_blocks(10)
 
     def stop(self) -> None:
         if self.proc is not None:
@@ -158,7 +169,9 @@ class RegtestBitcoind:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
             self.proc = None
-        shutil.rmtree(self.datadir, ignore_errors=True)
+        self.walletdir.cleanup()
+        if self.chain == "regtest":
+            shutil.rmtree(self.datadir, ignore_errors=True)
 
     def height(self) -> int:
         return int(self.rpc.call("getblockcount"))
@@ -167,7 +180,28 @@ class RegtestBitcoind:
         return str(self.rpc.call("getbestblockhash"))
 
     def mine_blocks(self, n: int = 1) -> List[str]:
-        return list(self.wallet_rpc.call("generatetoaddress", n, self.miner_addr))
+        blocks = self.wallet_rpc.call("generatetoaddress", n, self.miner_addr, 250_000_000)
+        if len(blocks) != n:
+            raise RuntimeError("incomplete test mining batch")
+        return blocks
+
+    def mine_withdrawal(self, raw):
+        if self.chain != "signet" or isolated_chain(self.rpc, self.chain) != SIGNET_GENESIS:
+            raise RuntimeError("private Signet required")
+        tip = self.best_block_hash()
+        for _ in range(128):
+            # Core's generateblock has a bounded nonce search. A new coinbase
+            # destination gives the next batch fresh work with identical withdrawal bytes.
+            address = self.wallet_rpc.call("getnewaddress", "", "bech32")
+            try:
+                block = self.rpc.call("generateblock", address, [raw.hex()])["hash"]
+            except RuntimeError as exc:
+                if "Failed to make block" not in str(exc) or self.best_block_hash() != tip:
+                    raise
+                continue
+            assert self.rpc.call("getblockheader", block)["previousblockhash"] == tip
+            return block
+        raise RuntimeError("private Signet block search exhausted")
 
 
 class TradeLayerRustHarness:
@@ -199,7 +233,7 @@ class TradeLayerRustHarness:
         self.proc.wait(timeout=10)
 
 
-def _new_p2wpkh_recipient(node: RegtestBitcoind) -> Tuple[str, bytes]:
+def _new_p2wpkh_recipient(node: IsolatedBitcoind) -> Tuple[str, bytes]:
     addr = str(node.wallet_rpc.call("getnewaddress", "", "bech32"))
     info = node.rpc.call("validateaddress", addr)
     return addr, bytes.fromhex(info["scriptPubKey"])
@@ -214,6 +248,10 @@ def worker(directory, rpc, pipe):
     rust = TradeLayerRustHarness(TL_BIN)
     verifier = CpuVerifier()
     try:
+        policy = strict_json((directory / "policy.json").read_bytes())
+        if policy["network"] == "signet":
+            replay_redemption(policy, rpc, rust.call)
+        pipe.send({"initialized": policy["role"]})
         while True:
             request = pipe.recv_bytes()
             if not request:
@@ -253,7 +291,10 @@ def attempt(pipes, request, proof):
         pipe.send_bytes(proof)
     replies = [receive(p) for p in pipes]
     ready = [r.get("ready") for r in replies]
-    if not all(ready) or len({r["fingerprint"] for r in ready}) != 1:
+    if (not all(ready) or tuple(r["role"] for r in ready) != ROLES
+            or len({r["policy_sha256"] for r in ready}) != len(ROLES)
+            or any(len({r[field] for r in ready}) != 1
+                   for field in ("fingerprint", "unsigned_sha256", "record_sha256", "bip143_all"))):
         for i, entry in enumerate(ready):
             if entry:
                 pipes[i].send_bytes(b"{}")
@@ -301,8 +342,8 @@ def guardian_keys(root):
     return keys
 
 
-def oracle_votes(oracle, validated):
-    return [{"index": i, "signature": key.sign(attested_message(validated)).hex()}
+def oracle_votes(oracle, validated, genesis):
+    return [{"index": i, "signature": key.sign(attested_message(validated, genesis)).hex()}
             for i, key in enumerate(oracle[:2])]
 
 
@@ -356,7 +397,7 @@ def negative_controls(root, pipes, node, request, proof, oracle, config, tl, rep
     changed = dict(stmt, expiry_height=stmt["expiry_height"] + 1)
     valid, _ = reconstruct(config, changed, raw, node.height(), tl.call)
     refuse("different_authenticated_statement", dict(request, statement=changed,
-           attestations=oracle_votes(oracle, valid)), expected="WHIR exit 3")
+           attestations=oracle_votes(oracle, valid, config["genesis"])), expected="WHIR exit 3")
     altered = bytearray(proof)
     altered[-17] ^= 0x55
     refuse("corrupt_whir_proof", envelope=bytes(altered), expected="WHIR exit 3")
@@ -366,7 +407,8 @@ def negative_controls(root, pipes, node, request, proof, oracle, config, tl, rep
     original = path.read_bytes()
     for key, value, expected in (("vk_sha256", "00"*32, "untrusted verification key"),
                                  ("verifier", str(root / "absent"), "FileNotFoundError"),
-                                 ("previous", "66"*32, "StateRootContinuityMismatch")):
+                                 ("previous", "66"*32, "StateRootContinuityMismatch"),
+                                 ("policy_revision", 2, "policy registration mismatch")):
         try:
             path.write_text(json.dumps({**strict_json(original), key: value}))
             name = "independent_" + key
@@ -384,16 +426,17 @@ def negative_controls(root, pipes, node, request, proof, oracle, config, tl, rep
     node.rpc.call("invalidateblock", blocks[0])
     assert node.best_block_hash() == config["checkpoint_block"]
 
-def run_demo() -> Dict[str, Any]:
+def run_demo(signet_dir=None) -> Dict[str, Any]:
     if not __debug__:
         raise RuntimeError("the test harness requires assertions enabled")
     report = {
-        "schema": "tl-espresso-whir-oracle-custody-report-v2", "network": "regtest",
+        "schema": "tl-espresso-whir-oracle-custody-report-v2",
         "qualification": {k: False for k in (*FLAGS, "mainnet_funded_verdict_binding",
                                              "production_qualified", "full_economic_transition_proved")},
         "negative_controls": {}, "pqsb_test_limits": True,
     }
-    node = RegtestBitcoind()
+    node = IsolatedBitcoind(signet_dir)
+    report["network"] = node.chain
     tl = TradeLayerRustHarness(TL_BIN)
     with tempfile.TemporaryDirectory(prefix="tl-isolated-") as temp:
         root = Path(temp)
@@ -417,14 +460,16 @@ def run_demo() -> Dict[str, Any]:
             tl.close()
             node.stop()
     report["status"] = "PASS"
-    REPORT_PATH.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    output = SIGNET_REPORT if signet_dir else REPORT_PATH
+    output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return report
 
 
 def execute(root, node, tl, report, workers, pipes):
     print("Isolated Core node started", flush=True)
     info = node.rpc.call("getnetworkinfo")
-    assert node.genesis_hash == GENESIS and not info["networkactive"] and info["connections"] == 0
+    signet = node.chain == "signet"
+    assert node.genesis_hash == isolated_chain(node.rpc, node.chain)
     report.update(bitcoind=node.version, genesis_hash=node.genesis_hash, networkactive=info["networkactive"],
                   connections=info["connections"], acceptnonstdtxn=0)
     for role in ROLES:
@@ -436,7 +481,7 @@ def execute(root, node, tl, report, workers, pipes):
     oracle = [Ed25519PrivateKey.generate() for _ in range(3)]
     keys = [k.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
             for k in oracle]
-    queue = HdSegWitPqsbVaultQueue(vault_dir=root / "pqsb" / "vaults", network="regtest",
+    queue = HdSegWitPqsbVaultQueue(vault_dir=root / "pqsb" / "vaults", network=node.chain,
                                   test_limits=True, ots_ledger_path=root / "pqsb" / "ots.json", scrypt_n=N_MIN_V2)
     passphrase = secrets.token_hex(32)
     (root / "pqsb" / "passphrase").write_text(passphrase)
@@ -444,12 +489,12 @@ def execute(root, node, tl, report, workers, pipes):
     queue.initialize_seed(passphrase, seed_bytes=fixture_seed)
     w1, w2 = queue.ensure_pre_derived_reserve(passphrase)
     for w in (w1, w2):
-        checked = tl.call({"cmd": "inspect_segwit_script", "network": "regtest",
+        checked = tl.call({"cmd": "inspect_segwit_script", "network": node.chain,
                            "witness_script_hex": w.witness_script.hex()})
         assert checked["ok"] and checked["vaultId"] == w.vault_id and checked["mempoolStandard"]
         assert checked["p2wshScriptPubkeyHex"] == w.script_pubkey.hex()
     # The entire input value is covered by the statement. Both inputs are mandatory.
-    addresses = [w1.bech32_address, bitcoin.p2wsh_address("regtest", guard_script)]
+    addresses = [w1.bech32_address, bitcoin.p2wsh_address(node.chain, guard_script)]
     amounts = [990_000, 10_000]
     draft = node.wallet_rpc.call("createrawtransaction", [], [{k: v/1e8} for k, v in zip(addresses, amounts)])
     funded = node.wallet_rpc.call("fundrawtransaction", draft)
@@ -463,24 +508,55 @@ def execute(root, node, tl, report, workers, pipes):
         index = next(o["n"] for o in parent["vout"] if o["scriptPubKey"]["hex"] == script.hex())
         prevouts.append(dict(txid=txid, vout=index, sats=amount, script=script.hex()))
 
-    alice, bob, carol = [_new_p2wpkh_recipient(node) for _ in range(3)]
-    for (acct, _), amount in zip((alice, bob, carol), (500_000, 300_000, 200_000)):
-        assert tl.call({"cmd": "credit", "account": acct, "property_id": 1, "atoms": amount})["ok"]
+    funding = funding_root(prevouts, node.chain)
+    if signet:
+        assert parent["confirmations"] >= 7
+        for p in prevouts:
+            coin = node.rpc.call("gettxout", p["txid"], p["vout"], True)
+            assert coin["confirmations"] >= 7 and coin["scriptPubKey"]["hex"] == p["script"]
+            assert round(coin["value"] * 100_000_000) == p["sats"]
+        _, destination = _new_p2wpkh_recipient(node)
+        issue = dict(SIGNET_CONTEXT, cmd="issue_private_signet_receipt", vault_prevout=prevouts[0],
+                     destination=destination.hex(), block_height=node.height(), block_hash=node.best_block_hash())
+        issued = tl.call(issue)
+        assert issued["ok"] and issued["availableAtoms"] == issued["supplyAtoms"] == str(amounts[0])
+        assert tl.call(issue)["ok"] is False
+        previous = issued["stateRoot"]
+        node.mine_blocks(1)
+        burn = dict(SIGNET_CONTEXT, cmd="redeem_private_signet_receipt", receipt_id=issued["receiptId"],
+                    block_height=node.height(), block_hash=node.best_block_hash())
+        redeemed = tl.call(burn)
+        assert redeemed["ok"] and redeemed["availableAtoms"] == redeemed["supplyAtoms"] == "0"
+        assert issued["receiptId"] == redeemed["receiptId"] and tl.call(burn)["ok"] is False
+        next_root = redeemed["stateRoot"]
+        assert issued["balancesRoot"] != redeemed["balancesRoot"]
+        assert issued["depositReceiptsRoot"] != redeemed["depositReceiptsRoot"]
+        report.update(signet_challenge="51", deposit_block=parent["blockhash"],
+                      deposit_confirmations_at_issue=parent["confirmations"],
+                      redemption=dict(issued=issued, redeemed=redeemed, destination=destination.hex(),
+                                      duplicate_issue_refused=True, duplicate_redemption_refused=True))
+        marker = b"\x6a\x61\x20" + bytes.fromhex(issued["receiptId"])
+        payouts = [(amounts[0], destination), (1, marker)]
+        print("TradeLayer receipt issued and fully redeemed", flush=True)
+    else:
+        alice, bob, carol = [_new_p2wpkh_recipient(node) for _ in range(3)]
+        for (acct, _), amount in zip((alice, bob, carol), (500_000, 300_000, 200_000)):
+            assert tl.call({"cmd": "credit", "account": acct, "property_id": 1, "atoms": amount})["ok"]
 
-    def state(receipts):
-        return tl.call({"cmd": "compute_state_root", "network": "regtest", "genesis_hash": GENESIS,
-                        "block_height": node.height(), "block_hash": node.best_block_hash(),
-                        "deposit_receipt_hashes": receipts})["stateRoot"]
+        def state(receipts):
+            return tl.call({"cmd": "compute_state_root", "network": "regtest", "genesis_hash": GENESIS,
+                            "block_height": node.height(), "block_hash": node.best_block_hash(),
+                            "deposit_receipt_hashes": receipts})["stateRoot"]
 
-    funding = funding_root(prevouts)
-    previous = state([funding])
-    node.mine_blocks(1)
+        previous = state([funding])
+        node.mine_blocks(1)
+        next_root = state([funding, digest(f"TL-EPOCH-V2|1|{node.height()}".encode())])
+        payouts = [(300_000, alice[1]), (200_000, bob[1]), (P2A_DEFAULT_SATS, P2A_SCRIPT_PUBKEY)]
     height = node.height()
-    next_root = state([funding, digest(f"TL-EPOCH-V2|1|{height}".encode())])
-    payouts = [(300_000, alice[1]), (200_000, bob[1]), (P2A_DEFAULT_SATS, P2A_SCRIPT_PUBKEY)]
+    residual = sum(amounts) - 2500 - sum(n for n, _ in payouts)
     tx = bitcoin.Tx(2, 0)
     tx.inputs = [bitcoin.Input(txid, p["vout"], seq) for p, seq in zip(prevouts, [0x80000001, 7])]
-    tx.outputs = [*payouts, (497_260, w2.script_pubkey)]
+    tx.outputs = [*payouts, (residual, w2.script_pubkey)]
     # Fixture preparation only. Find an admissible locktime without creating
     # any witness. The actual signer cannot search or change a single byte.
     fixture_lock = queue._derive_tag_lock_from_seed(fixture_seed, w1.index)
@@ -489,12 +565,14 @@ def execute(root, node, tl, report, workers, pipes):
     assert solution and tx.inputs[0].sequence == 0x80000001 and not tx.inputs[0].witness
     del fixture_seed, fixture_lock, solution, passphrase
     raw = tx.serialize(False)
-    config = dict(network="regtest", genesis=GENESIS, prevouts=prevouts, guardians=guardians,
+    config = dict(network=node.chain, genesis=node.genesis_hash, prevouts=prevouts, guardians=guardians,
                   oracle_keys=keys, previous=previous, next=next_root, epoch=1, halted=False,
                   checkpoint_height=height, checkpoint_block=node.best_block_hash(), lock_time=tx.locktime,
                   vault_script=w1.witness_script.hex(), residual_script=w2.witness_script.hex(),
                   verifier=str(whir.verifier_bin.resolve()), verifier_sha256=verifier_pin,
                   vk=str(root / "vk"), vk_sha256=VK_PIN)
+    if signet:
+        config.update(signet_challenge="51", redemption=report["redemption"])
     make_policy(root, config)
     print("Local signer policies provisioned", flush=True)
     relay = DirectMinerRelay(relay_ledger_path=root / "relay.json", transport="dry_run",
@@ -506,10 +584,10 @@ def execute(root, node, tl, report, workers, pipes):
                 payouts=[dict(amount_sats=n, script_pubkey_hex=s.hex()) for n, s in payouts],
                 ordered_payout_vector_hash_v2=compute_ordered_payout_vector_hash_v2(payouts),
                 residual_vault_id=w2.vault_id, residual_profile=PROFILE_SEGWIT_P2WSH_TAGS_V1,
-                residual_sats=497_260, fee_sats=2500, expiry_height=height+12, timelocked_unwind=True,
+                residual_sats=residual, fee_sats=2500, expiry_height=height+12, timelocked_unwind=True,
                 whir_program_id=REL_ESPRESSO_RELEASE_V1_ID, soundness_regime="JohnsonBound")
     validated, record = reconstruct(config, stmt, raw, height, tl.call)
-    votes = oracle_votes(oracle, validated)
+    votes = oracle_votes(oracle, validated, node.genesis_hash)
     request = dict(unsigned_tx=raw.hex(), statement=stmt, attestations=votes)
     (root / "record").write_bytes(record)
     proved = whir.prove_espresso(record_path=root / "record", out_envelope_path=root / "proof",
@@ -535,6 +613,12 @@ def execute(root, node, tl, report, workers, pipes):
         child.close()
         workers.append(proc)
         pipes.append(parent_pipe)
+    assert len({p.pid for p in workers}) == len(ROLES)
+    for role, pipe in zip(ROLES, pipes):
+        assert receive(pipe) == {"initialized": role}
+    report["worker_processes"] = len(workers)
+    if signet:
+        report["redemption_replayed_by"] = list(ROLES)
     report["initial_journals"] = journals(root)
     negative_controls(root, pipes, node, request, proof, oracle, config, tl, report)
     print("Refusal controls passed", flush=True)
@@ -563,25 +647,59 @@ def execute(root, node, tl, report, workers, pipes):
         assert not verdict["allowed"]
         report[mutation + "_core_rejection"] = verdict["reject-reason"]
     verdict = node.rpc.call("testmempoolaccept", [signed.hex()])[0]
-    assert verdict["allowed"], verdict
-    relay_result = relay.submit_segwit_pqsb_tx(
-        vault_id=w1.vault_id, outpoint=f"{txid}:{prevouts[0]['vout']}",
-        txid=tx.txid(), raw_hex=signed.hex(), use_public_mempool=True)
-    assert relay_result["receipt"]["txid"] == tx.txid()
-    block = node.mine_blocks(1)[0]
+    outpoint = f"{txid}:{prevouts[0]['vout']}"
+    if signet:
+        assert verdict["allowed"] is False and verdict["reject-reason"] == "scriptpubkey", verdict
+        assert tx.txid() not in node.rpc.call("getrawmempool")
+        report.update(policy_rejection=verdict["reject-reason"], mining_method="generateblock")
+        relay.ots_ledger.record_relay_submission(vault_id=w1.vault_id, outpoint=outpoint, txid=tx.txid(),
+            relay_channel="private-signet-51", raw_tx_sha256=digest(signed))
+        block = node.mine_withdrawal(signed)
+    else:
+        assert verdict["allowed"], verdict
+        relay_result = relay.submit_segwit_pqsb_tx(
+            vault_id=w1.vault_id, outpoint=outpoint,
+            txid=tx.txid(), raw_hex=signed.hex(), use_public_mempool=True)
+        assert relay_result["receipt"]["txid"] == tx.txid()
+        block = node.mine_blocks(1)[0]
     mined = node.rpc.call("getrawtransaction", tx.txid(), True, block)
     assert mined["hex"] == signed.hex() and mined["confirmations"] == 1
     assert all(node.rpc.call("gettxout", txid, p["vout"]) is None for p in prevouts)
     for i, (sats, script) in enumerate(tx.outputs):
         coin = node.rpc.call("gettxout", tx.txid(), i)
+        if signet and i == 1:
+            assert coin is None and mined["vout"][i]["scriptPubKey"]["hex"] == marker.hex()
+            assert round(mined["vout"][i]["value"] * 100_000_000) == 1
+            continue
         assert coin["scriptPubKey"]["hex"] == script.hex() and round(coin["value"]*1e8) == sats
     assert sum(s for s, _ in tx.outputs) + stmt["fee_sats"] == sum(amounts)
+    for journal, status in ((queue.ots_ledger, "SIGNED"), (relay.ots_ledger, "SUBMITTED")):
+        snapshot = journal.snapshot()
+        entry = snapshot["vaults"][w1.vault_id]
+        assert entry == snapshot["outpoints"][outpoint] and entry["status"] == status
+        assert entry["txid"] == tx.txid() and entry["raw_tx_sha256"] == digest(signed)
+        if status == "SIGNED":
+            assert entry["destination_digest"] == approvals[2]["fingerprint"]
+    report["journal_events"] = {}
     for role, approval in zip(ROLES, approvals):
         ledger = DurableSQLiteLedger(root / role / "espresso.sqlite")
-        assert ledger.get_record(w1.vault_id).state == DomainState.RESERVED
+        reservation = ledger.get_record(w1.vault_id)
+        assert reservation.state == DomainState.RESERVED
+        assert reservation.reserved_fingerprint == approval["fingerprint"]
         ledger.confirm_exact_bytes(w1.vault_id, signed, approval["fingerprint"])
         assert ledger.get_record(w1.vault_id).confirmed_bytes_sha256 == digest(signed)
         ledger.close()
+        db = sqlite3.connect((root / role / "espresso.sqlite").as_uri() + "?mode=ro&immutable=1", uri=True)
+        try:
+            events = db.execute("SELECT event_type, fingerprint, detail FROM events "
+                                "WHERE domain_id=? ORDER BY seq", (w1.vault_id,)).fetchall()
+            assert events == [("register", None, approval["policy_sha256"]),
+                              ("reserve", approval["fingerprint"], "sticky"),
+                              ("confirm", approval["fingerprint"], digest(signed))]
+            report["journal_events"][role] = events
+        finally:
+            db.close()
+    assert isolated_chain(node.rpc, node.chain) == node.genesis_hash
     report["settlement"] = dict(txid=tx.txid(), wtxid=mined["hash"], block=block, height=node.height(),
                                 signed_sha256=digest(signed), testmempoolaccept=verdict["allowed"],
                                 mined_exact_bytes=True, confirmed_journals=journals(root),
@@ -589,4 +707,6 @@ def execute(root, node, tl, report, workers, pipes):
 
 
 if __name__ == "__main__":
-    print(json.dumps(run_demo(), indent=2))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--private-signet-dir", type=Path, help="Parent for a new isolated challenge-51 chain")
+    print(json.dumps(run_demo(parser.parse_args().private_signet_dir), indent=2))

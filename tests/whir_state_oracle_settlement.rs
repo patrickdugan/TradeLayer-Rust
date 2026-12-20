@@ -422,6 +422,86 @@ fn whir_settlement_statement_validates_honest_and_rejects_adversarial_controls()
 }
 
 #[test]
+fn private_signet_pays_the_full_redeemed_receipt_once() {
+    use tradelayer_core::whir_state_oracle_settlement::{
+        CustodyInput, PrivateSignetReceipt, RegtestSpendV2,
+    };
+    let mut destination = [0x11; 22];
+    destination[..2].copy_from_slice(&[0, 20]);
+    let input = |i: u8, sats| {
+        let mut script_pubkey = [i; 34];
+        script_pubkey[..2].copy_from_slice(&[0, 32]);
+        CustodyInput {
+            txid: [9; 32],
+            vout: u32::from(i),
+            sats,
+            script_pubkey,
+        }
+    };
+    let spend = RegtestSpendV2 {
+        inputs: [input(1, 990_000), input(2, 10_000)],
+        residual: PqsbSegwitVaultId::from_witness_script(
+            &build_canonical_p2wsh_tags_witness_script(0x42),
+        )
+        .unwrap(),
+        lock_time: 500_000_001,
+        checkpoint_block: [7; 32],
+    };
+    let issued =
+        PrivateSignetReceipt::issue(spend.inputs[0].clone(), destination, 199, [6; 32]).unwrap();
+    let prev = issued.state().state_root();
+    assert_eq!((issued.available(), issued.supply()), (990_000, 990_000));
+    let mut redeemed = issued.clone();
+    assert!(redeemed.redeem([0; 32], 200, [7; 32]).is_err());
+    assert_eq!(redeemed.state().state_root(), prev);
+    redeemed.redeem(issued.id(), 200, [7; 32]).unwrap();
+    let next = redeemed.state().state_root();
+    assert_eq!((redeemed.available(), redeemed.supply()), (0, 0));
+    assert_ne!(issued.state().balances_root, redeemed.state().balances_root);
+    assert_ne!(
+        issued.state().deposit_receipts_root,
+        redeemed.state().deposit_receipts_root
+    );
+    assert!(redeemed.redeem(issued.id(), 200, [7; 32]).is_err());
+    assert_eq!(redeemed.state().state_root(), next);
+    let mut stmt = sample_statement(
+        prev,
+        next,
+        spend.residual.as_str().into(),
+        PqsbVaultProfile::SegWitP2wshTagsV1,
+        true,
+    );
+    stmt.payouts[0].amount_sats = 990_000;
+    stmt.payouts[1] = SettlementPayoutOutputV1 {
+        amount_sats: 1,
+        script_pubkey: [vec![0x6a, 0x61, 0x20], issued.id().to_vec()].concat(),
+    };
+    stmt.residual_sats = 7499;
+    stmt.ordered_payout_vector_hash_v2 = compute_ordered_payout_vector_hash_v2(&stmt.payouts);
+    stmt.funding_set_root = spend.private_signet_funding_root();
+    let raw = spend.unsigned_transaction(&stmt);
+    let check = |r: &PrivateSignetReceipt, s: &WhirOracleSettlementStatementV1| {
+        r.bind_withdrawal(&spend, s, 200, (prev, next), &spend.unsigned_transaction(s))
+    };
+    assert_eq!(
+        check(&issued, &stmt),
+        Err(WhirSettlementError::InvalidReceipt)
+    );
+    assert!(check(&redeemed, &stmt).is_ok());
+    assert_eq!(
+        spend.bind(&stmt, 200, prev, next, &raw),
+        Err(WhirSettlementError::FundingMismatch)
+    );
+    stmt.payouts[0].amount_sats -= 1;
+    stmt.residual_sats += 1;
+    stmt.ordered_payout_vector_hash_v2 = compute_ordered_payout_vector_hash_v2(&stmt.payouts);
+    assert_eq!(
+        check(&redeemed, &stmt),
+        Err(WhirSettlementError::InvalidReceipt)
+    );
+}
+
+#[test]
 fn custody_digest_requires_exact_unsigned_bytes_and_confirmed_prevouts() {
     use tradelayer_core::whir_state_oracle_settlement::{CustodyInput, RegtestSpendV2};
     let residual =

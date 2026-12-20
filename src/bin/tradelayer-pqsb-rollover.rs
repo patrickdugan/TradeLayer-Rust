@@ -19,11 +19,11 @@ use tradelayer_core::pqsb_vault::{
     PqsbSegwitVaultId, PqsbVaultId, PqsbVaultProfile,
 };
 use tradelayer_core::whir_state_oracle_settlement::{
-    CanonicalTradeLayerStateRootV1, CustodyInput, RegtestSpendV2, SettlementPayoutOutputV1,
-    StateOracleCheckpointV1, StateOracleMode, WhirOracleSettlementStatementV1, WhirSoundnessRegime,
-    QUALIFICATION_BITVM3_ONCHAIN_VERIFIED, QUALIFICATION_CONSENSUS_READY,
-    QUALIFICATION_CUSTODY_AUTHORIZED, QUALIFICATION_FULL_REFERENCE_PARITY,
-    QUALIFICATION_TRANSITION_PROOF_COMPLETE,
+    CanonicalTradeLayerStateRootV1, CustodyInput, PrivateSignetReceipt, RegtestSpendV2,
+    SettlementPayoutOutputV1, StateOracleCheckpointV1, StateOracleMode,
+    WhirOracleSettlementStatementV1, WhirSoundnessRegime, QUALIFICATION_BITVM3_ONCHAIN_VERIFIED,
+    QUALIFICATION_CONSENSUS_READY, QUALIFICATION_CUSTODY_AUTHORIZED,
+    QUALIFICATION_FULL_REFERENCE_PARITY, QUALIFICATION_TRANSITION_PROOF_COMPLETE, SIGNET_GENESIS,
 };
 
 fn decode_hex(raw: &str) -> Result<Vec<u8>, String> {
@@ -156,7 +156,53 @@ fn parse_network(s: &str) -> AdmissionNetwork {
     }
 }
 
-fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> {
+fn custody_input(req: &RpcValue, name: &str) -> Result<CustodyInput, String> {
+    let item = req
+        .field(name)
+        .map_err(|e| format!("{e:?}"))?
+        .ok_or("missing prevout")?;
+    Ok(CustodyInput {
+        txid: decode_hex32(&field_string(&item, "txid")?, "txid")?,
+        vout: field_u64(&item, "vout")?
+            .try_into()
+            .map_err(|_| "invalid vout")?,
+        sats: field_u64(&item, "sats")?,
+        script_pubkey: decode_hex(&field_string(&item, "script")?)?
+            .try_into()
+            .map_err(|_| "invalid prevout script")?,
+    })
+}
+
+fn require_private_signet(req: &RpcValue) -> Result<(), String> {
+    if field_string(req, "network")? != "signet"
+        || field_string(req, "signet_challenge")? != "51"
+        || field_string(req, "genesis_hash")? != hex_lower(&SIGNET_GENESIS)
+    {
+        return Err("isolated challenge-51 signet required".into());
+    }
+    Ok(())
+}
+
+fn receipt_snapshot(receipt: &PrivateSignetReceipt) -> String {
+    let state = receipt.state();
+    format!(
+        r#"{{"ok":true,"receiptId":"{}","propertyId":164,"availableAtoms":"{}","supplyAtoms":"{}","stateRoot":"{}","balancesRoot":"{}","depositReceiptsRoot":"{}","blockHeight":{},"blockHash":"{}"}}"#,
+        hex_lower(&receipt.id()),
+        receipt.available(),
+        receipt.supply(),
+        hex_lower(&state.state_root()),
+        hex_lower(&state.balances_root),
+        hex_lower(&state.deposit_receipts_root),
+        state.block_height,
+        hex_lower(&state.block_hash)
+    )
+}
+
+fn handle_cmd(
+    book: &mut PqsbChannelBook,
+    receipt: &mut Option<PrivateSignetReceipt>,
+    line: &str,
+) -> Result<String, String> {
     let req = RpcValue::parse(line).map_err(|e| format!("invalid json: {e:?}"))?;
     let cmd = field_string(&req, "cmd")?;
     match cmd.as_str() {
@@ -245,32 +291,50 @@ fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> 
                 json_escape(&hex_lower(&root.fee_sinks_root))
             ))
         }
-        "validate_whir_settlement_statement" => {
+        "issue_private_signet_receipt" => {
+            require_private_signet(&req)?;
+            if receipt.is_some() {
+                return Err("deposit already issued".into());
+            }
+            let issued = PrivateSignetReceipt::issue(
+                custody_input(&req, "vault_prevout")?,
+                decode_hex(&field_string(&req, "destination")?)?
+                    .try_into()
+                    .map_err(|_| "invalid destination")?,
+                field_u64(&req, "block_height")?,
+                decode_hex32(&field_string(&req, "block_hash")?, "block_hash")?,
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(receipt_snapshot(receipt.insert(issued)))
+        }
+        "redeem_private_signet_receipt" => {
+            require_private_signet(&req)?;
+            let issued = receipt.as_mut().ok_or("unissued deposit")?;
+            issued
+                .redeem(
+                    decode_hex32(&field_string(&req, "receipt_id")?, "receipt_id")?,
+                    field_u64(&req, "block_height")?,
+                    decode_hex32(&field_string(&req, "block_hash")?, "block_hash")?,
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(receipt_snapshot(issued))
+        }
+        "validate_whir_settlement_statement" | "validate_private_signet_redemption" => {
             let current_height = field_u64(&req, "current_height")?;
-            if field_string(&req, "network")? != "regtest" {
+            let signet = cmd == "validate_private_signet_redemption";
+            if signet {
+                require_private_signet(&req)?;
+            } else if field_string(&req, "network")? != "regtest" {
                 return Err("regtest only".into());
             }
             let hash = |key: &str| decode_hex32(&field_string(&req, key)?, key);
             let expected_prev = hash("expected_prev_state_root")?;
             let expected_next = hash("expected_next_state_root")?;
-            let input = |name: &str| -> Result<CustodyInput, String> {
-                let item = req
-                    .field(name)
-                    .map_err(|e| format!("{e:?}"))?
-                    .ok_or("missing prevout")?;
-                Ok(CustodyInput {
-                    txid: decode_hex32(&field_string(&item, "txid")?, "txid")?,
-                    vout: field_u64(&item, "vout")?
-                        .try_into()
-                        .map_err(|_| "invalid vout")?,
-                    sats: field_u64(&item, "sats")?,
-                    script_pubkey: decode_hex(&field_string(&item, "script")?)?
-                        .try_into()
-                        .map_err(|_| "invalid prevout script")?,
-                })
-            };
             let spend = RegtestSpendV2 {
-                inputs: [input("vault_prevout")?, input("guardian_prevout")?],
+                inputs: [
+                    custody_input(&req, "vault_prevout")?,
+                    custody_input(&req, "guardian_prevout")?,
+                ],
                 residual: PqsbSegwitVaultId::from_witness_script(&decode_hex(&field_string(
                     &req,
                     "residual_witness_script",
@@ -348,15 +412,24 @@ fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> 
                 whir_program_id: field_string(&req, "whir_program_id")?,
                 soundness_regime,
             };
-            let digest = spend
-                .bind(
+            let digest = if signet {
+                receipt.as_ref().ok_or("unissued deposit")?.bind_withdrawal(
+                    &spend,
+                    &stmt,
+                    current_height,
+                    (expected_prev, expected_next),
+                    &proposed,
+                )
+            } else {
+                spend.bind(
                     &stmt,
                     current_height,
                     expected_prev,
                     expected_next,
                     &proposed,
                 )
-                .map_err(|e| e.to_string())?;
+            }
+            .map_err(|e| e.to_string())?;
             let checkpoint_digest = stmt.state_oracle_checkpoint.checkpoint_digest();
             Ok(format!(
                 "{{\"ok\":true,\"statementDigest\":{},\"checkpointDigest\":{},\"orderedPayoutVectorHashV2\":{},\"residualProfile\":{},\"mempoolStandard\":{},\"allowedOnTimelockedUnwind\":{},\"soundnessRegime\":{},\"qualification\":{{\"fullReferenceParity\":{},\"transitionProofComplete\":{},\"ConsensusReady\":{},\"custody_authorized\":{},\"bitvm3_onchain_verified\":{}}}}}",
@@ -364,7 +437,7 @@ fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> 
                 json_escape(&hex_lower(&checkpoint_digest)),
                 json_escape(&hex_lower(&stmt.ordered_payout_vector_hash_v2)),
                 json_escape(stmt.residual_profile.as_str()),
-                stmt.residual_profile.mempool_standard(),
+                !signet && stmt.residual_profile.mempool_standard(),
                 stmt.residual_profile.allowed_on_timelocked_unwind(),
                 json_escape(stmt.soundness_regime.as_str()),
                 QUALIFICATION_FULL_REFERENCE_PARITY,
@@ -553,6 +626,7 @@ fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> 
 
 fn main() {
     let mut book = PqsbChannelBook::new();
+    let mut receipt = None;
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     for line_res in stdin.lock().lines() {
@@ -571,7 +645,7 @@ fn main() {
         if trimmed.is_empty() {
             continue;
         }
-        let reply = match handle_cmd(&mut book, trimmed) {
+        let reply = match handle_cmd(&mut book, &mut receipt, trimmed) {
             Ok(ok) => ok,
             Err(err) => format!("{{\"ok\":false,\"error\":{}}}", json_escape(&err)),
         };

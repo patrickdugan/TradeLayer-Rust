@@ -1,0 +1,755 @@
+{
+  "schema": "tl-espresso-whir-oracle-custody-report-v2",
+  "qualification": {
+    "fullReferenceParity": false,
+    "transitionProofComplete": false,
+    "ConsensusReady": false,
+    "custody_authorized": false,
+    "bitvm3_onchain_verified": false,
+    "mainnet_funded_verdict_binding": false,
+    "production_qualified": false,
+    "full_economic_transition_proved": false
+  },
+  "negative_controls": {
+    "missing_attestations": {
+      "refusals": {
+        "guardian0": "missing quorum",
+        "guardian1": "missing quorum",
+        "pqsb": "missing quorum"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "one_vote": {
+      "refusals": {
+        "guardian0": "missing quorum",
+        "guardian1": "missing quorum",
+        "pqsb": "missing quorum"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "duplicate_vote": {
+      "refusals": {
+        "guardian0": "invalid oracle member",
+        "guardian1": "invalid oracle member",
+        "pqsb": "invalid oracle member"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "forged_attestation": {
+      "refusals": {
+        "guardian0": "unauthenticated checkpoint",
+        "guardian1": "unauthenticated checkpoint",
+        "pqsb": "unauthenticated checkpoint"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "missing_proof": {
+      "refusals": {
+        "guardian0": "missing or oversized proof",
+        "guardian1": "missing or oversized proof",
+        "pqsb": "missing or oversized proof"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "missing_halt_evidence": {
+      "refusals": {
+        "guardian0": "missing or unexpected evidence",
+        "guardian1": "missing or unexpected evidence",
+        "pqsb": "missing or unexpected evidence"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "wrong_fraud_halted": {
+      "refusals": {
+        "guardian0": "halted or invalid profile",
+        "guardian1": "halted or invalid profile",
+        "pqsb": "halted or invalid profile"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "wrong_freshness_max_blocks": {
+      "refusals": {
+        "guardian0": "InvalidCustodyPolicy",
+        "guardian1": "InvalidCustodyPolicy",
+        "pqsb": "InvalidCustodyPolicy"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "wrong_oracle_epoch": {
+      "refusals": {
+        "guardian0": "wrong oracle context",
+        "guardian1": "wrong oracle context",
+        "pqsb": "wrong oracle context"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "wrong_attestation_root": {
+      "refusals": {
+        "guardian0": "wrong oracle context",
+        "guardian1": "wrong oracle context",
+        "pqsb": "wrong oracle context"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "wrong_state_root_prev": {
+      "refusals": {
+        "guardian0": "StateRootContinuityMismatch",
+        "guardian1": "StateRootContinuityMismatch",
+        "pqsb": "StateRootContinuityMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "wrong_state_root_next": {
+      "refusals": {
+        "guardian0": "StateRootNextMismatch",
+        "guardian1": "StateRootNextMismatch",
+        "pqsb": "StateRootNextMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "wrong_residual_profile": {
+      "refusals": {
+        "guardian0": "unsupported profile",
+        "guardian1": "unsupported profile",
+        "pqsb": "unsupported profile"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "wrong_funding_set_root": {
+      "refusals": {
+        "guardian0": "wrong funding",
+        "guardian1": "wrong funding",
+        "pqsb": "wrong funding"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "wrong_expiry_height": {
+      "refusals": {
+        "guardian0": "expired statement",
+        "guardian1": "expired statement",
+        "pqsb": "expired statement"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "wrong_current_height": {
+      "refusals": {
+        "guardian0": "missing or unexpected evidence",
+        "guardian1": "missing or unexpected evidence",
+        "pqsb": "missing or unexpected evidence"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "wrong_soundness_regime": {
+      "refusals": {
+        "guardian0": "unsupported profile",
+        "guardian1": "unsupported profile",
+        "pqsb": "unsupported profile"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "wrong_whir_program_id": {
+      "refusals": {
+        "guardian0": "unsupported profile",
+        "guardian1": "unsupported profile",
+        "pqsb": "unsupported profile"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "changed_version": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "changed_outpoint": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "changed_vout": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "changed_pqsb_sequence": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "changed_guardian_outpoint": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "changed_guardian_sequence": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "changed_amount": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "changed_recipient": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "changed_residual_script": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "changed_locktime": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "payout_order": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "trailing_data": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "different_authenticated_statement": {
+      "refusals": {
+        "guardian0": "WHIR exit 3",
+        "guardian1": "WHIR exit 3",
+        "pqsb": "WHIR exit 3"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "corrupt_whir_proof": {
+      "refusals": {
+        "guardian0": "WHIR exit 3",
+        "guardian1": "WHIR exit 3",
+        "pqsb": "WHIR exit 3"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "independent_vk_sha256": {
+      "refusals": {
+        "guardian0": "aborted",
+        "guardian1": "untrusted verification key",
+        "pqsb": "aborted"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "independent_verifier": {
+      "refusals": {
+        "guardian0": "aborted",
+        "guardian1": "FileNotFoundError",
+        "pqsb": "aborted"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "independent_previous": {
+      "refusals": {
+        "guardian0": "aborted",
+        "guardian1": "StateRootContinuityMismatch",
+        "pqsb": "aborted"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "independent_policy_revision": {
+      "refusals": {
+        "guardian0": "aborted",
+        "guardian1": "policy registration mismatch",
+        "pqsb": "aborted"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    },
+    "stale_active_chain": {
+      "refusals": {
+        "guardian0": "stale checkpoint",
+        "guardian1": "stale checkpoint",
+        "pqsb": "stale checkpoint"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749",
+      "journals_after_sha256": "ef50dc73b6c426304cb554de2d91c479b96e726d96eba4bb1ec96282fa9f8749"
+    }
+  },
+  "pqsb_test_limits": true,
+  "network": "signet",
+  "bitcoind": "/Satoshi:31.1.0/",
+  "genesis_hash": "00000008819873e925422c1ff0f99f7cc9bbb232af63a077a480a3633bee1ef6",
+  "networkactive": false,
+  "connections": 0,
+  "acceptnonstdtxn": 0,
+  "signet_challenge": "51",
+  "deposit_block": "000000912e5739d8c309f79901cb0e51e4ee93dd7b17a23b9abde9ed031f6718",
+  "deposit_confirmations_at_issue": 7,
+  "redemption": {
+    "issued": {
+      "ok": true,
+      "receiptId": "2703e50416a7dba97dcd6aee026ecab86926d86f2298e7f56d191f03c5d831b7",
+      "propertyId": 164,
+      "availableAtoms": "990000",
+      "supplyAtoms": "990000",
+      "stateRoot": "8d8e49382fcbc9170ad8ac039cf32d5bbd491c477251415fda152f80842a2e33",
+      "balancesRoot": "54397a3c1c29ca8b8bb8ecfe962f1a49a9afd94d03c74e88f3c766b46a31a22d",
+      "depositReceiptsRoot": "7b824dae16e88ff9bab8299c55a3b68ee92db276760e327e19a42af1140282ca",
+      "blockHeight": 117,
+      "blockHash": "0000037408f4a368a9c337d706925fa3dd6bafeca83a5502b88878aecbe70084"
+    },
+    "redeemed": {
+      "ok": true,
+      "receiptId": "2703e50416a7dba97dcd6aee026ecab86926d86f2298e7f56d191f03c5d831b7",
+      "propertyId": 164,
+      "availableAtoms": "0",
+      "supplyAtoms": "0",
+      "stateRoot": "64c5ceff7ab13c499dee2a927b262ccd06de514b9f17e6a3602c063ffe872202",
+      "balancesRoot": "d4436e0d4b160afedf1c937e7e2020c8920e0b465e340b56bb056e8a8e6dd08a",
+      "depositReceiptsRoot": "0e0556fd97309db10eecf23376db862683f1418188d15d0c7551e7a03c3d734d",
+      "blockHeight": 118,
+      "blockHash": "000002f445ad6c67f685924b4022dbcfc3d6c1b19bcddf1fed5dbc8601633e65"
+    },
+    "destination": "001426c205a0221d0d4fe72bf7b964e46fe9754cc3d1",
+    "duplicate_issue_refused": true,
+    "duplicate_redemption_refused": true
+  },
+  "statement": {
+    "oracle_epoch": 1,
+    "state_root_prev": "8d8e49382fcbc9170ad8ac039cf32d5bbd491c477251415fda152f80842a2e33",
+    "state_root_next": "64c5ceff7ab13c499dee2a927b262ccd06de514b9f17e6a3602c063ffe872202",
+    "oracle_mode": "multi-attestor-quorum",
+    "oracle_quorum_id": "tl-oracle-quorum-2of3-v1",
+    "attestation_root": "3c37fab9749450a02662a95d2679f1ebf213fbb84f6b3b885c4368735a8db406",
+    "checkpoint_height": 118,
+    "freshness_max_blocks": 6,
+    "fraud_halted": false,
+    "funding_set_root": "ccd4f3fc4acc54254fd48e698e5a9b3e8f1274fe455b1106351e4a3a7b10ca64",
+    "funding_total_sats": 1000000,
+    "payouts": [
+      {
+        "amount_sats": 990000,
+        "script_pubkey_hex": "001426c205a0221d0d4fe72bf7b964e46fe9754cc3d1"
+      },
+      {
+        "amount_sats": 1,
+        "script_pubkey_hex": "6a61202703e50416a7dba97dcd6aee026ecab86926d86f2298e7f56d191f03c5d831b7"
+      }
+    ],
+    "ordered_payout_vector_hash_v2": "3ae45a13ebc67ed63e92958f64982b781b2f4f2fb058d99ab11f513bb76fa5c4",
+    "residual_vault_id": "pqsbw1_6eac336237886315e42b8c848d6e30666e95777819c045c3eeb4d708034cd0ac",
+    "residual_profile": "segwit-p2wsh-tags-v1",
+    "residual_sats": 7499,
+    "fee_sats": 2500,
+    "expiry_height": 130,
+    "timelocked_unwind": true,
+    "whir_program_id": "shz/espresso-release-pqgc05/v1",
+    "soundness_regime": "JohnsonBound"
+  },
+  "oracle_keys": [
+    "f24706c272ae25af57c864e18a8943def01c758aaf50470b726318083e5c8633",
+    "92abfe979992f7867c9dc107f9b42bc0270ef4d1fbc4e90ff9d7793533c21c4d",
+    "cce9df82f1d88e2b8afc619b9acb1551106f45b2e9d06d0a8cf1bd183cf22e55"
+  ],
+  "attestations": [
+    {
+      "index": 0,
+      "signature": "5e8a398939520d3833a0d85188683e2b508c2ae58ea898503b7b4669f9658cdb1264d8fba198672604f5da230bce97d169fb15c5b701b28dea280e4040d52305"
+    },
+    {
+      "index": 1,
+      "signature": "79cc4cc2e03cc58c22fa723c4201a77629981fa403351e6e54060384f72fa5cecbf7a44617cd5986bde344d1ef3f9f3c59325504d72bf0443a2b2d0566d05e0f"
+    }
+  ],
+  "prevouts": [
+    {
+      "txid": "28e1d06ea59224ca6d248c24363d8af3b65a075f9fb02522bc13a7e1ad8a4e4f",
+      "vout": 0,
+      "sats": 990000,
+      "script": "002050f2b6d846f91c4cc5c1b6c57650603aa5b8892f3b46ff6e790158550a00abf4"
+    },
+    {
+      "txid": "28e1d06ea59224ca6d248c24363d8af3b65a075f9fb02522bc13a7e1ad8a4e4f",
+      "vout": 1,
+      "sats": 10000,
+      "script": "00201e9d0e07006bf23e9e0e395d68921a283e73d1d70d1746c38151ef6000085c9e"
+    }
+  ],
+  "checkpoint_block": "000002f445ad6c67f685924b4022dbcfc3d6c1b19bcddf1fed5dbc8601633e65",
+  "statement_digest": "e9612d95a519baefb97de59fdbc76f6c4cd5fd676f053b2f901c0e0ace413e58",
+  "checkpoint_digest": "1d792416fc1cfe9c26dcebc61454682ba0f9ec60f8efe125bf0bd3097cce3d91",
+  "unsigned_tx": "02000000024f4e8aade1a713bc2225b09f5f075ab6f38a3d36248c246dca2492a56ed0e1280000000000010000804f4e8aade1a713bc2225b09f5f075ab6f38a3d36248c246dca2492a56ed0e12801000000000700000003301b0f000000000016001426c205a0221d0d4fe72bf7b964e46fe9754cc3d10100000000000000236a61202703e50416a7dba97dcd6aee026ecab86926d86f2298e7f56d191f03c5d831b74b1d0000000000002200206eac336237886315e42b8c848d6e30666e95777819c045c3eeb4d708034cd0ac0365cd1d",
+  "guardians": [
+    "0248894434c7ae439351a20659ceb800770af2b88f35f211317a111c0127ca48f0",
+    "0216f44dbaa3ee4af6a94f2e4fb3854d5c9bfe2e84f2a1e0098ff29e60b7559816"
+  ],
+  "whir_record_sha256": "50681c08e3dd55b37470df638e98fac0307c0fa9e25122f50c9efdc1ee44cb2a",
+  "verifier_sha256": "4ee7f2e67de83a0c3272ed2607f214af52c238f36c86b7df877e8e635da1c367",
+  "prover_sha256": "4d167f04719d12568fa2ddd1bae067e8ddc29f54f324da4a0f399c41610098d2",
+  "parser_controls_rejected": 16,
+  "strict_interactive_passed": true,
+  "prover_backend": "cpu",
+  "search_tries": 4,
+  "worker_processes": 3,
+  "redemption_replayed_by": [
+    "guardian0",
+    "guardian1",
+    "pqsb"
+  ],
+  "initial_journals": {
+    "guardian0/espresso.sqlite": "a3a8f410c7535e9adacfcb2056b69ced617085b1b62eab8acb64019b32edf063",
+    "guardian1/espresso.sqlite": "5833e4cb154cda510c5414ca71f92268a1d5df6b666d41b34f6fe3b2826c9f75",
+    "pqsb/espresso.sqlite": "bd0630a208fdbf5f615f939576a7a71b97ec8871f02b1a99f1fbe87214ad23f2",
+    "pqsb/ots.json": "626cdb9233912adbc8e45107162d30294b4a69ac3e8091d8d41c602e07bed280",
+    "relay.json": "626cdb9233912adbc8e45107162d30294b4a69ac3e8091d8d41c602e07bed280"
+  },
+  "stale_height": 125,
+  "signers": {
+    "guardian0": {
+      "role": "guardian0",
+      "policy_sha256": "e28df5d054f2dd080eface50619c0a73de262808bf44186b721bbb956e5e6366",
+      "fingerprint": "691ca1bef79b75b24c0d4efa68464284bc1bbdc880a238903e3316be9a31e96b",
+      "record_sha256": "50681c08e3dd55b37470df638e98fac0307c0fa9e25122f50c9efdc1ee44cb2a",
+      "unsigned_sha256": "e881fd67928fa01153849772a3764e3063ac4b91eca70e71e9e8e8d021828dc8",
+      "bip143_all": "90eff51c9e05dc85183808dcebac939063acfe7f44b457110d50babcd0d7c214",
+      "receipt": {
+        "backend": "pure-cpu-verifier",
+        "classical_security_bits": 116,
+        "envelope_bytes": 1021418,
+        "envelope_sha256": "b83a47b4d1123c26ea7eb2c729568296eb8ca13183493b55901df26fdbfe9723",
+        "honest_verdict": "accepted",
+        "honesty": {
+          "bitvm3_onchain_verified": false,
+          "custody_authorized": false,
+          "mainnet_funded_verdict_binding": false,
+          "native_statement_verified": true,
+          "offchain_whir_proof_verified": true,
+          "pure_cpu_verifier_zero_cuda": true,
+          "vk_authenticated": true
+        },
+        "negative_controls_checked": 0,
+        "negative_controls_rejected": 0,
+        "profile_id": "r1_f6_4_p16",
+        "proof_bytes": 1018973,
+        "public_inputs_bytes": 2312,
+        "relation_id": "shz/espresso-release-pqgc05/v1",
+        "schema": "shz-whir-proof-receipt/v1",
+        "soundness_assumption": "JohnsonBound",
+        "statement_sha256": "50681c08e3dd55b37470df638e98fac0307c0fa9e25122f50c9efdc1ee44cb2a",
+        "status": "accepted",
+        "vk_sha256": "ee146cd80b0ec03b78ecbcbb0c86dfcfcb524f65507dbc104b7f5a4e5d9eb39a"
+      },
+      "soundness_gate": {
+        "composed_classical_merkle_bits": 120.04784815418853,
+        "composed_quantum_bht_merkle_bits": 81.33419563466187,
+        "gate_passed": true,
+        "interactive_union_bound_bits": 100.62058919664102,
+        "policy": "shz-whir-production-gate/v1",
+        "regime": "JohnsonBound",
+        "rom_with_pow_union_bound_bits": 113.91634463985923,
+        "theorem_backed": true,
+        "unconditionally_sound_noninteractive": false
+      },
+      "vk_in_memory_hit": true,
+      "verify_ms": 46.908782,
+      "releases": 1
+    },
+    "guardian1": {
+      "role": "guardian1",
+      "policy_sha256": "383acec988bb8d8c1902ab523c03d74efcaaa18da473fd80c568edb803c5a1cc",
+      "fingerprint": "691ca1bef79b75b24c0d4efa68464284bc1bbdc880a238903e3316be9a31e96b",
+      "record_sha256": "50681c08e3dd55b37470df638e98fac0307c0fa9e25122f50c9efdc1ee44cb2a",
+      "unsigned_sha256": "e881fd67928fa01153849772a3764e3063ac4b91eca70e71e9e8e8d021828dc8",
+      "bip143_all": "90eff51c9e05dc85183808dcebac939063acfe7f44b457110d50babcd0d7c214",
+      "receipt": {
+        "backend": "pure-cpu-verifier",
+        "classical_security_bits": 116,
+        "envelope_bytes": 1021418,
+        "envelope_sha256": "b83a47b4d1123c26ea7eb2c729568296eb8ca13183493b55901df26fdbfe9723",
+        "honest_verdict": "accepted",
+        "honesty": {
+          "bitvm3_onchain_verified": false,
+          "custody_authorized": false,
+          "mainnet_funded_verdict_binding": false,
+          "native_statement_verified": true,
+          "offchain_whir_proof_verified": true,
+          "pure_cpu_verifier_zero_cuda": true,
+          "vk_authenticated": true
+        },
+        "negative_controls_checked": 0,
+        "negative_controls_rejected": 0,
+        "profile_id": "r1_f6_4_p16",
+        "proof_bytes": 1018973,
+        "public_inputs_bytes": 2312,
+        "relation_id": "shz/espresso-release-pqgc05/v1",
+        "schema": "shz-whir-proof-receipt/v1",
+        "soundness_assumption": "JohnsonBound",
+        "statement_sha256": "50681c08e3dd55b37470df638e98fac0307c0fa9e25122f50c9efdc1ee44cb2a",
+        "status": "accepted",
+        "vk_sha256": "ee146cd80b0ec03b78ecbcbb0c86dfcfcb524f65507dbc104b7f5a4e5d9eb39a"
+      },
+      "soundness_gate": {
+        "composed_classical_merkle_bits": 120.04784815418853,
+        "composed_quantum_bht_merkle_bits": 81.33419563466187,
+        "gate_passed": true,
+        "interactive_union_bound_bits": 100.62058919664102,
+        "policy": "shz-whir-production-gate/v1",
+        "regime": "JohnsonBound",
+        "rom_with_pow_union_bound_bits": 113.91634463985923,
+        "theorem_backed": true,
+        "unconditionally_sound_noninteractive": false
+      },
+      "vk_in_memory_hit": true,
+      "verify_ms": 41.788343999999995,
+      "releases": 1
+    },
+    "pqsb": {
+      "role": "pqsb",
+      "policy_sha256": "7b43d8f6015335dfd5d010e746b2b3f5a062e6b416a7d6bc34375cbdb70cf5c2",
+      "fingerprint": "691ca1bef79b75b24c0d4efa68464284bc1bbdc880a238903e3316be9a31e96b",
+      "record_sha256": "50681c08e3dd55b37470df638e98fac0307c0fa9e25122f50c9efdc1ee44cb2a",
+      "unsigned_sha256": "e881fd67928fa01153849772a3764e3063ac4b91eca70e71e9e8e8d021828dc8",
+      "bip143_all": "90eff51c9e05dc85183808dcebac939063acfe7f44b457110d50babcd0d7c214",
+      "receipt": {
+        "backend": "pure-cpu-verifier",
+        "classical_security_bits": 116,
+        "envelope_bytes": 1021418,
+        "envelope_sha256": "b83a47b4d1123c26ea7eb2c729568296eb8ca13183493b55901df26fdbfe9723",
+        "honest_verdict": "accepted",
+        "honesty": {
+          "bitvm3_onchain_verified": false,
+          "custody_authorized": false,
+          "mainnet_funded_verdict_binding": false,
+          "native_statement_verified": true,
+          "offchain_whir_proof_verified": true,
+          "pure_cpu_verifier_zero_cuda": true,
+          "vk_authenticated": true
+        },
+        "negative_controls_checked": 0,
+        "negative_controls_rejected": 0,
+        "profile_id": "r1_f6_4_p16",
+        "proof_bytes": 1018973,
+        "public_inputs_bytes": 2312,
+        "relation_id": "shz/espresso-release-pqgc05/v1",
+        "schema": "shz-whir-proof-receipt/v1",
+        "soundness_assumption": "JohnsonBound",
+        "statement_sha256": "50681c08e3dd55b37470df638e98fac0307c0fa9e25122f50c9efdc1ee44cb2a",
+        "status": "accepted",
+        "vk_sha256": "ee146cd80b0ec03b78ecbcbb0c86dfcfcb524f65507dbc104b7f5a4e5d9eb39a"
+      },
+      "soundness_gate": {
+        "composed_classical_merkle_bits": 120.04784815418853,
+        "composed_quantum_bht_merkle_bits": 81.33419563466187,
+        "gate_passed": true,
+        "interactive_union_bound_bits": 100.62058919664102,
+        "policy": "shz-whir-production-gate/v1",
+        "regime": "JohnsonBound",
+        "rom_with_pow_union_bound_bits": 113.91634463985923,
+        "theorem_backed": true,
+        "unconditionally_sound_noninteractive": false
+      },
+      "vk_in_memory_hit": true,
+      "verify_ms": 42.859645,
+      "releases": 1
+    }
+  },
+  "guardian_signatures": [
+    "30440220529847b5b6a59b933eb3e371cfbf4c4243e64608129205b900369c7361c0f41302202f8778128c32bac618068db5eaafb0ac6b3cce90d5f9531e59b98d29f0e1826501",
+    "304402200d4a5f0c8c128d73788faf90a0afdff98e7bd48f75c5a8fef1040cd332e69b00022043b8f1e427d6cb795187cf7c8adc205cbdfcd01a259f49c9abde4c6f2cf9061e01"
+  ],
+  "signed_journals": {
+    "guardian0/espresso.sqlite": "977de7ed27581a1bf81ee4ace6740d8af6a9cd79542201b7bb61123e764ba2d7",
+    "guardian1/espresso.sqlite": "b2e2f2750a496a308ddc69eb178df3762cfdee16601ffeb94678d77b9cd0d046",
+    "pqsb/espresso.sqlite": "074d0f143fbdde3a5359f3e95ac107bc0024c4b0c115c1037d40d7ba40e32193",
+    "pqsb/ots.json": "dc4d25f17240022b19f4cdafcb9e7f31f8ba1ac9375ab45c882ff9d42f100a8f",
+    "relay.json": "626cdb9233912adbc8e45107162d30294b4a69ac3e8091d8d41c602e07bed280"
+  },
+  "replay_refused_unchanged": true,
+  "locktime_core_rejection": "scriptpubkey",
+  "missing_guardian_core_rejection": "scriptpubkey",
+  "policy_rejection": "scriptpubkey",
+  "mining_method": "generateblock",
+  "journal_events": {
+    "guardian0": [
+      [
+        "register",
+        null,
+        "e28df5d054f2dd080eface50619c0a73de262808bf44186b721bbb956e5e6366"
+      ],
+      [
+        "reserve",
+        "691ca1bef79b75b24c0d4efa68464284bc1bbdc880a238903e3316be9a31e96b",
+        "sticky"
+      ],
+      [
+        "confirm",
+        "691ca1bef79b75b24c0d4efa68464284bc1bbdc880a238903e3316be9a31e96b",
+        "68d9282be9576808a83745a437bf84628b4a9e65af30c8717f9a50ff3c227c2e"
+      ]
+    ],
+    "guardian1": [
+      [
+        "register",
+        null,
+        "383acec988bb8d8c1902ab523c03d74efcaaa18da473fd80c568edb803c5a1cc"
+      ],
+      [
+        "reserve",
+        "691ca1bef79b75b24c0d4efa68464284bc1bbdc880a238903e3316be9a31e96b",
+        "sticky"
+      ],
+      [
+        "confirm",
+        "691ca1bef79b75b24c0d4efa68464284bc1bbdc880a238903e3316be9a31e96b",
+        "68d9282be9576808a83745a437bf84628b4a9e65af30c8717f9a50ff3c227c2e"
+      ]
+    ],
+    "pqsb": [
+      [
+        "register",
+        null,
+        "7b43d8f6015335dfd5d010e746b2b3f5a062e6b416a7d6bc34375cbdb70cf5c2"
+      ],
+      [
+        "reserve",
+        "691ca1bef79b75b24c0d4efa68464284bc1bbdc880a238903e3316be9a31e96b",
+        "sticky"
+      ],
+      [
+        "confirm",
+        "691ca1bef79b75b24c0d4efa68464284bc1bbdc880a238903e3316be9a31e96b",
+        "68d9282be9576808a83745a437bf84628b4a9e65af30c8717f9a50ff3c227c2e"
+      ]
+    ]
+  },
+  "settlement": {
+    "txid": "c839fcbb4980a42b138eb10df34c776438d83b31cbdf4ef72ccf4a342c0861c1",
+    "wtxid": "36580b5cedc0faf5d418452fb49035f7ef089c7a6b0a97f70b9b877c91ed5035",
+    "block": "000001d9e711605c19986eee400e8da3f9659ee81576097240b33f066197a4e2",
+    "height": 119,
+    "signed_sha256": "68d9282be9576808a83745a437bf84628b4a9e65af30c8717f9a50ff3c227c2e",
+    "testmempoolaccept": false,
+    "mined_exact_bytes": true,
+    "confirmed_journals": {
+      "guardian0/espresso.sqlite": "ff9c197fb62e9f11d52f8128c602c2619149d26b7de9c1e76a378c558e069b26",
+      "guardian1/espresso.sqlite": "9f040092c663024a26808a83e80d1a212c265a9dfb18e95ab2f33f1d3e1a5bdc",
+      "pqsb/espresso.sqlite": "7071b3643c58baecacbaabad94edc765b79bf2ca327316409d29d80050166572",
+      "pqsb/ots.json": "dc4d25f17240022b19f4cdafcb9e7f31f8ba1ac9375ab45c882ff9d42f100a8f",
+      "relay.json": "ab3f9d79396664591c9b3c904d4e77ce6f16ac2d61268041f64c187448953457"
+    },
+    "vsize": 1363,
+    "outputs_verified_sats": [
+      990000,
+      1,
+      7499
+    ]
+  },
+  "status": "PASS"
+}

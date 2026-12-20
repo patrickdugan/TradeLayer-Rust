@@ -682,6 +682,30 @@ impl PqsbChannelBook {
         self.verify_conservation()
     }
 
+    /// Full redemption of a single-deposit test receipt. Only the receipt
+    /// state machine can call this, on its own isolated accounting book.
+    pub(crate) fn redeem_full_receipt(
+        &mut self,
+        holder: &AccountId,
+        property: PropertyId,
+        atoms: u128,
+    ) -> Result<(), RolloverError> {
+        if atoms == 0
+            || self.available_atoms(holder, property) != atoms
+            || self.total_supply.get(&property) != Some(&atoms)
+        {
+            return Err(RolloverError::UnauthorizedWithdrawal(
+                holder.as_str().to_owned(),
+            ));
+        }
+        let mut staged = self.clone();
+        staged.available.remove(&(holder.clone(), property));
+        staged.total_supply.remove(&property);
+        staged.verify_conservation()?;
+        *self = staged;
+        Ok(())
+    }
+
     pub fn available_atoms(&self, account: &AccountId, property_id: PropertyId) -> u128 {
         self.available
             .get(&(account.clone(), property_id))

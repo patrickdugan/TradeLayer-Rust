@@ -4,7 +4,7 @@ A staged Rust rebuild of the [TradeLayer protocol](https://github.com/patrickdug
 
 **Status:** draft wire format and deterministic local ledger prototype with opt-in disk recovery. This repository cannot process real funds, accept network transactions, validate chain consensus, or handle wallet keys.
 
-The only supported custody experiment uses [EspressoVM, CPU WHIR and the authenticated State Oracle](docs/ESPRESSOVM_WHIR_ORACLE_CUSTODY_EVAL.md) on isolated regtest. Production qualification is off. Historical rollover and oracle relay fixtures do not authorize custody.
+The only supported custody experiment uses [EspressoVM, CPU WHIR and the authenticated State Oracle](docs/ESPRESSOVM_WHIR_ORACLE_CUSTODY_EVAL.md) on isolated regtest and private challenge-51 Signet. The [private Signet receipt](fixtures/private_signet_whir_redemption.json) follows a confirmed PQSB deposit through TradeLayer issuance, redemption and direct mining of the withdrawal. Production qualification is off. Historical rollover and oracle relay fixtures do not authorize custody.
 
 ## Quick start
 

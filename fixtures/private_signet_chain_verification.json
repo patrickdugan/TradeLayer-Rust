@@ -1,0 +1,16 @@
+{
+  "status": "PASS",
+  "chain": "signet",
+  "signet_challenge": "51",
+  "peers": 0,
+  "networkactive": false,
+  "wallet_enabled": false,
+  "verifychain_level": 4,
+  "tip": 119,
+  "receipt_id": "2703e50416a7dba97dcd6aee026ecab86926d86f2298e7f56d191f03c5d831b7",
+  "paid_sats": 990000,
+  "txid": "c839fcbb4980a42b138eb10df34c776438d83b31cbdf4ef72ccf4a342c0861c1",
+  "block": "000001d9e711605c19986eee400e8da3f9659ee81576097240b33f066197a4e2",
+  "signed_sha256": "68d9282be9576808a83745a437bf84628b4a9e65af30c8717f9a50ff3c227c2e",
+  "production_qualified": false
+}
