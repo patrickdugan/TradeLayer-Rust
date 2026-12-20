@@ -7,10 +7,12 @@
   "wallet_enabled": false,
   "verifychain_level": 4,
   "tip": 119,
-  "receipt_id": "2703e50416a7dba97dcd6aee026ecab86926d86f2298e7f56d191f03c5d831b7",
+  "receipt_id": "93d9bc95acc89f44b2ff42053b43277eb84cbec28e8db1df892c9834821bb4bd",
   "paid_sats": 990000,
-  "txid": "c839fcbb4980a42b138eb10df34c776438d83b31cbdf4ef72ccf4a342c0861c1",
-  "block": "000001d9e711605c19986eee400e8da3f9659ee81576097240b33f066197a4e2",
-  "signed_sha256": "68d9282be9576808a83745a437bf84628b4a9e65af30c8717f9a50ff3c227c2e",
+  "unsigned_sha256": "aa06b8e28e588b3e5a4f6ad5c4b9946e28771e7ce2b3641b4d680244ebf04b80",
+  "redemption_record_sha256": "4c39da7dbcfc2fa43933fd4fa54c8f3190f316773b0a85c0906a8f4fe93afa93",
+  "txid": "e93cf133928e0e374e38d9109dcfd0794e7704f04e5b4cb9ecba60c9ee252932",
+  "block": "00000357471cfc95336e0b60278d8712d67153be255ed2f6b62b0aa713903fc1",
+  "signed_sha256": "9e93b3ee9fdff47b6e658d86fca46443d9efb45c5917db9b27c841f78499df13",
   "production_qualified": false
 }

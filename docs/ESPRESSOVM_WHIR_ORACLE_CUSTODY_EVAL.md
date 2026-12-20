@@ -10,10 +10,10 @@ Both runs used Bitcoin Core 31.1, standard relay policy, zero peers, disabled P2
 | --- | --- | --- |
 | Funding | 990,000 sat PQSB and 10,000 sat guardian input | Same amounts on a separate chain |
 | Withdrawal | 300,000 and 200,000 sat payouts, 240 sat anchor and 497,260 sat residual | 990,000 sat payout, 1 sat receipt marker and 7,499 sat residual |
-| Fee and size | 2,500 sat and 1,364 vB | 2,500 sat and 1,363 vB |
+| Fee and size | 2,500 sat and 1,364 vB | 2,500 sat and 1,364 vB |
 | Settlement | Core accepted in the mempool, mined at height 119 | Core returned `scriptpubkey`, then `generateblock` mined the same bytes at height 119 |
-| WHIR | 848-byte record and 1,026,762-byte envelope | 848-byte record and 1,021,418-byte envelope |
-| Pre-signing refusals | 37 of 37 with no signing calls and no changes in five journals | 37 of 37 with the same checks |
+| WHIR | 848-byte record and 1,026,762-byte envelope | 848-byte release and 828-byte redemption records with 1,021,130-byte and 1,401,686-byte envelopes |
+| Pre-signing refusals | 37 of 37 with no signing calls and no changes in five journals | 43 of 43 with the same checks |
 
 On both chains, every signer rejected the height 118 checkpoint at height 125. The harness invalidated the seven disposable blocks to exercise the original proof again at height 118. A missing verifier, wrong VK pin, different prior root or changed policy registration at one signer stopped release by the other two. All three verifiers returned code 3 for a corrupted proof and for an independently authenticated different statement paired with the original proof. Replay after signing left every journal unchanged.
 
@@ -23,11 +23,11 @@ Regtest also exercised Core's script verification with an altered locktime and a
 
 This fixture creates a new local [BIP 325](https://github.com/bitcoin/bips/blob/master/bip-0325.mediawiki) Signet with challenge `51`. Each signer checks the challenge, genesis, active block hashes, zero peers and disabled networking through its own RPC connection. Public Signet, mainnet and testnet are outside this signing profile.
 
-1. The miner funded the PQSB output at `28e1d06ea59224ca6d248c24363d8af3b65a075f9fb02522bc13a7e1ad8a4e4f:0`. A separate guardian output funds the fee, marker and residual.
+1. The miner funded the PQSB output at `5e343c8db3485b7973ca8026c1f57623281b89af712616b978b9fffe7a599b44:0`. A separate guardian output funds the fee, marker and residual.
 2. At height 117, after seven confirmations, an isolated Rust `PqsbChannelBook` issued 990,000 atoms of test property 164 to the recipient's P2WPKH script identifier. One atom represents one deposited satoshi. The receipt commits to the private chain domain, outpoint, amount, vault script, property and destination.
 3. At height 118 the Rust book redeemed the full receipt. Available atoms and outstanding supply both went to zero. The test book handles one deposit per run. The book refuses repeat issuance and redemption. The post-state commits to the original receipt and a redemption event tied to the issuance root. The canonical root uses the existing testnet encoding with Signet genesis and a Signet-specific receipt commitment.
 4. Three worker processes replayed issuance and redemption separately. Each checked the two State Oracle signatures and required the existing CPU WHIR verifier to accept both the Espresso release proof and the TradeLayer redemption proof. Both proofs bind the same checkpoint and statement digests.
-5. The second payout is a one-satoshi unspendable `OP_RETURN OP_NOP PUSH32 <receipt ID>` marker. Its non-push opcode deliberately makes this test transaction non-standard. The marker was fixed before proving. Core rejected it from the mempool, then mined the signed bytes in block `000001d9e711605c19986eee400e8da3f9659ee81576097240b33f066197a4e2`. The withdrawal ID is `c839fcbb4980a42b138eb10df34c776438d83b31cbdf4ef72ccf4a342c0861c1`.
+5. The second payout is a one-satoshi unspendable `OP_RETURN OP_NOP PUSH32 <receipt ID>` marker. Its non-push opcode deliberately makes this test transaction non-standard. The marker was fixed before proving. Core rejected it from the mempool, then mined the signed bytes in block `00000357471cfc95336e0b60278d8712d67153be255ed2f6b62b0aa713903fc1`. The withdrawal ID is `e93cf133928e0e374e38d9109dcfd0794e7704f04e5b4cb9ecba60c9ee252932`.
 6. A [wallet-disabled restart](../fixtures/private_signet_chain_verification.json) ran `verifychain 4 0` on the saved chain. It matched the funding outputs and spent inputs, active checkpoint blocks, transaction hash, witness transaction ID, payout, marker and residual to the live receipt.
 
 The [independent receipt tests](../adapters/pqsb-espresso-bridge/test_custody_receipts.py) reconstruct both TradeLayer roots, the wire transactions, public inputs and BIP143 digests without importing the signing adapter or transaction library. The [adapter tests](../adapters/pqsb-espresso-bridge/test_espresso_whir_custody.py) also reconstruct the Rust digests, WHIR release record and reservation fingerprints.
@@ -38,12 +38,12 @@ The [redemption circuit](../adapters/pqsb-espresso-bridge/whir/tl-redeem.rs) enc
 
 | Byte range, end excluded | Public input | Constraint |
 | --- | --- | --- |
-| 0–156 | Ordered PQSB and guardian coins | Each has a 36-byte wire outpoint, 8-byte amount and 34-byte P2WSH script. Recompute the Signet funding root. |
-| 156–210 | Recipient script and receipt ID | Derive the ID from the private chain, deposited coin, property 164 and holder. |
-| 210–362 | Issued book | Reconstruct the singleton balance for the lowercase script ID, receipt set and canonical TL state root. Available atoms and supply equal the deposit. |
-| 362–514 | Redeemed book | Advance one height to a distinct block. Require previous balance and supply each to equal their zero post-values plus the payout. Remove the balance row. Sort the distinct issuance and redemption hashes and recompute the receipt and TL roots. |
-| 514–618 | Quorum root, expiry, checkpoint and statement digests | Rebuild the epoch-1 unhalted checkpoint and the V1 and V2 commitments, including the exact transaction hash and checkpoint block. |
-| 618–828 | All unsigned transaction bytes | Enforce version, outpoints, empty scriptSigs, sequences, payout to the holder, receipt marker, residual, fixed 2,500 sat fee and locktime range. The V2 digest fixes the selected locktime. |
+| 0â€“156 | Ordered PQSB and guardian coins | Each has a 36-byte wire outpoint, 8-byte amount and 34-byte P2WSH script. Recompute the Signet funding root. |
+| 156â€“210 | Recipient script and receipt ID | Derive the ID from the private chain, deposited coin, property 164 and holder. |
+| 210â€“362 | Issued book | Reconstruct the singleton balance for the lowercase script ID, receipt set and canonical TL state root. Available atoms and supply equal the deposit. |
+| 362â€“514 | Redeemed book | Advance one height to a distinct block. Require previous balance and supply each to equal their zero post-values plus the payout. Remove the balance row. Sort the distinct issuance and redemption hashes and recompute the receipt and TL roots. |
+| 514â€“618 | Quorum root, expiry, checkpoint and statement digests | Rebuild the epoch-1 unhalted checkpoint and the V1 and V2 commitments, including the exact transaction hash and checkpoint block. |
+| 618â€“828 | All unsigned transaction bytes | Enforce version, outpoints, empty scriptSigs, sequences, payout to the holder, receipt marker, residual, fixed 2,500 sat fee and locktime range. The V2 digest fixes the selected locktime. |
 
 Each 152-byte book contains height, block hash, available atoms, supply, balances root, receipt-set root and state root. Record integers are little-endian. The circuit converts them to the canonical Rust hash encodings, including big-endian 128-bit TL amounts. Supply in this singleton book follows from conservation and the only balance. Other channels, pending withdrawals and fee sinks are empty. The proof covers this specific state machine, with no claim about general TradeLayer blocks, partial redemptions or multiple holders.
 
@@ -76,7 +76,7 @@ Use a disposable Linux environment with Rust 1.90.0 for TradeLayer, Python 3.10+
 | `PQSB` | [PQSB 3580b12](https://github.com/EspressoSystems/PQSB/tree/3580b122962cca4089b92ae11cbd0ab1791682c5) |
 | `SHZ` | [SatsHedgeZero c6e99c5](https://github.com/patrickdugan/SatsHedgeZero/tree/c6e99c5a7e58848400b8e930a44ae4b9fc8ebf92) |
 
-Set the three checkout variables and `BITCOIND_BIN` to absolute paths. The harness creates and removes its own regtest datadir. Private Signet retains its chain for the separate restart check and deletes the disposable wallet. It never connects to an existing wallet. A live run replaces the public receipt with fresh random test identities and chain data. On a slow host, `TL_REGTEST_STARTUP_TIMEOUT` sets the Core startup deadline in seconds. This run used 1,200 seconds and a private RAM-backed temporary directory. It tested local journal consistency during the run only.
+Set the three checkout variables and `BITCOIND_BIN` to absolute paths. The harness creates and removes its own regtest datadir. Private Signet retains its chain for the separate restart check and deletes the disposable wallet. It never connects to an existing wallet. A live run replaces the public receipt with fresh random test identities and chain data. On a slow host, `TL_REGTEST_STARTUP_TIMEOUT` sets the Core startup deadline in seconds. These runs used 1,200 seconds. Use a private temporary directory with room for per-signer copies of the 146 MiB transition VK. The CPU proof used about 6.2 GiB of memory. It tested local journal consistency during the run only.
 
 ```sh
 # Use a scratch copy of the pinned SHZ revision, leaving the upstream checkout intact.
