@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TradeLayer | Serving market</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f6ef;color:#122f29;font:16px/1.45 system-ui,sans-serif}main{max-width:1060px;margin:auto;padding:24px}
+header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:18px;border-bottom:1px solid #b4c3b9}b{font-weight:650}header b{font-size:21px;letter-spacing:-1px}
+small,.k,code{font:13px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
+.k,small{letter-spacing:.07em;text-transform:uppercase}.k{color:#497067}
+h1{font-size:clamp(32px,5vw,54px);letter-spacing:-.05em;margin:24px 0 0;line-height:1.12}p{margin:9px 0 20px}
+.grid{display:grid;grid-template-columns:4fr 5fr;gap:18px;margin:18px 0}
+section,details{border:1px solid #c4cec4;padding:24px;border-radius:14px;background:white;min-width:0}
+section.dark{background:#113d34;color:white;border:none}.dark small{color:#aeefca}
+.offer{margin:14px 0;padding:15px;border-radius:8px;border:1px solid #d6ded7}
+.selected{background:#e3f8da;border-color:#82b793}.offer strong{font-size:24px}.offer code{color:#406960}
+nav{gap:6px;padding:5px;background:#e0e6dc;border-radius:10px}button{font:inherit;cursor:pointer;color:inherit;border:0;background:none;padding:11px;flex:1;border-radius:7px;white-space:nowrap}button[aria-pressed=true]{background:#fff;box-shadow:0 2px 4px #284d3820;font-weight:600}
+.num{font-size:clamp(48px,7vw,76px);font-weight:600;letter-spacing:-.05em;line-height:1.3}
+#bar{display:flex;gap:3px;margin:20px 0 9px;height:18px}#bar i{border-radius:3px;background:#a6f799}#bar i:last-child{background:#55766c}
+#status{margin-top:12px;color:#d5fbd7}summary{cursor:pointer;font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}footer{color:#42645d;font-size:14px;margin-top:18px}
+@media(max-width:740px){main{padding:15px}.grid{grid-template-columns:1fr}button{flex-basis:45%}section{padding:17px}}
+</style>
+<main>
+<header><b>TradeLayer <span style="color:#497067">/ Serving market</span></b><small>Bitcoin regtest &nbsp; · &nbsp; Slot 0x02</small></header>
+<h1>Pay by the reply token</h1>
+<p>Replay a recorded settlement with two provider wallets. All amounts are in test TLUSD atoms.</p>
+<nav aria-label="Replay a block"></nav>
+<div class="grid">
+<section><div class="row"><span class="k">Confirmed quotes</span><span id="cap"></span></div>
+<div id="offers"></div>
+<div id="prompt"></div></section>
+<section class="dark" aria-live="polite">
+<div class="row"><small id="title"></small><small id="height"></small></div>
+<div class="num" id="balance"></div>
+<div id="math"></div>
+<div id="bar"></div>
+<div class="row"><span id="spent"></span><span id="left"></span></div>
+<div id="status"></div>
+</section>
+</div>
+<section><div class="row"><b>Buyer and observer agree</b><small id="time"></small></div>
+<div class="k" style="margin-top:12px">TradeLayer state hash</div><code id="hash"></code>
+<div class="k" style="margin-top:12px">Bitcoin transaction</div><code id="tx"></code></section>
+<details style="margin-top:14px"><summary>Inspect the full receipt</summary><pre id="raw"></pre></details>
+<footer>FlashProve stored toy proof · One local Bitcoin Core node · Two TradeLayer state directories · Provider quotes use an experimental Bitcoin data format. This replay reads the saved receipt offline.</footer>
+</main>
+<script>
+const r=__RECEIPT__, el=id=>document.getElementById(id), put=(id,v)=>el(id).textContent=v;
+const stages={locked:"Fund escrow",altered:"Altered reply",paid:"Pay provider",replay:"Duplicate bill"};
+const rate=r.policy.rate_per_token, budget=r.locked.escrow.balance;
+put("raw",JSON.stringify(r,null,2)); put("cap","Cap "+r.cap+" / token");
+for(const o of r.offers){
+ const name=Object.keys(r.addresses).find(k=>r.addresses[k]===o.provider), selected=name===r.winner;
+ const box=document.createElement("div");box.className="offer"+(selected?" selected":"");
+ box.innerHTML='<div class="row"><b></b><strong></strong></div><code></code>';
+ box.querySelector("b").textContent=name.toUpperCase()+(selected?" · Selected":"");
+ box.querySelector("strong").textContent=o.rate+" / token";
+ box.querySelector("code").textContent=o.provider;
+ el("offers").append(box)
+}
+put("prompt","Prompt ["+r.request.prompt.join(", ")+"] · "+r.request.prompt.length+" unbilled tokens");
+function show(key){
+ const s=r[key], n=s.escrow.total_tokens_served, paid=s.balances[r.winner];
+ for(const b of document.querySelectorAll("button")) b.setAttribute("aria-pressed",String(b.dataset.key===key));
+ put("height","Block "+s.height);put("title",r.winner+" earned");put("balance",paid+" atoms");
+ put("math",n+" verified reply tokens × "+rate+" atoms per token");
+ el("bar").innerHTML='<i style="flex:'+paid+'"></i><i style="flex:'+s.escrow.balance+'"></i>';
+ put("spent",paid+" paid");put("left",s.escrow.balance+" of "+budget+" in escrow");
+ put("status",({locked:"The buyer locked the quoted rate and the payout address.",altered:"FlashProve rejected a changed reply token. The escrow stayed intact.",paid:"The relayer submitted the proof for reply ["+r.request.reply.join(", ")+"]. The selected wallet received payment.",replay:"The relayer submitted the same request under a new nonce. TradeLayer rejected the duplicate charge."})[key]);
+ put("hash",s.main_hash);put("tx",key==="locked"?r.create_tx:r[key+"_tx"]);put("time","Block apply · "+s.apply_ms.join(" / ")+" ms");
+}
+for(const [key,label] of Object.entries(stages)){
+ const b=document.createElement("button");b.dataset.key=key;b.textContent=label;b.onclick=()=>show(key);document.querySelector("nav").append(b)
+}
+show("paid");
+</script></html>

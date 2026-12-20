@@ -1,0 +1,212 @@
+{
+  "issue": "d1a19437d97984ebaab1b47a0db4fef94f0921bb4191ec347d0a1239d232cc41",
+  "quote_block": "57ee5e5829cadcec10f8009fa5950943b223ecbe0f50db4e915e2c20ea6e5a0b",
+  "offers": [
+    {
+      "provider": "bcrt1q6ruqs7fnygcjn8g7k88wxpm40gu7x9x5xmj4hr",
+      "rate": 7,
+      "expiry": 119,
+      "txid": "5c7d01a6def40bd0ec5fd421ef5b2e1c67db25fe7a38d5626a2f135b541b220a",
+      "height": 108,
+      "payload": "5453513147f8ddcd5d4fec83fe0179cac82f5b2f11efdd228891264f368da990545f861a00000001000000000000000700000077"
+    },
+    {
+      "provider": "bcrt1q9lhcdgv06h99qc6d7545gj522q6n2egaa9q0da",
+      "rate": 12,
+      "expiry": 119,
+      "txid": "da9c3c90a902c6729d908c2e9341d1a8dde9d785c1520cb99728f4604ac37e85",
+      "height": 108,
+      "payload": "5453513147f8ddcd5d4fec83fe0179cac82f5b2f11efdd228891264f368da990545f861a00000001000000000000000c00000077"
+    }
+  ],
+  "create_tx": "b3f895be92499286350a65b663adf7d0739a82ee4d3e88cb810455b435771dd2",
+  "locked": {
+    "height": 109,
+    "block": "3c4e60850f96e9c6e10ad2f6dbd1c688f4e67ec1ce34c90a8d4c071bebb8e631",
+    "receipt": {
+      "txid": "b3f895be92499286350a65b663adf7d0739a82ee4d3e88cb810455b435771dd2",
+      "position": 1,
+      "disposition": "applied",
+      "reason": "zk:slot02:escrow_created:0f64b0d49535d6e400f610fbc39aca0ca9c92d9b0c837211a2095b807fb9af36"
+    },
+    "main_hash": "f9ef8736cd74438225a77cbea54a433a953ac6bed42a0e57f6ad2dde7f60c1a7",
+    "balances": {
+      "buyer": 999900,
+      "north": 0,
+      "south": 0,
+      "relay": 0
+    },
+    "escrow": {
+      "seq_id": 1,
+      "escrow_id": "0f64b0d49535d6e400f610fbc39aca0ca9c92d9b0c837211a2095b807fb9af36",
+      "creator": "bcrt1qn5m5e9swjntazlcznfhqkk3qral4r3ftgl20sy",
+      "property_id": 1,
+      "balance": 100,
+      "nonce": 0,
+      "slot_id": 2,
+      "policy_hash": "6dbdc0d0f4eb63782af8c259134e0928e925141f8a7a574ecda94ad413cfedfd",
+      "total_tokens_served": 0,
+      "spent_request_count": 0,
+      "escrow_account": "~zke:0f64b0d49535d6e400f610fbc39aca0ca9c92d9b0c837211a2095b807fb9af36"
+    },
+    "apply_ms": [
+      70,
+      353
+    ]
+  },
+  "altered_tx": "d7b539eaab502d524983c3270d2cbafe07e9bb87b16bc00cb5f57fe47953d2f9",
+  "altered": {
+    "height": 110,
+    "block": "13e1c3e6e7f6ad402f7f0df6f156604ce6a792b84b9439fcd16a357e6d9f5049",
+    "receipt": {
+      "txid": "d7b539eaab502d524983c3270d2cbafe07e9bb87b16bc00cb5f57fe47953d2f9",
+      "position": 1,
+      "disposition": "economic_rejected",
+      "reason": "zk:slot02:rejected:verifier_rejected"
+    },
+    "main_hash": "f9ef8736cd74438225a77cbea54a433a953ac6bed42a0e57f6ad2dde7f60c1a7",
+    "balances": {
+      "buyer": 999900,
+      "north": 0,
+      "south": 0,
+      "relay": 0
+    },
+    "escrow": {
+      "seq_id": 1,
+      "escrow_id": "0f64b0d49535d6e400f610fbc39aca0ca9c92d9b0c837211a2095b807fb9af36",
+      "creator": "bcrt1qn5m5e9swjntazlcznfhqkk3qral4r3ftgl20sy",
+      "property_id": 1,
+      "balance": 100,
+      "nonce": 0,
+      "slot_id": 2,
+      "policy_hash": "6dbdc0d0f4eb63782af8c259134e0928e925141f8a7a574ecda94ad413cfedfd",
+      "total_tokens_served": 0,
+      "spent_request_count": 0,
+      "escrow_account": "~zke:0f64b0d49535d6e400f610fbc39aca0ca9c92d9b0c837211a2095b807fb9af36"
+    },
+    "apply_ms": [
+      1650,
+      1288
+    ]
+  },
+  "paid_tx": "0ca1af73c977f8e895d5d1da71175bf3d187f8737c504deb0b52e2babb4a53e1",
+  "paid": {
+    "height": 111,
+    "block": "61a02155038eff563da5f6a2691dbb626f1f4bdf7210a8ef401c39faf03ff833",
+    "receipt": {
+      "txid": "0ca1af73c977f8e895d5d1da71175bf3d187f8737c504deb0b52e2babb4a53e1",
+      "position": 1,
+      "disposition": "applied",
+      "reason": "zk:slot02:settled:4;28;44:bcrt1q6ruqs7fnygcjn8g7k88wxpm40gu7x9x5xmj4hr=28|433ed616b0174277efe46e811bc56ef0df8338151374af82eb7a67f96c4cf5b0"
+    },
+    "main_hash": "321caad59048953c7126e0f2a102396a48eeed588079bb45c0f3839d83c31dc9",
+    "balances": {
+      "buyer": 999900,
+      "north": 28,
+      "south": 0,
+      "relay": 0
+    },
+    "escrow": {
+      "seq_id": 1,
+      "escrow_id": "0f64b0d49535d6e400f610fbc39aca0ca9c92d9b0c837211a2095b807fb9af36",
+      "creator": "bcrt1qn5m5e9swjntazlcznfhqkk3qral4r3ftgl20sy",
+      "property_id": 1,
+      "balance": 72,
+      "nonce": 1,
+      "slot_id": 2,
+      "policy_hash": "6dbdc0d0f4eb63782af8c259134e0928e925141f8a7a574ecda94ad413cfedfd",
+      "total_tokens_served": 4,
+      "spent_request_count": 1,
+      "escrow_account": "~zke:0f64b0d49535d6e400f610fbc39aca0ca9c92d9b0c837211a2095b807fb9af36"
+    },
+    "apply_ms": [
+      2407,
+      1692
+    ]
+  },
+  "replay_tx": "f3945c9efaff938b0d83ffffffa136e87cc862a1e0bd352af0b8391071f8f97b",
+  "replay": {
+    "height": 112,
+    "block": "5ec1e3d2bd60be775dfa4765a296d49579903782d531d7c9bb420d9d8e23fb8d",
+    "receipt": {
+      "txid": "f3945c9efaff938b0d83ffffffa136e87cc862a1e0bd352af0b8391071f8f97b",
+      "position": 1,
+      "disposition": "economic_rejected",
+      "reason": "zk:slot02:rejected:request_already_spent"
+    },
+    "main_hash": "321caad59048953c7126e0f2a102396a48eeed588079bb45c0f3839d83c31dc9",
+    "balances": {
+      "buyer": 999900,
+      "north": 28,
+      "south": 0,
+      "relay": 0
+    },
+    "escrow": {
+      "seq_id": 1,
+      "escrow_id": "0f64b0d49535d6e400f610fbc39aca0ca9c92d9b0c837211a2095b807fb9af36",
+      "creator": "bcrt1qn5m5e9swjntazlcznfhqkk3qral4r3ftgl20sy",
+      "property_id": 1,
+      "balance": 72,
+      "nonce": 1,
+      "slot_id": 2,
+      "policy_hash": "6dbdc0d0f4eb63782af8c259134e0928e925141f8a7a574ecda94ad413cfedfd",
+      "total_tokens_served": 4,
+      "spent_request_count": 1,
+      "escrow_account": "~zke:0f64b0d49535d6e400f610fbc39aca0ca9c92d9b0c837211a2095b807fb9af36"
+    },
+    "apply_ms": [
+      666,
+      510
+    ]
+  },
+  "chain": "regtest",
+  "example": "FlashProve examples/stored (toy)",
+  "addresses": {
+    "buyer": "bcrt1qn5m5e9swjntazlcznfhqkk3qral4r3ftgl20sy",
+    "north": "bcrt1q6ruqs7fnygcjn8g7k88wxpm40gu7x9x5xmj4hr",
+    "south": "bcrt1q9lhcdgv06h99qc6d7545gj522q6n2egaa9q0da",
+    "relay": "bcrt1qey3cx7q5echtv5m4unszux3ty28ay98tvn7tnw"
+  },
+  "winner": "north",
+  "policy": {
+    "slot_id": 2,
+    "allow_toy_regtest": true,
+    "provider_address": "bcrt1q6ruqs7fnygcjn8g7k88wxpm40gu7x9x5xmj4hr",
+    "rate_per_token": 7,
+    "max_tokens_per_claim": 4,
+    "authorized_prompt_root": "7f831c094fb83c5d4e0903ae6dc1f0f7f0ac47b74cf6fd9d95f9358bde9f751b",
+    "flashprove_commitments": {
+      "model": "47f8ddcd5d4fec83fe0179cac82f5b2f11efdd228891264f368da990545f861a",
+      "safeguards": "3d3489d9c9d811a946958b486e235e842deb5dae80543efbe34fc07633135634",
+      "vk": "e1cc316e2f3bf59ed2d7d1f617f8a2ff2c6f917156bbe2f7b6e7832031e8bf9e",
+      "plan": "61598a72a6b229eff0b5fc5332385fcee0fac8e9a4962eebda24eeb8cdd0501a"
+    }
+  },
+  "policy_hash": "6dbdc0d0f4eb63782af8c259134e0928e925141f8a7a574ecda94ad413cfedfd",
+  "bundle_hash": "8a42adc2c9ce0fad02f0c72deef2d98e0a9b559ae29c6b6dc21cce601c07ac8e",
+  "request": {
+    "prompt": [
+      5,
+      7,
+      9
+    ],
+    "reply": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "seed": "1111111111111111111111111111111111111111111111111111111111111111",
+    "temperature": 0,
+    "limit": 4
+  },
+  "cap": 15,
+  "charge": 28,
+  "core": "/Satoshi:31.1.0/",
+  "fv_sha256": "465c8843dae4e22f5b713ebf2615f34d553d1b20047fc0bca2244cab649789c2",
+  "tl_sha256": "c0fc616c86133f34f9cbcf6bdfe1e04c0d62bacb461b082617ec27200ac557ad",
+  "peers": [
+    "buyer",
+    "observer"
+  ]
+}
