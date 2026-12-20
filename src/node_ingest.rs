@@ -21,11 +21,10 @@
 //! chain. Any other state is `IngestError::Misaligned` and nothing is applied.
 
 use crate::admission::{
-    admit_block_with_zk_frames, sender_address, AdmissionContext, AdmissionError, AdmissionNetwork,
+    admit_block_with_zk_frames, AdmissionContext, AdmissionError, AdmissionNetwork,
     CandidateOutcome, ParentOutpoint, ParentOutput, ParentOutputSource, ParentSourceError,
 };
 use crate::bitcoin_inclusion::BitcoinPowProfile;
-use crate::bitcoin_standard_input::BitcoinInputTemplate;
 use crate::bitcoin_witness_binding::{
     inspect_bitcoin_witness_binding, BitcoinWitnessRules, ExpectedWitnessBlock,
 };
@@ -256,21 +255,15 @@ fn transaction_outputs(raw: &[u8]) -> Option<Vec<(u64, &[u8])>> {
 }
 
 fn output_address(network: AdmissionNetwork, script: &[u8]) -> Option<String> {
-    if script.len() == 25 && script[..3] == [0x76, 0xa9, 20] && script[23..] == [0x88, 0xac] {
-        return Some(sender_address(
-            network,
-            BitcoinInputTemplate::P2pkh,
-            script[3..23].try_into().ok()?,
-        ));
+    match crate::pqsb_vault::classify_raw_script_for_network(network, script) {
+        crate::pqsb_vault::RawScriptClass::Participant(participant) => match participant {
+            crate::pqsb_vault::ParticipantId::P2sh(_) => None,
+            other => Some(other.to_account_string(network)),
+        },
+        crate::pqsb_vault::RawScriptClass::OpReturn(_)
+        | crate::pqsb_vault::RawScriptClass::PayToAnchor
+        | crate::pqsb_vault::RawScriptClass::Unsupported => None,
     }
-    if script.len() == 22 && script[..2] == [0, 20] {
-        return Some(sender_address(
-            network,
-            BitcoinInputTemplate::P2wpkh,
-            script[2..].try_into().ok()?,
-        ));
-    }
-    None
 }
 
 /// The source-runner row of one authenticated candidate, or `None` when the

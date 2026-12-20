@@ -269,3 +269,10 @@ pub mod node_config; // Strict source-consensus section of the tradelayer-node c
 pub mod node_ingest; // Authenticated candidates to source blocks; fork rollback.
 pub mod node_runner; // Observe, admit, apply and serve in one process.
 pub mod node_service; // Loopback listener API that owns the node's economic chain.
+
+pub mod aes_gcm; // Zero-dependency NIST SP 800-38D AES-256-GCM, HKDF-SHA256, and PBKDF2-HMAC-SHA256.
+pub mod pqsb_channel_cycler; // Automated bilateral P2WSH channel rollover cycler and uncooperative PQSB exit.
+pub mod pqsb_channel_rollover; // Bare PQSB-Legacy positional custody rotation and TRUC v3 Type-37 rollovers.
+pub mod pqsb_relay; // Direct-to-miner PQSB submission and retry-safe OTS / mempool-leak guard.
+pub mod pqsb_vault; // Raw-script ParticipantId classifier, P2A/OP_RETURN filter, and bare PQSB recognizer.
+pub mod pqsb_wallet; // Encrypted HD PQSB vault queue, BIP-69-disabled tx builder, and Espresso black-box driver.

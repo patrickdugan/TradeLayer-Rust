@@ -486,6 +486,139 @@ fn verify_inner(
     Ok(SCALAR.reduce_once(x) == r)
 }
 
+// ---------------------------------------------------------------------------
+// Internal wallet signing helpers (crate-private, RFC 6979 low-S ECDSA)
+// Used solely by the Rust P2WSH/P2WPKH wallet and test fixtures.
+// ---------------------------------------------------------------------------
+
+impl Point {
+    fn mul_scalar(self, scalar: Uint) -> Self {
+        let mut out = Self::INFINITY;
+        for bit in (0..256).rev() {
+            out = out.double();
+            if scalar.bit(bit) {
+                out = out.add(self);
+            }
+        }
+        out
+    }
+
+    fn compress(self) -> Option<[u8; 33]> {
+        if self.is_infinity() {
+            return None;
+        }
+        let inv_z = self.z.inverse()?;
+        let z2 = inv_z.square();
+        let z3 = z2.mul(inv_z);
+        let x = self.x.mul(z2).raw();
+        let y = self.y.mul(z3).raw();
+        let mut out = [0u8; 33];
+        out[0] = 2 | (y.0[0] as u8 & 1);
+        out[1..].copy_from_slice(&x.to_be());
+        Some(out)
+    }
+}
+
+fn der_encode_uint_be(val_be: &[u8; 32]) -> Vec<u8> {
+    let first = val_be.iter().position(|&b| b != 0).unwrap_or(31);
+    let slice = &val_be[first..];
+    if slice[0] & 0x80 != 0 {
+        let mut out = Vec::with_capacity(slice.len() + 1);
+        out.push(0x00);
+        out.extend_from_slice(slice);
+        out
+    } else {
+        slice.to_vec()
+    }
+}
+
+pub(crate) fn encode_der_signature(r_be: &[u8; 32], s_be: &[u8; 32], hashtype: u8) -> Vec<u8> {
+    let rb = der_encode_uint_be(r_be);
+    let sb = der_encode_uint_be(s_be);
+    let body_len = 2 + rb.len() + 2 + sb.len();
+    let mut out = Vec::with_capacity(2 + body_len + 1);
+    out.push(0x30);
+    out.push(body_len as u8);
+    out.push(0x02);
+    out.push(rb.len() as u8);
+    out.extend_from_slice(&rb);
+    out.push(0x02);
+    out.push(sb.len() as u8);
+    out.extend_from_slice(&sb);
+    out.push(hashtype);
+    out
+}
+
+pub(crate) fn scalar_mul_g_compressed(scalar_be: &[u8; 32]) -> Result<[u8; 33], SecpError> {
+    let k = Uint::from_be(scalar_be);
+    if k == Uint::ZERO || k.compare(N) != Ordering::Less {
+        return Err(SecpError::Arithmetic);
+    }
+    Point::generator()
+        .mul_scalar(k)
+        .compress()
+        .ok_or(SecpError::Arithmetic)
+}
+
+/// Deterministic RFC 6979 low-S ECDSA signature (strict DER + `SIGHASH_ALL`).
+pub(crate) fn sign_ecdsa_rfc6979_low_s(
+    privkey_be: &[u8; 32],
+    digest_be: &[u8; 32],
+) -> Result<Vec<u8>, SecpError> {
+    use crate::aes_gcm::{hmac_sha256, zeroize_bytes};
+    let x = Uint::from_be(privkey_be);
+    if x == Uint::ZERO || x.compare(N) != Ordering::Less {
+        return Err(SecpError::Arithmetic);
+    }
+    let z = SCALAR.reduce_once(Uint::from_be(digest_be));
+    let z_bytes = z.to_be();
+
+    let mut v = [0x01u8; 32];
+    let mut k = [0x00u8; 32];
+    let mut msg = Vec::with_capacity(97);
+    msg.extend_from_slice(&v);
+    msg.push(0x00);
+    msg.extend_from_slice(privkey_be);
+    msg.extend_from_slice(&z_bytes);
+    k = hmac_sha256(&k, &msg);
+    v = hmac_sha256(&k, &v);
+    msg[32] = 0x01;
+    k = hmac_sha256(&k, &msg);
+    v = hmac_sha256(&k, &v);
+    zeroize_bytes(&mut msg);
+
+    let g = Point::generator();
+    loop {
+        v = hmac_sha256(&k, &v);
+        let cand = Uint::from_be(&v);
+        if cand != Uint::ZERO && cand.compare(N) == Ordering::Less {
+            if let Some(rx) = g.mul_scalar(cand).x_affine() {
+                let r = SCALAR.reduce_once(rx);
+                if r != Uint::ZERO {
+                    if let Some(k_inv) = SCALAR.inverse(SCALAR.encode(cand)) {
+                        let rx_mod = SCALAR.decode(SCALAR.mul(SCALAR.encode(r), SCALAR.encode(x)));
+                        let num = SCALAR.add(z, rx_mod);
+                        let mut s = SCALAR.decode(SCALAR.mul(k_inv, SCALAR.encode(num)));
+                        if s != Uint::ZERO {
+                            if s.compare(HALF_N) == Ordering::Greater {
+                                s = SCALAR.sub(Uint::ZERO, s);
+                            }
+                            zeroize_bytes(&mut k);
+                            zeroize_bytes(&mut v);
+                            return Ok(encode_der_signature(&r.to_be(), &s.to_be(), 0x01));
+                        }
+                    }
+                }
+            }
+        }
+        let mut retry = [0u8; 33];
+        retry[..32].copy_from_slice(&v);
+        retry[32] = 0x00;
+        k = hmac_sha256(&k, &retry);
+        v = hmac_sha256(&k, &v);
+    }
+}
+
 #[cfg(test)]
 mod arithmetic_tests {
     use super::*;
