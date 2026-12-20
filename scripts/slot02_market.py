@@ -6,6 +6,7 @@ import hashlib
 import http.client
 import json
 from pathlib import Path
+import re
 import shutil
 import socket
 import struct
@@ -13,6 +14,8 @@ import subprocess
 import tempfile
 import time
 import webbrowser
+
+from slot02_meter import deliver, reconcile
 
 OFFER = struct.Struct(">4s32sIQI")
 MAGIC = b"TSQ1"
@@ -159,6 +162,30 @@ def setup(core, rates):
     return addresses, dict(issue=issue, quote_block=block_id, offers=offers)
 
 
+def verify_delivery(binary, pin, directory, program, bundle, order, delivery):
+    """Check the stored toy proof against buyer-observed tokens before local relay."""
+    require(digest(binary.read_bytes()) == pin, "changed verifier")
+    request = dict(number=0, ending="cut at length", prompt=order["prompt"], seed=order["seed"],
+                   temperature=order["temperature"], limit=order["limit"], reply=delivery["received_ids"])
+    own = directory / "observed.jsonl"
+    own.write_bytes(canonical(request) + b"\n")
+    given = directory / "sidecar" / bundle
+    keep = given / "keep"
+    invocation = [binary, "verify", directory / "plans" / program, f"plan={PLAN}",
+                  f"spec={directory / 'vk' / VK / 'spec'}", "toy=yes", f"id={MODEL}", f"gid={GUARD}",
+                  f"weights={keep / 'weights.proof'}", f"names={keep / 'weights.names'}",
+                  f"gweights={keep / 'safeguard.proof'}", f"gnames={keep / 'safeguard.names'}",
+                  f"batch={given / 'proof'}", f"receipts={given / 'receipts'}", f"requests={own}"]
+    call = subprocess.run(invocation, capture_output=True, timeout=30, env={})
+    lines = call.stdout.decode("utf8").splitlines()
+    slots = [line for line in lines if line.startswith("slot ")]
+    require(call.returncode == 4 and len(slots) == 1 and "on a toy" in lines[-1],
+            f"buyer verification failed ({call.returncode}): {lines[-1:]}")
+    matched = re.fullmatch(r"slot 0: YES, m (\d+), G \d+, K \d+, E \d+, passed, bits \d+", slots[0])
+    require(matched, "unexpected single-slot result")
+    return dict(verified_m=int(matched[1]), slot=slots[0], exit_code=call.returncode, summary=lines[-1])
+
+
 def run(args, work, core):
     fp = args.flashprove
     fixture = fp / "examples/stored"
@@ -246,7 +273,7 @@ def run(args, work, core):
         input("100 atoms locked. Press Enter to check the altered and valid replies. ")
 
     def bundle(reply):
-        entry = dict(request, number=0, ending="cut at length", reply=reply,
+        entry = dict(request, number=0, ending="cut at length", reply=reply, limit=len(reply),
                      merkle_proof=tree["entries"][0]["merkle_proof"])
         given = fixture / "given"
         files = {rel: digest((given / rel).read_bytes()) for rel in (
@@ -269,10 +296,24 @@ def run(args, work, core):
 
     bad = bundle([request["reply"][0] + 1, *request["reply"][1:]])
     settle("altered", 1, bad, "zk:slot02:rejected:verifier_rejected")
+    settle("short", 1, bundle(request["reply"][:-1]), "zk:slot02:rejected:verifier_rejected")
+    settle("long", 1, bundle([*request["reply"], 0]), "zk:slot02:rejected:verifier_rejected")
     good = bundle(request["reply"])
+    order = dict(escrow_id=locked["escrow_id"], policy_hash=policy_hash, request_index=0,
+                 prompt=request["prompt"], seed=request["seed"], temperature=request["temperature"],
+                 limit=request["limit"], rate_per_token=quote["rate"], vocab_size=1248)
+    delivery = deliver(request["reply"], order, retry_first=True)
+    verdict = verify_delivery(args.fv, pin, peers[0], program, good, order, delivery)
+    # This condition gates this relay only. It is not a network-wide proof of delivery.
+    proposed = reconcile(order, delivery, request["reply"], verdict["verified_m"])
+    print("Buyer observed", delivery["received_count"], "IDs,", delivery["retransmissions"],
+          "retry excluded.", verdict["slot"], flush=True)
     paid = settle("paid", 1, good)
-    count = paid["total_tokens_served"]
+    count = paid["total_tokens_served"] - locked["total_tokens_served"]
     charge = count * quote["rate"]
+    require(proposed == charge and count == verdict["verified_m"], "delivery and ledger disagree")
+    report["meter"] = dict(order=order, delivery=delivery, verifier=verdict,
+                           ledger_token_delta=count, escrow_debit=locked["balance"] - paid["balance"])
     winner = next(k for k, v in addresses.items() if v == provider)
     require(count == len(request["reply"]) == 4 and paid["nonce"] == paid["spent_request_count"] == 1
             and paid["balance"] == BUDGET - charge and report["paid"]["balances"][winner] == charge
@@ -281,7 +322,7 @@ def run(args, work, core):
     if args.interactive:
         input(f"{winner} earned {count} x {quote['rate']} = {charge} atoms. Press Enter to try billing twice. ")
     settle("replay", 2, good, "zk:slot02:rejected:request_already_spent")
-    for before, after in [("locked", "altered"), ("paid", "replay")]:
+    for before, after in [("locked", "altered"), ("locked", "short"), ("locked", "long"), ("paid", "replay")]:
         require(all(report[before][k] == report[after][k] for k in ("main_hash", "balances", "escrow")),
                 f"{after} changed state")
     require(report["paid"]["main_hash"] != report["locked"]["main_hash"], "unchanged hash")

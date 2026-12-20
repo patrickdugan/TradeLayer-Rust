@@ -18,6 +18,12 @@ nav{gap:6px;padding:5px;background:#e0e6dc;border-radius:10px}button{font:inheri
 #bar{display:flex;gap:3px;margin:20px 0 9px;height:18px}#bar i{border-radius:3px;background:#a6f799}#bar i:last-child{background:#55766c}
 #status{margin-top:12px;color:#d5fbd7}summary{cursor:pointer;font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}footer{color:#42645d;font-size:14px;margin-top:18px}
 @media(max-width:740px){main{padding:15px}.grid{grid-template-columns:1fr}button{flex-basis:45%}section{padding:17px}}
+#meter{margin-bottom:18px}
+.counts{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:12px}
+.counts div{background:#eff5ec;padding:10px 16px;border-radius:8px}
+.counts b{display:block;font-size:28px;line-height:1.2}
+#meter p{font-size:14px;margin:12px 0 0}
+@media(max-width:740px){.counts{grid-template-columns:1fr 1fr}}
 </style>
 <main>
 <header><b>TradeLayer <span style="color:#497067">/ Serving market</span></b><small>Bitcoin regtest &nbsp; · &nbsp; Slot 0x02</small></header>
@@ -37,6 +43,14 @@ nav{gap:6px;padding:5px;background:#e0e6dc;border-radius:10px}button{font:inheri
 <div id="status"></div>
 </section>
 </div>
+<section id="meter">
+<div class="row"><b>Reply token count</b><small id="checkpoint"></small></div>
+<div class="counts">
+<div>Buyer received<b id="received"></b></div><div>Proof covers<b id="verified"></b></div>
+<div>Ledger credited<b id="credited"></b></div><div>Retry excluded<b id="ignored"></b></div>
+</div>
+<p id="explain"></p>
+</section>
 <section><div class="row"><b>Buyer and observer agree</b><small id="time"></small></div>
 <div class="k" style="margin-top:12px">TradeLayer state hash</div><code id="hash"></code>
 <div class="k" style="margin-top:12px">Bitcoin transaction</div><code id="tx"></code></section>
@@ -45,7 +59,7 @@ nav{gap:6px;padding:5px;background:#e0e6dc;border-radius:10px}button{font:inheri
 </main>
 <script>
 const r=__RECEIPT__, el=id=>document.getElementById(id), put=(id,v)=>el(id).textContent=v;
-const stages={locked:"Fund escrow",altered:"Altered reply",paid:"Pay provider",replay:"Duplicate bill"};
+const stages={locked:"Fund escrow",altered:"Altered reply",short:"Claim 3",long:"Claim 5",paid:"Pay provider",replay:"Duplicate bill"};
 const rate=r.policy.rate_per_token, budget=r.locked.escrow.balance;
 put("raw",JSON.stringify(r,null,2)); put("cap","Cap "+r.cap+" / token");
 for(const o of r.offers){
@@ -65,7 +79,16 @@ function show(key){
  put("math",n+" verified reply tokens × "+rate+" atoms per token");
  el("bar").innerHTML='<i style="flex:'+paid+'"></i><i style="flex:'+s.escrow.balance+'"></i>';
  put("spent",paid+" paid");put("left",s.escrow.balance+" of "+budget+" in escrow");
- put("status",({locked:"The buyer locked the quoted rate and the payout address.",altered:"FlashProve rejected a changed reply token. The escrow stayed intact.",paid:"The relayer submitted the proof for reply ["+r.request.reply.join(", ")+"]. The selected wallet received payment.",replay:"The relayer submitted the same request under a new nonce. TradeLayer rejected the duplicate charge."})[key]);
+ const done=key==="paid"||key==="replay";
+ const m=r.meter;
+ put("checkpoint",done?"Settled request":"Before payment");
+ put("received",done?m.delivery.received_count:"Pending");
+ put("verified",done?m.verifier.verified_m:"Pending");
+ put("credited",n);
+ put("ignored",done?m.delivery.retransmissions:0);
+ put("explain",done?"The buyer recorded IDs ["+m.delivery.received_ids.join(", ")+
+ "]. A retry at position 0 counted once. The demo relay compared the complete stream with the proof before submitting.":"The buyer requires a complete reply and a matching proof to relay payment.");
+ put("status",({locked:"The buyer locked the quoted rate and the payout address.",altered:"FlashProve rejected a changed reply token. The escrow stayed intact.",short:"The claim omitted one token. The original proof failed to verify.",long:"The claim added a fifth token. The original proof failed to verify.",paid:"The relayer submitted the proof for reply ["+r.request.reply.join(", ")+"]. The selected wallet received payment.",replay:"The relayer submitted the same request under a new nonce. TradeLayer rejected the duplicate charge."})[key]);
  put("hash",s.main_hash);put("tx",key==="locked"?r.create_tx:r[key+"_tx"]);put("time","Block apply · "+s.apply_ms.join(" / ")+" ms");
 }
 for(const [key,label] of Object.entries(stages)){
