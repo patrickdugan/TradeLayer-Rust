@@ -1,0 +1,422 @@
+//! Integration tests for canonical `TradeLayer-Rust` state roots, incorporated
+//! State Oracle checkpoints, ZK WHIR settlement statements, standard SegWit PQSB
+//! (`p2wsh_tags`) inspection, and timelocked unwind standardness guardrails.
+
+use tradelayer_core::admission::AdmissionNetwork;
+use tradelayer_core::ledger::{AccountId, PropertyId};
+use tradelayer_core::pqsb_channel_rollover::{PqsbChannelBook, RolloverError};
+use tradelayer_core::pqsb_vault::{
+    bech32_v0_program_address, inspect_segwit_pqsb_tags_with_p2wsh,
+    inspect_segwit_pqsb_tags_witness_script, validate_pqsb_unwind_destination, PqsbScriptError,
+    PqsbSegwitVaultId, PqsbVaultProfile, MAX_SEGWIT_P2WSH_SCRIPT_OPS,
+    MAX_SEGWIT_P2WSH_STANDARD_WITNESS_SCRIPT_BYTES,
+};
+use tradelayer_core::whir_state_oracle_settlement::{
+    compute_ordered_payout_vector_hash_v2, CanonicalTradeLayerStateRootV1,
+    SettlementPayoutOutputV1, StateOracleCheckpointV1, StateOracleMode,
+    WhirOracleSettlementStatementV1, WhirSettlementError, WhirSoundnessRegime,
+    QUALIFICATION_BITVM3_ONCHAIN_VERIFIED, QUALIFICATION_CONSENSUS_READY,
+    QUALIFICATION_CUSTODY_AUTHORIZED, QUALIFICATION_FULL_REFERENCE_PARITY,
+    QUALIFICATION_TRANSITION_PROOF_COMPLETE,
+};
+
+/// Builds a structurally canonical Espresso `p2wsh_tags` witnessScript matching
+/// Level 64/72/80/88 (`n=113` commitments, `h=8` positions, 3 tag groups `AllBlCllllf` / `422`,
+/// `2,686 B`, `201` Bitcoin Core counted ops) for deterministic Rust unit testing.
+fn build_canonical_p2wsh_tags_witness_script(seed_byte: u8) -> Vec<u8> {
+    let mut s = Vec::with_capacity(2_686);
+    // 113 x 20-byte commitment pushes (each 21 bytes = 2,373 bytes, 0 counted ops)
+    for i in 0u8..113 {
+        s.push(20u8);
+        let mut com = [seed_byte; 20];
+        com[0] = i;
+        com[19] = i.wrapping_mul(7).wrapping_add(seed_byte);
+        s.extend_from_slice(&com);
+    }
+
+    let push_num = |out: &mut Vec<u8>, v: u16| {
+        if v == 0 {
+            out.push(0x00);
+        } else if v <= 16 {
+            out.push(0x50 + v as u8);
+        } else if v <= 0x7f {
+            out.push(1);
+            out.push(v as u8);
+        } else if v <= 0x7fff {
+            out.push(2);
+            out.extend_from_slice(&v.to_le_bytes());
+        } else {
+            panic!("num out of test range");
+        }
+    };
+
+    // 3 tag checks (joins '4','2','2': 3+2+2 group index rolls + joins + tag commit roll + tag roll + RIPEMD160 + EQUALVERIFY)
+    // Group A (size 3, join '4': OP_3DUP, OP_SUB, OP_SUB)
+    for idx in [150u16, 145, 140] {
+        push_num(&mut s, idx);
+        s.push(0x7a); // OP_ROLL
+    }
+    s.extend_from_slice(&[0x6f, 0x94, 0x94, 0x7a]); // OP_3DUP OP_SUB OP_SUB OP_ROLL
+    push_num(&mut s, 120);
+    s.extend_from_slice(&[0x7a, 0xa6, 0x88]); // OP_ROLL OP_RIPEMD160 OP_EQUALVERIFY
+
+    // 2 lookups for group A
+    for h_depth in [138u16, 134] {
+        s.push(0x7a); // OP_ROLL
+        push_num(&mut s, h_depth);
+        s.extend_from_slice(&[0x79, 0xa9, 0x88]); // OP_PICK OP_HASH160 OP_EQUALVERIFY
+    }
+
+    // Group B (size 2, join '2': OP_2DUP, OP_SUB, OP_ABS)
+    for idx in [130u16, 126] {
+        push_num(&mut s, idx);
+        s.push(0x7a);
+    }
+    s.extend_from_slice(&[0x6e, 0x94, 0x90, 0x7a]); // OP_2DUP OP_SUB OP_ABS OP_ROLL
+    push_num(&mut s, 118);
+    s.extend_from_slice(&[0x7a, 0xa6, 0x88]);
+
+    // 1 lookup for group B
+    s.push(0x7a);
+    push_num(&mut s, 124);
+    s.extend_from_slice(&[0x79, 0xa9, 0x88]);
+
+    // Group C (size 2, join '2')
+    for idx in [122u16, 118] {
+        push_num(&mut s, idx);
+        s.push(0x7a);
+    }
+    s.extend_from_slice(&[0x6e, 0x94, 0x90, 0x7a]);
+    push_num(&mut s, 114);
+    s.extend_from_slice(&[0x7a, 0xa6, 0x88]);
+
+    // 4 group lookups (remaining C, B, A)
+    for h_depth in [116u16, 112, 108, 104] {
+        s.push(0x7a);
+        push_num(&mut s, h_depth);
+        s.extend_from_slice(&[0x79, 0xa9, 0x88]);
+    }
+
+    // 1 free lookup ('f')
+    push_num(&mut s, 100);
+    s.extend_from_slice(&[0x7a, 0x7a]);
+    push_num(&mut s, 98);
+    s.extend_from_slice(&[0x79, 0xa9, 0x88]);
+
+    // Drop remaining 113 - 3 - 8 = 102 pool commitments -> 51 x OP_2DROP
+    s.extend(core::iter::repeat_n(0x6d, 51)); // OP_2DROP
+
+    // 8 position gates (each: OP_OVER 3 OP_PICK OP_CHECKSIGVERIFY 3 OP_PICK OP_SIZE <limit> OP_EQUALVERIFY OP_OVER OP_CHECKSIGVERIFY OP_CODESEPARATOR OP_CHECKSIGVERIFY OP_CHECKSIGVERIFY)
+    for i in 0..8usize {
+        let lim = if i == 0 { 56u16 } else { 59u16 };
+        s.extend_from_slice(&[0x78, 0x53, 0x79, 0xad]);
+        s.extend_from_slice(&[0x53, 0x79, 0x82]);
+        push_num(&mut s, lim);
+        s.extend_from_slice(&[0x88, 0x78, 0xad, 0xab, 0xad, 0xad]);
+    }
+
+    // Trailing 33-byte compressed pubkey + OP_CHECKSIG
+    s.push(33u8);
+    let mut pubkey = [0x22u8; 33];
+    pubkey[0] = 0x02;
+    pubkey[32] = seed_byte;
+    s.extend_from_slice(&pubkey);
+    s.push(0xac); // OP_CHECKSIG
+    s
+}
+
+fn sample_statement(
+    state_root_prev: [u8; 32],
+    state_root_next: [u8; 32],
+    residual_vault_id: String,
+    residual_profile: PqsbVaultProfile,
+    timelocked_unwind: bool,
+) -> WhirOracleSettlementStatementV1 {
+    let payouts = vec![
+        SettlementPayoutOutputV1 {
+            amount_sats: 300_000,
+            script_pubkey: [vec![0x00, 0x14], vec![0x11; 20]].concat(),
+        },
+        SettlementPayoutOutputV1 {
+            amount_sats: 200_000,
+            script_pubkey: [vec![0x00, 0x14], vec![0x22; 20]].concat(),
+        },
+    ];
+    let ordered_payout_vector_hash_v2 = compute_ordered_payout_vector_hash_v2(&payouts);
+    WhirOracleSettlementStatementV1 {
+        state_oracle_checkpoint: StateOracleCheckpointV1 {
+            oracle_epoch: 1,
+            state_root_prev,
+            state_root_next,
+            oracle_mode: StateOracleMode::MultiAttestorQuorum,
+            oracle_quorum_id: "tl-oracle-quorum-2of3-v1".to_owned(),
+            attestation_root: [0x55; 32],
+            checkpoint_height: 200,
+            freshness_max_blocks: 6,
+            fraud_halted: false,
+        },
+        funding_set_root: [0x77; 32],
+        funding_total_sats: 1_000_000,
+        payouts,
+        ordered_payout_vector_hash_v2,
+        residual_vault_id,
+        residual_profile,
+        residual_sats: 497_500,
+        fee_sats: 2_500,
+        expiry_height: 210,
+        timelocked_unwind,
+        whir_program_id: "shz/espresso-release-pqgc05/v1".to_owned(),
+        soundness_regime: WhirSoundnessRegime::JohnsonBound,
+    }
+}
+
+#[test]
+fn segwit_p2wsh_tags_inspection_and_timelock_policy_guardrail() {
+    let ws = build_canonical_p2wsh_tags_witness_script(0x42);
+    assert!(ws.len() <= MAX_SEGWIT_P2WSH_STANDARD_WITNESS_SCRIPT_BYTES);
+
+    let info = inspect_segwit_pqsb_tags_witness_script(&ws).expect("valid p2wsh_tags script");
+    assert_eq!(info.profile, PqsbVaultProfile::SegWitP2wshTagsV1);
+    assert!(info.mempool_standard);
+    assert!(info.allowed_on_timelocked_unwind);
+    assert_eq!(info.op_count, MAX_SEGWIT_P2WSH_SCRIPT_OPS);
+    assert_eq!(info.commitment_count, 113);
+    assert_eq!(info.tag_check_count, 3);
+    assert_eq!(info.lookup_count, 8);
+    assert_eq!(info.separator_count, 8);
+    assert!(info.vault_id.starts_with("pqsbw1_"));
+    assert!(PqsbSegwitVaultId::is_valid_str(&info.vault_id));
+
+    let addr = info.bech32_address(AdmissionNetwork::Regtest);
+    assert!(addr.starts_with("bcrt1q"));
+    assert_eq!(
+        Some(addr.clone()),
+        bech32_v0_program_address(AdmissionNetwork::Regtest, &info.witness_program)
+    );
+
+    // P2WSH commitment matching check passes for exact scriptPubKey and fails for mutated one.
+    let info2 = inspect_segwit_pqsb_tags_with_p2wsh(&ws, &info.p2wsh_script_pubkey)
+        .expect("matching p2wsh commitment");
+    assert_eq!(info2.vault_id, info.vault_id);
+    let mut bad_spk = info.p2wsh_script_pubkey;
+    bad_spk[2] ^= 0xff;
+    assert_eq!(
+        inspect_segwit_pqsb_tags_with_p2wsh(&ws, &bad_spk),
+        Err(PqsbScriptError::P2wshCommitmentMismatch)
+    );
+
+    // Oversized witnessScript (> 3,600 B) fails standardness check.
+    let mut oversized = ws.clone();
+    oversized.resize(MAX_SEGWIT_P2WSH_STANDARD_WITNESS_SCRIPT_BYTES + 1, 0x61);
+    assert!(matches!(
+        inspect_segwit_pqsb_tags_witness_script(&oversized),
+        Err(PqsbScriptError::WitnessScriptExceedsStandardLimit { .. })
+    ));
+
+    // > 201 ops fails op limit check.
+    let mut over_ops = ws.clone();
+    over_ops.insert(over_ops.len() - 1, 0x61); // extra OP_NOP pushes op count to 202
+    assert_eq!(
+        inspect_segwit_pqsb_tags_witness_script(&over_ops),
+        Err(PqsbScriptError::OpLimitExceeded { ops: 202 })
+    );
+
+    // Policy guardrail: SegWitP2wshTagsV1 passes timelocked unwinds; LegacyBareV1 is rejected fail-closed!
+    assert!(validate_pqsb_unwind_destination(PqsbVaultProfile::SegWitP2wshTagsV1, true).is_ok());
+    assert!(validate_pqsb_unwind_destination(PqsbVaultProfile::LegacyBareV1, false).is_ok());
+    assert_eq!(
+        validate_pqsb_unwind_destination(PqsbVaultProfile::LegacyBareV1, true),
+        Err(PqsbScriptError::TimelockedLegRequiresStandardProfile {
+            profile: PqsbVaultProfile::LegacyBareV1
+        })
+    );
+
+    let book = PqsbChannelBook::new();
+    assert!(book
+        .validate_unwind_destination(PqsbVaultProfile::SegWitP2wshTagsV1, true)
+        .is_ok());
+    assert_eq!(
+        book.validate_unwind_destination(PqsbVaultProfile::LegacyBareV1, true),
+        Err(RolloverError::TimelockedLegRequiresStandardProfile {
+            profile: PqsbVaultProfile::LegacyBareV1
+        })
+    );
+}
+
+#[test]
+fn canonical_state_root_is_deterministic_and_sensitive_to_book_and_receipts() {
+    let mut book = PqsbChannelBook::new();
+    let alice = AccountId::try_from("bcrt1qalice0000000000000000000000000000000").unwrap();
+    let bob = AccountId::try_from("bcrt1qbob000000000000000000000000000000000").unwrap();
+    let prop = PropertyId::try_from(1).unwrap();
+    book.credit_available(alice, prop, 500_000).unwrap();
+    book.credit_available(bob.clone(), prop, 300_000).unwrap();
+
+    let genesis = [0x06; 32];
+    let blk_hash = [0xab; 32];
+    let dep_a = [0x11; 32];
+    let dep_b = [0x22; 32];
+
+    let r1 = CanonicalTradeLayerStateRootV1::compute_from_pqsb_book(
+        &book,
+        AdmissionNetwork::Regtest,
+        genesis,
+        200,
+        blk_hash,
+        &[dep_a, dep_b],
+    )
+    .expect("state root r1");
+    // Order-invariant over deposit_receipt_hashes (canonically sorted)
+    let r2 = CanonicalTradeLayerStateRootV1::compute_from_pqsb_book(
+        &book,
+        AdmissionNetwork::Regtest,
+        genesis,
+        200,
+        blk_hash,
+        &[dep_b, dep_a],
+    )
+    .expect("state root r2");
+    assert_eq!(r1.state_root(), r2.state_root());
+    assert_eq!(r1.deposit_receipts_root, r2.deposit_receipts_root);
+
+    // Duplicate deposit receipt hash refused fail-closed
+    assert_eq!(
+        CanonicalTradeLayerStateRootV1::compute_from_pqsb_book(
+            &book,
+            AdmissionNetwork::Regtest,
+            genesis,
+            200,
+            blk_hash,
+            &[dep_a, dep_a],
+        ),
+        Err(WhirSettlementError::DuplicateDepositReceipt(dep_a))
+    );
+
+    // Balance mutation changes balances_root and state_root
+    book.credit_available(bob, prop, 1).unwrap();
+    let r3 = CanonicalTradeLayerStateRootV1::compute_from_pqsb_book(
+        &book,
+        AdmissionNetwork::Regtest,
+        genesis,
+        200,
+        blk_hash,
+        &[dep_a, dep_b],
+    )
+    .expect("state root r3");
+    assert_ne!(r1.balances_root, r3.balances_root);
+    assert_ne!(r1.state_root(), r3.state_root());
+    assert_eq!(r1.channels_root, r3.channels_root);
+}
+
+#[test]
+fn whir_settlement_statement_validates_honest_and_rejects_adversarial_controls() {
+    // Qualification flags must all remain explicitly false (verified at compile time).
+    const {
+        assert!(!QUALIFICATION_FULL_REFERENCE_PARITY);
+        assert!(!QUALIFICATION_TRANSITION_PROOF_COMPLETE);
+        assert!(!QUALIFICATION_CONSENSUS_READY);
+        assert!(!QUALIFICATION_CUSTODY_AUTHORIZED);
+        assert!(!QUALIFICATION_BITVM3_ONCHAIN_VERIFIED);
+    }
+
+    let prev = [0x10; 32];
+    let next = [0x20; 32];
+    let segwit_vid =
+        PqsbSegwitVaultId::from_witness_script(&build_canonical_p2wsh_tags_witness_script(0x99))
+            .unwrap();
+
+    // 1. Honest statement passes with deterministic 32-byte digest.
+    let honest = sample_statement(
+        prev,
+        next,
+        segwit_vid.as_str().to_owned(),
+        PqsbVaultProfile::SegWitP2wshTagsV1,
+        true,
+    );
+    let d1 = honest
+        .validate(203, Some(prev), Some(next))
+        .expect("honest statement must validate");
+    let d2 = honest
+        .validate(203, Some(prev), Some(next))
+        .expect("deterministic repeat");
+    assert_eq!(d1, d2);
+    assert_eq!(d1, honest.statement_digest());
+
+    // 2. Fraud-halted State Oracle checkpoint rejected fail-closed.
+    let mut halted = honest.clone();
+    halted.state_oracle_checkpoint.fraud_halted = true;
+    assert_eq!(
+        halted.validate(203, Some(prev), Some(next)),
+        Err(WhirSettlementError::OracleFraudHalted { oracle_epoch: 1 })
+    );
+
+    // 3. Stale State Oracle checkpoint rejected fail-closed (207 - 200 = 7 > 6).
+    assert_eq!(
+        honest.validate(207, Some(prev), Some(next)),
+        Err(WhirSettlementError::StaleOracleCheckpoint {
+            checkpoint_height: 200,
+            current_height: 207,
+            freshness_max_blocks: 6,
+        })
+    );
+
+    // 4. Continuity mismatch on state_root_prev rejected fail-closed.
+    assert!(matches!(
+        honest.validate(203, Some([0x99; 32]), Some(next)),
+        Err(WhirSettlementError::StateRootContinuityMismatch { .. })
+    ));
+
+    // 5. Bare Legacy PQSB (`LegacyBareV1`) rejected on timelocked unwind!
+    let legacy_vid = format!("pqsb1_{}", "aa".repeat(32));
+    let legacy_timelocked = sample_statement(
+        prev,
+        next,
+        legacy_vid.clone(),
+        PqsbVaultProfile::LegacyBareV1,
+        true,
+    );
+    assert_eq!(
+        legacy_timelocked.validate(203, Some(prev), Some(next)),
+        Err(WhirSettlementError::TimelockedLegRequiresStandardProfile {
+            profile: PqsbVaultProfile::LegacyBareV1
+        })
+    );
+    // Non-timelocked cold sweep to LegacyBareV1 is permitted when explicitly non-timelocked.
+    let legacy_cold = sample_statement(
+        prev,
+        next,
+        legacy_vid,
+        PqsbVaultProfile::LegacyBareV1,
+        false,
+    );
+    assert!(legacy_cold.validate(203, Some(prev), Some(next)).is_ok());
+
+    // 6. Conservation violation rejected fail-closed.
+    let mut bad_cons = honest.clone();
+    bad_cons.residual_sats += 1;
+    assert!(matches!(
+        bad_cons.validate(203, Some(prev), Some(next)),
+        Err(WhirSettlementError::ConservationMismatch { .. })
+    ));
+
+    // 7. Tampered payout vector rejected via ordered_payout_vector_hash_v2 mismatch.
+    let mut bad_payout = honest.clone();
+    bad_payout.payouts[0].amount_sats -= 1;
+    bad_payout.fee_sats += 1;
+    assert!(matches!(
+        bad_payout.validate(203, Some(prev), Some(next)),
+        Err(WhirSettlementError::PayoutVectorHashMismatch { .. })
+    ));
+
+    // 8. Unproved CapacityBound WHIR soundness regime rejected fail-closed.
+    let mut bad_regime = honest.clone();
+    bad_regime.soundness_regime = WhirSoundnessRegime::CapacityBound;
+    assert_eq!(
+        bad_regime.validate(203, Some(prev), Some(next)),
+        Err(WhirSettlementError::UnprovedSoundnessRegime)
+    );
+    // UniqueDecoding theorem-backed regime is accepted.
+    let mut unique_regime = honest;
+    unique_regime.soundness_regime = WhirSoundnessRegime::UniqueDecoding;
+    assert!(unique_regime.validate(203, Some(prev), Some(next)).is_ok());
+}

@@ -269,4 +269,5 @@ pub mod node_ingest; // Authenticated candidates to source blocks; fork rollback
 pub mod node_runner; // Observe, admit, apply and serve in one process.
 pub mod node_service; // Loopback listener API that owns the node's economic chain.
 pub mod pqsb_channel_rollover; // PQSB-Legacy withdrawAuthority rotation and Type-37 bilateral Channel Rollover.
-pub mod pqsb_vault; // Canonical bare PQSB-Legacy Vault IDs, P2A/OP_RETURN exclusion, and positional IO.
+pub mod pqsb_vault; // Canonical PQSB Vault IDs (Legacy bare & SegWit p2wsh_tags), P2A/OP_RETURN exclusion, and positional IO.
+pub mod whir_state_oracle_settlement; // Canonical state root, incorporated State Oracle checkpoint, and ZK WHIR settlement statement.

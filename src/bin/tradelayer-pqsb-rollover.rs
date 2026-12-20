@@ -14,7 +14,17 @@ use tradelayer_core::ledger::{AccountId, ChannelSide, PropertyId};
 use tradelayer_core::pqsb_channel_rollover::{
     AppliedPqsbTx, OffChainChannelTrade, PqsbChannelBook,
 };
-use tradelayer_core::pqsb_vault::{hex_lower, inspect_bare_pqsb_legacy_script, PqsbVaultId};
+use tradelayer_core::pqsb_vault::{
+    hex_lower, inspect_bare_pqsb_legacy_script, inspect_segwit_pqsb_tags_witness_script,
+    PqsbVaultId, PqsbVaultProfile,
+};
+use tradelayer_core::whir_state_oracle_settlement::{
+    compute_ordered_payout_vector_hash_v2, CanonicalTradeLayerStateRootV1,
+    SettlementPayoutOutputV1, StateOracleCheckpointV1, StateOracleMode,
+    WhirOracleSettlementStatementV1, WhirSoundnessRegime, QUALIFICATION_BITVM3_ONCHAIN_VERIFIED,
+    QUALIFICATION_CONSENSUS_READY, QUALIFICATION_CUSTODY_AUTHORIZED,
+    QUALIFICATION_FULL_REFERENCE_PARITY, QUALIFICATION_TRANSITION_PROOF_COMPLETE,
+};
 
 fn decode_hex(raw: &str) -> Result<Vec<u8>, String> {
     let clean = raw.trim();
@@ -117,6 +127,27 @@ fn field_i128(val: &RpcValue, key: &str) -> Result<i128, String> {
         .map_err(|e| format!("bad i128 {key}: {e}"))
 }
 
+fn field_bool(val: &RpcValue, key: &str, default: Option<bool>) -> Result<bool, String> {
+    let Some(f) = val
+        .field(key)
+        .map_err(|e| format!("bad field {key}: {e:?}"))?
+    else {
+        return default.ok_or_else(|| format!("missing bool field {key}"));
+    };
+    match f.as_json().trim() {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        other => Err(format!("bad bool {key}: {other}")),
+    }
+}
+
+fn decode_hex32(raw: &str, label: &str) -> Result<[u8; 32], String> {
+    let bytes = decode_hex(raw).map_err(|e| format!("bad {label}: {e}"))?;
+    bytes
+        .try_into()
+        .map_err(|v: Vec<u8>| format!("{label} must be 32 bytes, got {}", v.len()))
+}
+
 fn parse_network(s: &str) -> AdmissionNetwork {
     match s {
         "main" | "mainnet" => AdmissionNetwork::Mainnet,
@@ -134,12 +165,185 @@ fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> 
             let info = inspect_bare_pqsb_legacy_script(&script).map_err(|e| e.to_string())?;
             let vid = PqsbVaultId::from_bare_script(&script).map_err(|e| e.to_string())?;
             Ok(format!(
-                "{{\"ok\":true,\"vaultId\":{},\"scriptLen\":{},\"opCount\":{},\"expectedItems\":{},\"cosigPubkey\":{}}}",
+                "{{\"ok\":true,\"profile\":{},\"mempoolStandard\":false,\"allowedOnTimelockedUnwind\":false,\"vaultId\":{},\"scriptLen\":{},\"opCount\":{},\"expectedItems\":{},\"cosigPubkey\":{}}}",
+                json_escape(PqsbVaultProfile::LegacyBareV1.as_str()),
                 json_escape(vid.as_str()),
                 info.script_len,
                 info.op_count,
                 info.expected_scriptsig_items,
                 json_escape(&hex_lower(&info.cosig_pubkey))
+            ))
+        }
+        "inspect_segwit_script" => {
+            let net_str =
+                field_opt_string(&req, "network")?.unwrap_or_else(|| "regtest".to_owned());
+            let net = parse_network(&net_str);
+            let witness_script = decode_hex(&field_string(&req, "witness_script_hex")?)?;
+            let info = inspect_segwit_pqsb_tags_witness_script(&witness_script)
+                .map_err(|e| e.to_string())?;
+            let addr = info.bech32_address(net);
+            Ok(format!(
+                "{{\"ok\":true,\"profile\":{},\"mempoolStandard\":{},\"allowedOnTimelockedUnwind\":{},\"vaultId\":{},\"bech32Address\":{},\"p2wshScriptPubkeyHex\":{},\"witnessProgramHex\":{},\"witnessScriptLen\":{},\"opCount\":{},\"commitmentCount\":{},\"tagCheckCount\":{},\"lookupCount\":{},\"separatorCount\":{},\"cosigPubkey\":{}}}",
+                json_escape(info.profile.as_str()),
+                info.mempool_standard,
+                info.allowed_on_timelocked_unwind,
+                json_escape(&info.vault_id),
+                json_escape(&addr),
+                json_escape(&hex_lower(&info.p2wsh_script_pubkey)),
+                json_escape(&hex_lower(&info.witness_program)),
+                info.witness_script_len,
+                info.op_count,
+                info.commitment_count,
+                info.tag_check_count,
+                info.lookup_count,
+                info.separator_count,
+                json_escape(&hex_lower(&info.cosig_pubkey))
+            ))
+        }
+        "compute_state_root" => {
+            let net_str =
+                field_opt_string(&req, "network")?.unwrap_or_else(|| "regtest".to_owned());
+            let net = parse_network(&net_str);
+            let genesis_hash = decode_hex32(&field_string(&req, "genesis_hash")?, "genesis_hash")?;
+            let block_height = field_u64(&req, "block_height")?;
+            let block_hash = decode_hex32(&field_string(&req, "block_hash")?, "block_hash")?;
+            let mut receipts = Vec::new();
+            if let Some(arr_val) = req
+                .field("deposit_receipt_hashes")
+                .map_err(|e| format!("bad deposit_receipt_hashes: {e:?}"))?
+            {
+                if arr_val.as_json().trim() != "null" {
+                    for item in arr_val
+                        .as_array()
+                        .map_err(|e| format!("deposit_receipt_hashes array: {e:?}"))?
+                    {
+                        let s = item
+                            .as_string()
+                            .map_err(|e| format!("deposit receipt hex string: {e:?}"))?;
+                        receipts.push(decode_hex32(&s, "deposit_receipt_hash")?);
+                    }
+                }
+            }
+            let root = CanonicalTradeLayerStateRootV1::compute_from_pqsb_book(
+                book,
+                net,
+                genesis_hash,
+                block_height,
+                block_hash,
+                &receipts,
+            )
+            .map_err(|e| e.to_string())?;
+            let digest = root.state_root();
+            Ok(format!(
+                "{{\"ok\":true,\"stateRoot\":{},\"blockHeight\":{},\"balancesRoot\":{},\"channelsRoot\":{},\"pendingWithdrawalsRoot\":{},\"depositReceiptsRoot\":{},\"feeSinksRoot\":{}}}",
+                json_escape(&hex_lower(&digest)),
+                root.block_height,
+                json_escape(&hex_lower(&root.balances_root)),
+                json_escape(&hex_lower(&root.channels_root)),
+                json_escape(&hex_lower(&root.pending_withdrawals_root)),
+                json_escape(&hex_lower(&root.deposit_receipts_root)),
+                json_escape(&hex_lower(&root.fee_sinks_root))
+            ))
+        }
+        "validate_whir_settlement_statement" => {
+            let current_height = field_u64(&req, "current_height")?;
+            let expected_prev = match field_opt_string(&req, "expected_prev_state_root")? {
+                Some(h) if !h.is_empty() => Some(decode_hex32(&h, "expected_prev_state_root")?),
+                _ => None,
+            };
+            let expected_next = match field_opt_string(&req, "expected_next_state_root")? {
+                Some(h) if !h.is_empty() => Some(decode_hex32(&h, "expected_next_state_root")?),
+                _ => None,
+            };
+
+            let oracle_mode_str = field_string(&req, "oracle_mode")?;
+            let oracle_mode = StateOracleMode::parse(&oracle_mode_str)
+                .ok_or_else(|| format!("unsupported oracle_mode: {oracle_mode_str}"))?;
+            let checkpoint = StateOracleCheckpointV1 {
+                oracle_epoch: field_u64(&req, "oracle_epoch")?,
+                state_root_prev: decode_hex32(
+                    &field_string(&req, "state_root_prev")?,
+                    "state_root_prev",
+                )?,
+                state_root_next: decode_hex32(
+                    &field_string(&req, "state_root_next")?,
+                    "state_root_next",
+                )?,
+                oracle_mode,
+                oracle_quorum_id: field_string(&req, "oracle_quorum_id")?,
+                attestation_root: decode_hex32(
+                    &field_string(&req, "attestation_root")?,
+                    "attestation_root",
+                )?,
+                checkpoint_height: field_u64(&req, "checkpoint_height")?,
+                freshness_max_blocks: field_u64(&req, "freshness_max_blocks")?,
+                fraud_halted: field_bool(&req, "fraud_halted", Some(false))?,
+            };
+
+            let profile_str = field_string(&req, "residual_profile")?;
+            let residual_profile = PqsbVaultProfile::parse(&profile_str)
+                .ok_or_else(|| format!("unsupported residual_profile: {profile_str}"))?;
+            let regime_str = field_string(&req, "soundness_regime")?;
+            let soundness_regime = WhirSoundnessRegime::parse(&regime_str)
+                .ok_or_else(|| format!("unsupported soundness_regime: {regime_str}"))?;
+
+            let payouts_val = req
+                .field("payouts")
+                .map_err(|e| format!("bad payouts: {e:?}"))?
+                .ok_or_else(|| "missing payouts array".to_owned())?;
+            let mut payouts = Vec::new();
+            for item in payouts_val
+                .as_array()
+                .map_err(|e| format!("payouts array: {e:?}"))?
+            {
+                let amount_sats = field_u64(&item, "amount_sats")?;
+                let script_pubkey = decode_hex(&field_string(&item, "script_pubkey_hex")?)?;
+                payouts.push(SettlementPayoutOutputV1 {
+                    amount_sats,
+                    script_pubkey,
+                });
+            }
+            let ordered_hash = match field_opt_string(&req, "ordered_payout_vector_hash_v2")? {
+                Some(h) if !h.is_empty() => decode_hex32(&h, "ordered_payout_vector_hash_v2")?,
+                _ => compute_ordered_payout_vector_hash_v2(&payouts),
+            };
+
+            let stmt = WhirOracleSettlementStatementV1 {
+                state_oracle_checkpoint: checkpoint,
+                funding_set_root: decode_hex32(
+                    &field_string(&req, "funding_set_root")?,
+                    "funding_set_root",
+                )?,
+                funding_total_sats: field_u128(&req, "funding_total_sats")?,
+                payouts,
+                ordered_payout_vector_hash_v2: ordered_hash,
+                residual_vault_id: field_string(&req, "residual_vault_id")?,
+                residual_profile,
+                residual_sats: field_u128(&req, "residual_sats")?,
+                fee_sats: field_u128(&req, "fee_sats")?,
+                expiry_height: field_u64(&req, "expiry_height")?,
+                timelocked_unwind: field_bool(&req, "timelocked_unwind", Some(true))?,
+                whir_program_id: field_string(&req, "whir_program_id")?,
+                soundness_regime,
+            };
+            let digest = stmt
+                .validate(current_height, expected_prev, expected_next)
+                .map_err(|e| e.to_string())?;
+            let checkpoint_digest = stmt.state_oracle_checkpoint.checkpoint_digest();
+            Ok(format!(
+                "{{\"ok\":true,\"statementDigest\":{},\"checkpointDigest\":{},\"orderedPayoutVectorHashV2\":{},\"residualProfile\":{},\"mempoolStandard\":{},\"allowedOnTimelockedUnwind\":{},\"soundnessRegime\":{},\"qualification\":{{\"fullReferenceParity\":{},\"transitionProofComplete\":{},\"ConsensusReady\":{},\"custody_authorized\":{},\"bitvm3_onchain_verified\":{}}}}}",
+                json_escape(&hex_lower(&digest)),
+                json_escape(&hex_lower(&checkpoint_digest)),
+                json_escape(&hex_lower(&stmt.ordered_payout_vector_hash_v2)),
+                json_escape(stmt.residual_profile.as_str()),
+                stmt.residual_profile.mempool_standard(),
+                stmt.residual_profile.allowed_on_timelocked_unwind(),
+                json_escape(stmt.soundness_regime.as_str()),
+                QUALIFICATION_FULL_REFERENCE_PARITY,
+                QUALIFICATION_TRANSITION_PROOF_COMPLETE,
+                QUALIFICATION_CONSENSUS_READY,
+                QUALIFICATION_CUSTODY_AUTHORIZED,
+                QUALIFICATION_BITVM3_ONCHAIN_VERIFIED
             ))
         }
         "credit" => {

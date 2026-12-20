@@ -1,0 +1,173 @@
+{
+  "schema": "tl-espresso-whir-oracle-custody-report-v1",
+  "network": "regtest",
+  "acceptnonstdtxn": 0,
+  "whir_profile": "r1_f6_4_p16",
+  "whir_program_id": "shz/espresso-release-pqgc05/v1",
+  "soundness_regime": "JohnsonBound",
+  "qualification": {
+    "fullReferenceParity": false,
+    "transitionProofComplete": false,
+    "ConsensusReady": false,
+    "custody_authorized": false,
+    "bitvm3_onchain_verified": false,
+    "mainnet_funded_verdict_binding": false
+  },
+  "segwit_pqsb_vaults": {
+    "profile": "segwit-p2wsh-tags-v1",
+    "level": 80,
+    "regtest_test_limits": true,
+    "witness_script_bytes": 2686,
+    "counted_ops": 201,
+    "commitment_count": 113,
+    "tag_check_count": 3,
+    "lookup_count": 8,
+    "mempool_standard": true,
+    "allowed_on_timelocked_unwind": true,
+    "funding_vault_w1": {
+      "vault_id": "pqsbw1_73c7b4adccd4b320d2baa23c67a6f1527b5b817237cd52064028d2ce4a3c27e0",
+      "bech32_address": "bcrt1qw0rmftwv6jejp5465g7x0fh32fa4hqtjxlx4ypjq9rfvuj3uylsq9zce3s",
+      "p2wsh_script_pubkey_bytes": 34,
+      "sealed_vault_version": 2
+    },
+    "residual_vault_w2": {
+      "vault_id": "pqsbw1_7d397d34de1f0c20aabbe671f8dd3c97a9b2f43d9b8e632f504836b48f20a378",
+      "bech32_address": "bcrt1q05uh6dx7ruxzp24muecl3hfuj75m9apanw8xxt6sfqmtfreq5duqfk94r3",
+      "p2wsh_script_pubkey_bytes": 34,
+      "sealed_vault_version": 2
+    }
+  },
+  "state_oracle": {
+    "oracle_epoch": 1,
+    "oracle_mode": "multi-attestor-quorum",
+    "oracle_quorum_id": "tl-oracle-quorum-2of3-v1",
+    "prev_block_height": 111,
+    "checkpoint_height": 112,
+    "freshness_max_blocks": 6,
+    "fraud_halted": false,
+    "state_root_prev": "4d4619e9cca5bebdeff2f2ab1601bf21aa778e17e786e615ea6db4fd0022e56b",
+    "state_root_next": "a1dc87799ead86fe548bfed05cfbca3d317896ff284512a698419b5724f70647",
+    "checkpoint_digest": "54fcfcb7466f97a4b3364394e65afd67114843c936fde4c2a9b6cad7e94464dd",
+    "statement_digest": "f62ae7aed1effa52e189da2e7f64807266fab1f3fde76619e44e2993fd8a3efa",
+    "ordered_payout_vector_hash_v2": "e58e46c78b15b52163d012533d17e57964001c90fc337a317ddc6479d775070e",
+    "funding_set_root": "e61b48020bd5419d9fe97a6d2ca1087f722aaae5f356910637686ed08e148c6f",
+    "attestation_root": "c10ac8489fa0e408419b1b4270981e9fa67b57cf04ee0a7f979c433bae0ca158"
+  },
+  "whir_proof": {
+    "relation_id": "shz/espresso-release-pqgc05/v1",
+    "profile_id": "r1_f6_4_p16",
+    "soundness_assumption": "JohnsonBound",
+    "prover_backend": "cpu",
+    "prover_peak_vram_mib": 0.0,
+    "pure_cpu_verifier_zero_cuda": true,
+    "sha256_blocks": 8,
+    "r1cs_constraints": 261738,
+    "r1cs_variables": 250376,
+    "r1cs_nonzeros": 1411609,
+    "record_bytes": 848,
+    "envelope_bytes": 1022986,
+    "proof_bytes": 1020541,
+    "public_inputs_bytes": 2312,
+    "vk_bytes": 28233177,
+    "vk_sha256": "ee146cd80b0ec03b78ecbcbb0c86dfcfcb524f65507dbc104b7f5a4e5d9eb39a",
+    "statement_sha256": "e4ffd008fb8a9e4d3a50885fe078fff30aabc3cc9ce247b7d55ae8ac797ccce7",
+    "envelope_sha256": "980dcdd9987b8bbc6a2211513d2ed709ca140465302729e40cdf287b9b5fde0c",
+    "synth_ms": 237.173,
+    "setup_ms": 2694.378,
+    "prove_ms": 4319.208,
+    "prover_wall_ms": 8762.028,
+    "vk_auth_ms": 2166.515,
+    "verify_ms": 56.97,
+    "verifier_total_ms": 2327.936,
+    "verifier_wall_ms": 2372.502,
+    "soundness_gate": {
+      "gate_passed": true,
+      "strict_interactive_gate_passed": true,
+      "policy": "shz-whir-production-gate/v1",
+      "regime": "JohnsonBound",
+      "theorem_backed": true,
+      "layer1_interactive_union_bound_bits": 100.621,
+      "layer2_rom_with_pow_union_bound_bits": 113.916,
+      "layer3_classical_merkle_bits": 120.048,
+      "layer3_quantum_bht_merkle_bits": 81.334,
+      "unconditionally_sound_noninteractive": false
+    },
+    "shzw01_parser_controls_rejected": 16,
+    "shzw01_parser_controls_total": 16
+  },
+  "settlement_transaction": {
+    "funding_txid": "f296e5dcd2208967ad9763cc39dbf38bcd7219d0857ff9534b06544acd7e8606",
+    "funding_vout": 0,
+    "funding_sats": 1000000,
+    "funding_testmempoolaccept_allowed": true,
+    "settlement_txid": "de016758c3340e60dc8424a791a9700604e748b790e135bf9c9b236bf0d9e51c",
+    "mined_blockhash": "7048bda1de66a86c7e0e54de4b4009e395e5094d4de1e7fb739c94b903b70a8e",
+    "mined_height": 113,
+    "settlement_testmempoolaccept_allowed": true,
+    "settlement_public_mempool_broadcast": true,
+    "settlement_byte_len": 4560,
+    "settlement_vsize": 1267,
+    "witness_items": 45,
+    "witness_script_len": 2686,
+    "counted_ops": 201,
+    "pqsb_search_tries": 22,
+    "pqsb_arrangements_left": 1,
+    "pqsb_forgery_bound_log2_test_limits": -56.0,
+    "controller_authorize_and_sign_wall_ms": 5234.554,
+    "conservation_verified_sats": {
+      "funding_input": 1000000,
+      "alice_payout": 300000,
+      "bob_payout": 200000,
+      "p2a_anchor": 240,
+      "residual_segwit_pqsb_w2": 497260,
+      "miner_fee": 2500,
+      "exact_match": true
+    }
+  },
+  "negative_controls": {
+    "tampered_whir_envelope": {
+      "rejected": true,
+      "verifier_exit_code": 3,
+      "verifier_status": "crypto_rejected",
+      "ots_ledger_untouched": true
+    },
+    "tampered_payout_vector": {
+      "rejected": true,
+      "verifier_exit_code": 3,
+      "verifier_status": "crypto_rejected",
+      "ots_ledger_untouched": true
+    },
+    "tampered_state_root_next": {
+      "rejected": true,
+      "verifier_exit_code": 3,
+      "verifier_status": "crypto_rejected",
+      "ots_ledger_untouched": true
+    },
+    "fraud_halted_state_oracle": {
+      "rejected": true,
+      "error": "OracleFraudHalted { oracle_epoch: 1 }",
+      "ots_ledger_untouched": true
+    },
+    "stale_state_oracle": {
+      "rejected": true,
+      "error": "StaleOracleCheckpoint { checkpoint_height: 112, current_height: 119, freshness_max_blocks: 6 }",
+      "ots_ledger_untouched": true
+    },
+    "legacy_bare_on_timelocked_unwind": {
+      "rejected": true,
+      "error": "TimelockedLegRequiresStandardProfile { profile: LegacyBareV1 }",
+      "ots_ledger_untouched": true
+    },
+    "segwit_ots_second_spend_rbf": {
+      "rejected": true,
+      "error": "OTS anti-leak refusal: PQSB vault pqsbw1_73c7b4adccd4b320d2baa23c67a6f1527b5b817237cd52064028d2ce4a3c27e0 already consumed (status=SIGNED, purpose=espresso_whir_oracle_settlement, outpoint=f296e5dcd2208967ad9763cc39dbf38bcd7219d0857ff9534b06544acd7e8606:0, txid=de016758c3340e60dc8424a791a9700604e748b790e135bf9c9b236bf0d9e51c)"
+    },
+    "legacy_bare_public_mempool_refused": {
+      "rejected": true,
+      "error": "policy refusal: bare PQSB-Legacy transactions must NEVER use public mempool broadcast"
+    }
+  },
+  "bitcoind_subversion": "/Satoshi:31.1.0/",
+  "genesis_hash": "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206",
+  "status": "PASS"
+}

@@ -1,10 +1,12 @@
-//! Canonical bare PQSB-Legacy script recognition, deterministic Vault IDs,
-//! positional `vin`/`vout` extraction (skipping `OP_RETURN` and P2A `0x51024e73`),
-//! and legacy SIGHASH_ALL co-signature verification for TradeLayer-Rust.
+//! Canonical PQSB custody script recognition (bare Legacy `legacy_four` and
+//! standard SegWit `p2wsh_tags`), deterministic Vault IDs, timelocked unwind
+//! standardness guardrails, positional `vin`/`vout` extraction (skipping
+//! `OP_RETURN` and P2A `0x51024e73`), and legacy SIGHASH_ALL co-signature
+//! verification for TradeLayer-Rust.
 //!
-//! Treats upstream `EspressoSystems/PQSB` (`legacy_four`) strictly as a black-box
-//! custody signer: no PQSB script rewriting, no pinned-position experiments, and
-//! no Mode 7/8 solver kernels live in this module.
+//! Treats upstream `EspressoSystems/PQSB` (`legacy_four` and `p2wsh_tags`)
+//! strictly as a black-box custody signer: no PQSB script rewriting, no
+//! pinned-position experiments, and no Mode 7/8 solver kernels live in this module.
 
 use crate::admission::{AdmissionNetwork, ParentOutpoint, ParentOutput};
 use crate::channel_witness_audit::{check_der_all, Cursor};
@@ -16,12 +18,20 @@ use crate::secp256k1::{verify_ecdsa_digest, SecpError};
 pub const P2A_SCRIPT_PUBKEY: [u8; 4] = [0x51, 0x02, 0x4e, 0x73];
 /// Canonical prefix for bare PQSB-Legacy vault identifiers (`pqsb1_<64 lowercase hex>`).
 pub const PQSB_VAULT_ID_PREFIX: &str = "pqsb1_";
+/// Canonical prefix for standard SegWit PQSB (`p2wsh_tags`) vault identifiers (`pqsbw1_<64 lowercase hex>`).
+pub const PQSB_SEGWIT_VAULT_ID_PREFIX: &str = "pqsbw1_";
 /// Bitcoin Legacy consensus script size ceiling.
 pub const MAX_LEGACY_SCRIPT_BYTES: usize = 10_000;
-/// Bitcoin Legacy consensus non-push opcode ceiling.
+/// Bitcoin Core standardness ceiling for P2WSH `witnessScript` (`MAX_STANDARD_P2WSH_SCRIPT_SIZE`).
+pub const MAX_SEGWIT_P2WSH_STANDARD_WITNESS_SCRIPT_BYTES: usize = 3_600;
+/// Bitcoin Legacy & SegWit v0 consensus non-push opcode ceiling.
 pub const MAX_LEGACY_SCRIPT_OPS: usize = 201;
+/// Bitcoin SegWit v0 P2WSH consensus non-push opcode ceiling.
+pub const MAX_SEGWIT_P2WSH_SCRIPT_OPS: usize = 201;
 /// Minimum realistic size of an Espresso four-component bare PQSB-Legacy script.
 pub const MIN_PQSB_LEGACY_SCRIPT_BYTES: usize = 200;
+/// Minimum realistic size of an Espresso SegWit PQSB (`p2wsh_tags`) witnessScript.
+pub const MIN_PQSB_SEGWIT_TAGS_SCRIPT_BYTES: usize = 200;
 /// Only SIGHASH_ALL (0x01) is accepted for PQSB-Legacy custody spends.
 pub const SIGHASH_ALL: u8 = 0x01;
 
@@ -33,21 +43,109 @@ const OP_1: u8 = 0x51;
 const OP_16: u8 = 0x60;
 const OP_RETURN: u8 = 0x6a;
 const OP_DEPTH: u8 = 0x74;
+const OP_PICK: u8 = 0x79;
+const OP_ROLL: u8 = 0x7a;
+const OP_SIZE: u8 = 0x82;
 const OP_EQUALVERIFY: u8 = 0x88;
 const OP_MIN: u8 = 0xa3;
+const OP_RIPEMD160: u8 = 0xa6;
 const OP_SHA1: u8 = 0xa7;
+const OP_HASH160: u8 = 0xa9;
 const OP_CODESEPARATOR: u8 = 0xab;
 const OP_CHECKSIG: u8 = 0xac;
 const OP_CHECKSIGVERIFY: u8 = 0xad;
 const OP_CHECKMULTISIGVERIFY: u8 = 0xaf;
 
+/// Versioned PQSB custody profile separating non-standard bare Legacy cold vaults
+/// from 100%-mempool-standard SegWit P2WSH (`p2wsh_tags`) unwind/settlement vaults.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PqsbVaultProfile {
+    /// Bare Legacy `scriptPubKey` (`qsb2.legacy_four`, <= 10,000 B, <= 201 ops).
+    /// Consensus-valid on stock Bitcoin, non-standard under `-acceptnonstdtxn=0`,
+    /// and strictly prohibited on timelocked UTXORef / DLC unwind paths.
+    LegacyBareV1,
+    /// Standard SegWit P2WSH (`0x00 0x20 <sha256(witnessScript)>`, `qsb2.p2wsh_tags`,
+    /// <= 3,600 B witnessScript, <= 201 Bitcoin Core ops; 2,686 B / 201 ops at L64–L88).
+    /// Standard under `-acceptnonstdtxn=0` and permitted on timelocked unwind paths.
+    SegWitP2wshTagsV1,
+}
+
+impl PqsbVaultProfile {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::LegacyBareV1 => "legacy-bare-v1",
+            Self::SegWitP2wshTagsV1 => "segwit-p2wsh-tags-v1",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "legacy-bare-v1" | "LegacyBareV1" | "pqsb-legacy" => Some(Self::LegacyBareV1),
+            "segwit-p2wsh-tags-v1" | "SegWitP2wshTagsV1" | "pqsb-segwit-tags" => {
+                Some(Self::SegWitP2wshTagsV1)
+            }
+            _ => None,
+        }
+    }
+
+    /// True iff stock Bitcoin Core (`-acceptnonstdtxn=0`) relays both funding and spend.
+    pub const fn mempool_standard(self) -> bool {
+        match self {
+            Self::LegacyBareV1 => false,
+            Self::SegWitP2wshTagsV1 => true,
+        }
+    }
+
+    /// True iff this custody profile may be assigned to a timelocked UTXORef / DLC unwind,
+    /// CET, or challenge-window destination without exposing the leg to non-standard miner lag.
+    pub const fn allowed_on_timelocked_unwind(self) -> bool {
+        match self {
+            Self::LegacyBareV1 => false,
+            Self::SegWitP2wshTagsV1 => true,
+        }
+    }
+
+    pub const fn max_script_bytes(self) -> usize {
+        match self {
+            Self::LegacyBareV1 => MAX_LEGACY_SCRIPT_BYTES,
+            Self::SegWitP2wshTagsV1 => MAX_SEGWIT_P2WSH_STANDARD_WITNESS_SCRIPT_BYTES,
+        }
+    }
+
+    pub const fn max_script_ops(self) -> usize {
+        match self {
+            Self::LegacyBareV1 => MAX_LEGACY_SCRIPT_OPS,
+            Self::SegWitP2wshTagsV1 => MAX_SEGWIT_P2WSH_SCRIPT_OPS,
+        }
+    }
+
+    pub const fn vault_id_prefix(self) -> &'static str {
+        match self {
+            Self::LegacyBareV1 => PQSB_VAULT_ID_PREFIX,
+            Self::SegWitP2wshTagsV1 => PQSB_SEGWIT_VAULT_ID_PREFIX,
+        }
+    }
+
+    /// Fail-closed policy guardrail: rejects `LegacyBareV1` on any timelocked unwind/CET/challenge leg.
+    pub fn enforce_timelocked_unwind(self, timelocked_unwind: bool) -> Result<(), PqsbScriptError> {
+        if timelocked_unwind && !self.allowed_on_timelocked_unwind() {
+            return Err(PqsbScriptError::TimelockedLegRequiresStandardProfile { profile: self });
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PqsbScriptError {
     WrappedScriptForbidden(&'static str),
     ScriptSizeOutOfBounds { len: usize },
+    WitnessScriptExceedsStandardLimit { len: usize, max: usize },
     OpLimitExceeded { ops: usize },
     TruncatedPush,
     NotPqsbLegacyTemplate(&'static str),
+    NotPqsbSegwitTagsTemplate(&'static str),
+    P2wshCommitmentMismatch,
+    TimelockedLegRequiresStandardProfile { profile: PqsbVaultProfile },
     MalformedTransaction(ScanError),
     MissingInput { vin: usize },
     UnexpectedWitness,
@@ -117,6 +215,90 @@ impl PqsbVaultId {
                 .bytes()
                 .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
     }
+}
+
+/// Structural metadata extracted from a validated standard SegWit PQSB (`p2wsh_tags`) `witnessScript`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PqsbSegwitTagsScriptInfo {
+    pub profile: PqsbVaultProfile,
+    pub witness_script_len: usize,
+    pub op_count: usize,
+    pub commitment_count: usize,
+    pub tag_check_count: usize,
+    pub lookup_count: usize,
+    pub separator_count: usize,
+    pub cosig_pubkey: [u8; 33],
+    pub witness_program: [u8; 32],
+    pub p2wsh_script_pubkey: [u8; 34],
+    pub vault_id: String,
+    pub mempool_standard: bool,
+    pub allowed_on_timelocked_unwind: bool,
+}
+
+impl PqsbSegwitTagsScriptInfo {
+    /// Returns the canonical Bech32 SegWit v0 P2WSH address for `network`.
+    pub fn bech32_address(&self, network: AdmissionNetwork) -> String {
+        bech32_v0_program_address(network, &self.witness_program)
+            .expect("32-byte witness program always encodes as Bech32 v0")
+    }
+}
+
+/// Canonical standard SegWit PQSB (`p2wsh_tags`) vault identifier:
+/// `pqsbw1_` + lowercase hex `SHA256(witnessScript)`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PqsbSegwitVaultId {
+    witness_program: [u8; 32],
+    encoded: String,
+}
+
+impl PqsbSegwitVaultId {
+    pub fn from_witness_script(witness_script: &[u8]) -> Result<Self, PqsbScriptError> {
+        let info = inspect_segwit_pqsb_tags_witness_script(witness_script)?;
+        Ok(Self {
+            witness_program: info.witness_program,
+            encoded: info.vault_id,
+        })
+    }
+
+    pub const fn witness_program(&self) -> [u8; 32] {
+        self.witness_program
+    }
+
+    pub fn p2wsh_script_pubkey(&self) -> [u8; 34] {
+        let mut spk = [0u8; 34];
+        spk[0] = 0x00;
+        spk[1] = 0x20;
+        spk[2..34].copy_from_slice(&self.witness_program);
+        spk
+    }
+
+    pub fn bech32_address(&self, network: AdmissionNetwork) -> String {
+        bech32_v0_program_address(network, &self.witness_program)
+            .expect("32-byte witness program always encodes as Bech32 v0")
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.encoded
+    }
+
+    pub fn is_valid_str(value: &str) -> bool {
+        let Some(hex_part) = value.strip_prefix(PQSB_SEGWIT_VAULT_ID_PREFIX) else {
+            return false;
+        };
+        hex_part.len() == 64
+            && hex_part
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    }
+}
+
+/// Fail-closed policy guardrail for UTXORef / DLC unwind, CET, and challenge-window outputs.
+/// Rejects `PqsbVaultProfile::LegacyBareV1` whenever `timelocked_unwind == true`.
+pub fn validate_pqsb_unwind_destination(
+    profile: PqsbVaultProfile,
+    timelocked_unwind: bool,
+) -> Result<(), PqsbScriptError> {
+    profile.enforce_timelocked_unwind(timelocked_unwind)
 }
 
 pub fn is_op_return_script(script: &[u8]) -> bool {
@@ -343,6 +525,172 @@ pub fn inspect_bare_pqsb_legacy_script(
         separator_count,
         multisig_verify_count,
     })
+}
+
+/// Inspects a raw SegWit v0 P2WSH `witnessScript` and confirms it matches the canonical
+/// upstream Espresso `p2wsh_tags` template within Bitcoin Core standardness limits
+/// (`<= 3,600 B`, `<= 201` Bitcoin Core counted ops, valid P2WSH SHA-256 commitment).
+///
+/// Computes the deterministic `pqsbw1_<sha256(witnessScript)>` vault ID and P2WSH
+/// `scriptPubKey` (`0x00 0x20 <sha256(witnessScript)>`).
+pub fn inspect_segwit_pqsb_tags_witness_script(
+    witness_script: &[u8],
+) -> Result<PqsbSegwitTagsScriptInfo, PqsbScriptError> {
+    if is_p2tr_script(witness_script) {
+        return Err(PqsbScriptError::WrappedScriptForbidden(
+            "P2TR exposes quantum-vulnerable key-path spend",
+        ));
+    }
+    if is_p2sh_script(witness_script) {
+        return Err(PqsbScriptError::WrappedScriptForbidden(
+            "P2SH violates 520-byte push cap",
+        ));
+    }
+    if is_p2wsh_script(witness_script)
+        || is_p2wpkh_script(witness_script)
+        || is_p2pkh_script(witness_script)
+        || is_p2a_script(witness_script)
+        || is_op_return_script(witness_script)
+    {
+        return Err(PqsbScriptError::NotPqsbSegwitTagsTemplate(
+            "expected raw p2wsh_tags witnessScript, not a wrapper or anchor scriptPubKey",
+        ));
+    }
+    if witness_script.len() > MAX_SEGWIT_P2WSH_STANDARD_WITNESS_SCRIPT_BYTES {
+        return Err(PqsbScriptError::WitnessScriptExceedsStandardLimit {
+            len: witness_script.len(),
+            max: MAX_SEGWIT_P2WSH_STANDARD_WITNESS_SCRIPT_BYTES,
+        });
+    }
+    if witness_script.len() < MIN_PQSB_SEGWIT_TAGS_SCRIPT_BYTES {
+        return Err(PqsbScriptError::ScriptSizeOutOfBounds {
+            len: witness_script.len(),
+        });
+    }
+
+    let (tokens, ops) = parse_script_tokens(witness_script)?;
+    if ops > MAX_SEGWIT_P2WSH_SCRIPT_OPS {
+        return Err(PqsbScriptError::OpLimitExceeded { ops });
+    }
+    if tokens.len() < 32 {
+        return Err(PqsbScriptError::NotPqsbSegwitTagsTemplate("too few tokens"));
+    }
+    if matches!(tokens[0], ScriptToken::Op(OP_DEPTH)) {
+        return Err(PqsbScriptError::NotPqsbSegwitTagsTemplate(
+            "bare PQSB-Legacy OP_DEPTH prefix is not a SegWit p2wsh_tags witnessScript",
+        ));
+    }
+
+    // Leading commitment pool: N consecutive 20-byte HASH160 commitment pushes.
+    let commitment_count = tokens
+        .iter()
+        .take_while(|tok| matches!(tok, ScriptToken::Push(b) if b.len() == 20))
+        .count();
+    if commitment_count < 16 {
+        return Err(PqsbScriptError::NotPqsbSegwitTagsTemplate(
+            "missing leading 20-byte commitment pool",
+        ));
+    }
+
+    // Trailing co-sign key check: <33B compressed pubkey> OP_CHECKSIG.
+    if !matches!(tokens.last(), Some(ScriptToken::Op(OP_CHECKSIG))) {
+        return Err(PqsbScriptError::NotPqsbSegwitTagsTemplate(
+            "missing trailing OP_CHECKSIG",
+        ));
+    }
+    let cosig_pubkey: [u8; 33] = match tokens.get(tokens.len() - 2) {
+        Some(ScriptToken::Push(bytes))
+            if bytes.len() == 33 && (bytes[0] == 0x02 || bytes[0] == 0x03) =>
+        {
+            (*bytes).try_into().expect("33-byte compressed pubkey")
+        }
+        _ => {
+            return Err(PqsbScriptError::NotPqsbSegwitTagsTemplate(
+                "missing trailing 33-byte compressed co-sign pubkey",
+            ))
+        }
+    };
+
+    let mut tag_check_count = 0usize;
+    let mut lookup_count = 0usize;
+    let mut separator_count = 0usize;
+    let mut size_count = 0usize;
+    let mut roll_count = 0usize;
+    let mut pick_count = 0usize;
+    let mut checksigverify_count = 0usize;
+    for tok in &tokens[commitment_count..] {
+        if let ScriptToken::Op(op) = tok {
+            match *op {
+                OP_RIPEMD160 => tag_check_count += 1,
+                OP_HASH160 => lookup_count += 1,
+                OP_CODESEPARATOR => separator_count += 1,
+                OP_SIZE => size_count += 1,
+                OP_ROLL => roll_count += 1,
+                OP_PICK => pick_count += 1,
+                OP_CHECKSIGVERIFY => checksigverify_count += 1,
+                _ => {}
+            }
+        }
+    }
+
+    if tag_check_count == 0 {
+        return Err(PqsbScriptError::NotPqsbSegwitTagsTemplate(
+            "missing group tag OP_RIPEMD160 checks",
+        ));
+    }
+    if lookup_count < 4
+        || separator_count != lookup_count
+        || size_count != lookup_count
+        || checksigverify_count != lookup_count * 4
+        || roll_count < tag_check_count + lookup_count
+        || pick_count < lookup_count * 3
+    {
+        return Err(PqsbScriptError::NotPqsbSegwitTagsTemplate(
+            "structural mismatch with p2wsh_tags lookup/gate layout",
+        ));
+    }
+
+    let witness_program = sha256(witness_script);
+    let mut p2wsh_script_pubkey = [0u8; 34];
+    p2wsh_script_pubkey[0] = 0x00;
+    p2wsh_script_pubkey[1] = 0x20;
+    p2wsh_script_pubkey[2..34].copy_from_slice(&witness_program);
+    let vault_id = format!(
+        "{PQSB_SEGWIT_VAULT_ID_PREFIX}{}",
+        hex_lower(&witness_program)
+    );
+
+    Ok(PqsbSegwitTagsScriptInfo {
+        profile: PqsbVaultProfile::SegWitP2wshTagsV1,
+        witness_script_len: witness_script.len(),
+        op_count: ops,
+        commitment_count,
+        tag_check_count,
+        lookup_count,
+        separator_count,
+        cosig_pubkey,
+        witness_program,
+        p2wsh_script_pubkey,
+        vault_id,
+        mempool_standard: PqsbVaultProfile::SegWitP2wshTagsV1.mempool_standard(),
+        allowed_on_timelocked_unwind: PqsbVaultProfile::SegWitP2wshTagsV1
+            .allowed_on_timelocked_unwind(),
+    })
+}
+
+/// Validates a `p2wsh_tags` `witnessScript` AND confirms it hashes to `expected_p2wsh_spk`.
+pub fn inspect_segwit_pqsb_tags_with_p2wsh(
+    witness_script: &[u8],
+    expected_p2wsh_spk: &[u8],
+) -> Result<PqsbSegwitTagsScriptInfo, PqsbScriptError> {
+    if !is_p2wsh_script(expected_p2wsh_spk) {
+        return Err(PqsbScriptError::P2wshCommitmentMismatch);
+    }
+    let info = inspect_segwit_pqsb_tags_witness_script(witness_script)?;
+    if info.p2wsh_script_pubkey.as_slice() != expected_p2wsh_spk {
+        return Err(PqsbScriptError::P2wshCommitmentMismatch);
+    }
+    Ok(info)
 }
 
 /// Verified bare PQSB-Legacy co-signature and structural depth check on input `vin`.

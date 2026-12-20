@@ -24,8 +24,9 @@ use crate::bitcoin_standard_input::{
 };
 use crate::ledger::{AccountId, ChannelSide, PropertyId};
 use crate::pqsb_vault::{
-    extract_positional_io, hex_lower, verify_bare_pqsb_legacy_cosig, OutputScriptKind,
-    PositionalOutput, PositionalTxIo, PqAttestationHook, PqsbScriptError, PqsbVaultId,
+    extract_positional_io, hex_lower, validate_pqsb_unwind_destination,
+    verify_bare_pqsb_legacy_cosig, OutputScriptKind, PositionalOutput, PositionalTxIo,
+    PqAttestationHook, PqsbScriptError, PqsbVaultId, PqsbVaultProfile,
 };
 
 /// Extended transaction type ID for Bilateral Channel Rollover (Type 36 is ZkVerifyV1).
@@ -84,6 +85,9 @@ pub enum RolloverError {
     ColumnMismatch,
     OtsVaultAlreadySpent(String),
     OtsVaultReuseInOutputs(String),
+    TimelockedLegRequiresStandardProfile {
+        profile: PqsbVaultProfile,
+    },
     PqAttestationRequired,
     GlobalConservationMismatch {
         property_id: u32,
@@ -120,6 +124,7 @@ impl From<BitcoinInputError> for RolloverError {
 pub enum CustodyMode {
     EcdsaLegacy,
     PqsbLegacy,
+    PqsbSegWitTags,
 }
 
 impl CustodyMode {
@@ -127,8 +132,31 @@ impl CustodyMode {
         match self {
             Self::EcdsaLegacy => "ecdsa",
             Self::PqsbLegacy => "pqsb-legacy",
+            Self::PqsbSegWitTags => "pqsb-segwit-tags",
         }
     }
+
+    pub const fn pqsb_profile(self) -> Option<PqsbVaultProfile> {
+        match self {
+            Self::EcdsaLegacy => None,
+            Self::PqsbLegacy => Some(PqsbVaultProfile::LegacyBareV1),
+            Self::PqsbSegWitTags => Some(PqsbVaultProfile::SegWitP2wshTagsV1),
+        }
+    }
+}
+
+/// Fail-closed guardrail rejecting bare Legacy PQSB on any timelocked UTXORef / DLC unwind,
+/// CET, or challenge-window leg (prevents non-standard miner lag asymmetry).
+pub fn validate_unwind_destination_profile(
+    profile: PqsbVaultProfile,
+    timelocked_unwind: bool,
+) -> Result<(), RolloverError> {
+    validate_pqsb_unwind_destination(profile, timelocked_unwind).map_err(|err| match err {
+        PqsbScriptError::TimelockedLegRequiresStandardProfile { profile } => {
+            RolloverError::TimelockedLegRequiresStandardProfile { profile }
+        }
+        other => RolloverError::Script(other),
+    })
 }
 
 /// Decoded minimal positional `Commit` (Type 4) payload.
@@ -672,6 +700,40 @@ impl PqsbChannelBook {
 
     pub fn is_pqsb_vault_spent(&self, vault_id: &str) -> bool {
         self.spent_pqsb_vaults.contains(vault_id)
+    }
+
+    /// Fail-closed guardrail enforcing that any timelocked UTXORef / DLC unwind, CET,
+    /// or challenge-window destination uses a mempool-standard PQSB profile (`SegWitP2wshTagsV1`).
+    pub fn validate_unwind_destination(
+        &self,
+        profile: PqsbVaultProfile,
+        timelocked_unwind: bool,
+    ) -> Result<(), RolloverError> {
+        validate_unwind_destination_profile(profile, timelocked_unwind)
+    }
+
+    pub fn available_balances(&self) -> &BTreeMap<(AccountId, PropertyId), u128> {
+        &self.available
+    }
+
+    pub fn channels(&self) -> &BTreeMap<AccountId, PqsbChannelRecord> {
+        &self.channels
+    }
+
+    pub fn pending_withdrawals(&self) -> &BTreeMap<[u8; 32], PendingPqsbWithdrawal> {
+        &self.pending_withdrawals
+    }
+
+    pub fn fee_sinks(&self) -> &BTreeMap<PropertyId, u128> {
+        &self.fee_sinks
+    }
+
+    pub fn total_supply(&self) -> &BTreeMap<PropertyId, u128> {
+        &self.total_supply
+    }
+
+    pub fn spent_pqsb_vaults(&self) -> &BTreeSet<String> {
+        &self.spent_pqsb_vaults
     }
 
     pub fn find_active_channel_by_withdraw_authority(

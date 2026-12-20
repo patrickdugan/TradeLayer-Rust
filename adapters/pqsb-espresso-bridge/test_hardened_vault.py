@@ -35,9 +35,13 @@ from pqsb_bridge import (  # noqa: E402
     DirectMinerRelay,
     DirectMinerRelayError,
     HdPqsbVaultQueue,
+    HdSegWitPqsbVaultQueue,
+    PROFILE_LEGACY_BARE_V1,
+    PROFILE_SEGWIT_P2WSH_TAGS_V1,
     encode_channel_rollover_payload,
     encode_positional_commit_payload,
     encode_positional_withdrawal_payload,
+    enforce_unwind_profile,
 )
 
 
@@ -232,6 +236,108 @@ class HardenedVaultTests(unittest.TestCase):
                     outputs=[(1000, b"\x00\x20" + b"\x11" * 32)],
                     passphrase=passphrase,
                     purpose="second_spend_from_backup",
+                )
+
+    def test_timelocked_unwind_profile_guardrail(self) -> None:
+        # Standard SegWit PQSB allowed on timelocked unwinds; bare Legacy refused fail-closed.
+        enforce_unwind_profile(PROFILE_SEGWIT_P2WSH_TAGS_V1, timelocked_unwind=True)
+        enforce_unwind_profile(PROFILE_LEGACY_BARE_V1, timelocked_unwind=False)
+        with self.assertRaises(DirectMinerRelayError) as ctx:
+            enforce_unwind_profile(PROFILE_LEGACY_BARE_V1, timelocked_unwind=True)
+        self.assertIn("TimelockedLegRequiresStandardProfile", str(ctx.exception))
+
+    @unittest.skipUnless(PQSB_APP_DIR is not None and PQSB_APP_DIR.is_dir(), "set PQSB_IMPLEMENTATION_APP to run upstream Espresso PQSB tests")
+    def test_hd_segwit_p2wsh_tags_queue_public_mempool_and_ots_guard(self) -> None:
+        passphrase = "unit-test-segwit-pqsb-passphrase-5678"
+        seed = bytes.fromhex("77" * 32)
+        with tempfile.TemporaryDirectory() as td:
+            q1 = HdSegWitPqsbVaultQueue(
+                vault_dir=Path(td) / "s1",
+                network="regtest",
+                level=80,
+                test_limits=True,
+                pqsb_app_dir=PQSB_APP_DIR,
+                scrypt_n=N_MIN_V2,
+            )
+            q2 = HdSegWitPqsbVaultQueue(
+                vault_dir=Path(td) / "s2",
+                network="regtest",
+                level=80,
+                test_limits=True,
+                pqsb_app_dir=PQSB_APP_DIR,
+                scrypt_n=N_MIN_V2,
+            )
+            q1.initialize_seed(passphrase, seed_bytes=seed)
+            q2.initialize_seed(passphrase, seed_bytes=seed)
+
+            w0_a = q1.derive_vault(0, passphrase)
+            w0_b = q2.derive_vault(0, passphrase)
+            self.assertEqual(w0_a.vault_id, w0_b.vault_id)
+            self.assertTrue(w0_a.vault_id.startswith("pqsbw1_"))
+            self.assertEqual(w0_a.witness_script, w0_b.witness_script)
+            self.assertEqual(len(w0_a.witness_script), 2686)
+            self.assertEqual(w0_a.op_count, 201)
+            self.assertEqual(len(w0_a.script_pubkey), 34)
+            self.assertTrue(w0_a.bech32_address.startswith("bcrt1q"))
+
+            # Sealed vault: 2 on disk (zero plaintext secrets)
+            raw_disk = json.loads(w0_a.vault_file.read_text(encoding="utf-8"))
+            self.assertEqual(raw_disk["vault"], 2)
+            self.assertNotIn("key", raw_disk)
+            self.assertNotIn("scalars", raw_disk)
+
+            # Sign a real SegWit PQSB spend (test_limits=True solves quickly in Python)
+            w1 = q1.derive_vault(1, passphrase)
+            spend = q1.sign_single_use_spend(
+                vault_record=w0_a,
+                funding_txid="11" * 32,
+                funding_vout=0,
+                funding_sats=500_000,
+                outputs=[(497_000, w1.script_pubkey)],
+                passphrase=passphrase,
+                purpose="segwit_unit_test_spend",
+            )
+            self.assertTrue(spend["relay_rules_ok"])
+            self.assertEqual(spend["profile"], PROFILE_SEGWIT_P2WSH_TAGS_V1)
+            self.assertEqual(spend["witness_script_len"], 2686)
+            self.assertEqual(spend["op_count"], 201)
+
+            # Second spend / RBF on same SegWit PQSB vault refused by OtsSpendLedger
+            with self.assertRaises(OtsViolationError):
+                q1.sign_single_use_spend(
+                    vault_record=w0_a,
+                    funding_txid="11" * 32,
+                    funding_vout=0,
+                    funding_sats=500_000,
+                    outputs=[(496_000, w1.script_pubkey)],
+                    passphrase=passphrase,
+                    purpose="segwit_second_spend_rbf",
+                )
+
+            # Relay permits standard public mempool for pqsbw1_ and rejects pqsb1_ in submit_segwit_pqsb_tx
+            broadcasts = []
+            relay = DirectMinerRelay(
+                relay_ledger_path=Path(td) / "relay.json",
+                transport="dry_run",
+                public_broadcast_fn=lambda hx: (broadcasts.append(hx), spend["txid"])[1],
+            )
+            rec = relay.submit_segwit_pqsb_tx(
+                vault_id=w0_a.vault_id,
+                outpoint=spend["outpoint"],
+                txid=spend["txid"],
+                raw_hex=spend["raw_hex"],
+                use_public_mempool=True,
+            )
+            self.assertTrue(rec["public_mempool"])
+            self.assertEqual(rec["route"], "public_mempool")
+            self.assertEqual(len(broadcasts), 1)
+            with self.assertRaises(DirectMinerRelayError):
+                relay.submit_segwit_pqsb_tx(
+                    vault_id="pqsb1_" + "aa" * 32,
+                    outpoint="22" * 32 + ":0",
+                    txid="33" * 32,
+                    raw_hex="02000000",
+                    use_public_mempool=True,
                 )
 
 
