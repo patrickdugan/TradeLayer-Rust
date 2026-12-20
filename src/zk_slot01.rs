@@ -116,7 +116,7 @@ pub fn decode_hex_bytes(text: &str) -> Option<Vec<u8>> {
         .or_else(|| trimmed.strip_prefix("0X"))
         .unwrap_or(trimmed);
     let raw = stripped.as_bytes();
-    if raw.len() % 2 != 0 {
+    if !raw.len().is_multiple_of(2) {
         return None;
     }
     let nibble = |b: u8| match b {
@@ -1419,11 +1419,8 @@ impl Slot01SubprocessVerifier {
 
         // 4. Materialize consensus-authoritative PublicInputsJson (full 32-byte vault_id) into a guarded temp file.
         let pi_json = manifest.to_canonical_public_inputs_json(req, self.chain_id)?;
-        let tmp_pi = TempFileGuard::create(
-            &proof_hash_hex[..12],
-            pi_json.as_bytes(),
-            &self.sidecar_dir,
-        )?;
+        let tmp_pi =
+            TempFileGuard::create(&proof_hash_hex[..12], pi_json.as_bytes(), &self.sidecar_dir)?;
 
         // 5. Spawn isolated `tl-whir-slot01 verify` with `env_clear()` and strict timeout.
         let mut child = Command::new(&self.bin_path)
@@ -1681,10 +1678,7 @@ impl ZkVerifier for MockSlot01Verifier {
         Err(ZkReject::UnsupportedSystem)
     }
 
-    fn verify_slot01(
-        &self,
-        req: &Slot01VerifyRequest,
-    ) -> Result<Vec<Slot01Payout>, Slot01Reject> {
+    fn verify_slot01(&self, req: &Slot01VerifyRequest) -> Result<Vec<Slot01Payout>, Slot01Reject> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let entry = self
             .entries

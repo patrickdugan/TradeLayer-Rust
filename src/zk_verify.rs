@@ -523,6 +523,8 @@ impl ZkActivatePayload {
 /// - `0x26`: `ZkVerifyV1` type-36 activation
 /// - `0x27` (`39`): `ZK_VAULT_CREATE` (Slot 0x01 Keccak-WHIR vault lock, 48 bytes)
 /// - `0x28` (`40`): `ZK_SETTLE` (Slot 0x01 Keccak-WHIR batch settlement, 79 bytes compact / 107 bytes full)
+/// - `0x29` (`41`): `SERVE_ESCROW_CREATE` (Slot 0x02 FlashProve metered serving escrow, 48 bytes)
+/// - `0x2a` (`42`): `SERVE_SETTLE` (Slot 0x02 FlashProve metered batch settlement, 47 bytes compact / 75 bytes full)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ZkNodeFrame {
     Verify(ZkVerifyPayload),
@@ -530,6 +532,8 @@ pub enum ZkNodeFrame {
     Activate(ZkActivatePayload),
     VaultCreate(crate::zk_slot01::ZkVaultCreatePayload),
     Settle(crate::zk_slot01::ZkSettlePayload),
+    ServeEscrowCreate(crate::zk_slot02::ServeEscrowCreatePayload),
+    ServeSettle(crate::zk_slot02::ServeSettlePayload),
 }
 
 impl ZkNodeFrame {
@@ -544,6 +548,8 @@ impl ZkNodeFrame {
                     | ZK_ACTIVATE_FRAME_BYTE
                     | crate::zk_slot01::ZK_VAULT_CREATE_FRAME_BYTE
                     | crate::zk_slot01::ZK_SETTLE_FRAME_BYTE
+                    | crate::zk_slot02::SERVE_ESCROW_CREATE_FRAME_BYTE
+                    | crate::zk_slot02::SERVE_SETTLE_FRAME_BYTE
             )
     }
 
@@ -561,6 +567,13 @@ impl ZkNodeFrame {
             crate::zk_slot01::ZK_SETTLE_FRAME_BYTE => {
                 crate::zk_slot01::ZkSettlePayload::decode_frame(raw).map(Self::Settle)
             }
+            crate::zk_slot02::SERVE_ESCROW_CREATE_FRAME_BYTE => {
+                crate::zk_slot02::ServeEscrowCreatePayload::decode_frame(raw)
+                    .map(Self::ServeEscrowCreate)
+            }
+            crate::zk_slot02::SERVE_SETTLE_FRAME_BYTE => {
+                crate::zk_slot02::ServeSettlePayload::decode_frame(raw).map(Self::ServeSettle)
+            }
             _ => Err(ZkWireError::NotZkFrame),
         }
     }
@@ -572,6 +585,8 @@ impl ZkNodeFrame {
             Self::Activate(p) => p.encode_frame(),
             Self::VaultCreate(p) => p.encode_frame(),
             Self::Settle(p) => p.encode_frame(),
+            Self::ServeEscrowCreate(p) => p.encode_frame(),
+            Self::ServeSettle(p) => p.encode_frame(),
         }
     }
 }
@@ -686,6 +701,15 @@ pub trait ZkVerifier {
     ) -> Result<Vec<crate::zk_slot01::Slot01Payout>, crate::zk_slot01::Slot01Reject> {
         Err(crate::zk_slot01::Slot01Reject::VerifierUnavailable)
     }
+
+    /// Verifies a native Slot 0x02 FlashProve metered serving settlement (`SERVE_SETTLE`) against
+    /// on-chain policy, client-trusted VK/plan, Merkle prompt authorization, and anti-double-billing.
+    fn verify_slot02(
+        &self,
+        _request: &crate::zk_slot02::Slot02VerifyRequest,
+    ) -> Result<crate::zk_slot02::Slot02Settlement, crate::zk_slot02::Slot02Reject> {
+        Err(crate::zk_slot02::Slot02Reject::VerifierUnavailable)
+    }
 }
 
 /// Deterministic test verifier: accepts exactly [`MOCK_PROOF_MAGIC`] under Nova with a nonempty
@@ -746,6 +770,7 @@ pub fn zk_reason_rejected(reason: &ZkRejectReason) -> String {
 pub struct RecordedZkVerifier {
     verdict: RecordedVerdict,
     slot01: RecordedSlot01Verdict,
+    slot02: RecordedSlot02Verdict,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RecordedVerdict {
@@ -760,6 +785,12 @@ enum RecordedVerdict {
 enum RecordedSlot01Verdict {
     Settled(String),
     Reject(crate::zk_slot01::Slot01Reject),
+    NotReached,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RecordedSlot02Verdict {
+    Settled(String),
+    Reject(crate::zk_slot02::Slot02Reject),
     NotReached,
 }
 impl RecordedZkVerifier {
@@ -782,12 +813,28 @@ impl RecordedZkVerifier {
         let slot01 = if reason.starts_with(crate::zk_slot01::ZK_SLOT01_SETTLED_PREFIX) {
             RecordedSlot01Verdict::Settled(reason.to_owned())
         } else if let Some(tag) = reason.strip_prefix(crate::zk_slot01::ZK_SLOT01_REJECTED_PREFIX) {
-            crate::zk_slot01::Slot01Reject::from_tag(tag)
-                .map_or(RecordedSlot01Verdict::NotReached, RecordedSlot01Verdict::Reject)
+            crate::zk_slot01::Slot01Reject::from_tag(tag).map_or(
+                RecordedSlot01Verdict::NotReached,
+                RecordedSlot01Verdict::Reject,
+            )
         } else {
             RecordedSlot01Verdict::NotReached
         };
-        Self { verdict, slot01 }
+        let slot02 = if reason.starts_with(crate::zk_slot02::ZK_SLOT02_SETTLED_PREFIX) {
+            RecordedSlot02Verdict::Settled(reason.to_owned())
+        } else if let Some(tag) = reason.strip_prefix(crate::zk_slot02::ZK_SLOT02_REJECTED_PREFIX) {
+            crate::zk_slot02::Slot02Reject::from_tag(tag).map_or(
+                RecordedSlot02Verdict::NotReached,
+                RecordedSlot02Verdict::Reject,
+            )
+        } else {
+            RecordedSlot02Verdict::NotReached
+        };
+        Self {
+            verdict,
+            slot01,
+            slot02,
+        }
     }
 }
 impl ZkVerifier for RecordedZkVerifier {
@@ -831,6 +878,30 @@ impl ZkVerifier for RecordedZkVerifier {
             }
             RecordedSlot01Verdict::Reject(reject) => Err(*reject),
             RecordedSlot01Verdict::NotReached => Err(Slot01Reject::VerifierUnavailable),
+        }
+    }
+
+    fn verify_slot02(
+        &self,
+        request: &crate::zk_slot02::Slot02VerifyRequest,
+    ) -> Result<crate::zk_slot02::Slot02Settlement, crate::zk_slot02::Slot02Reject> {
+        use crate::zk_slot02::{decode_slot02_settled_reason, Slot02Reject};
+        match &self.slot02 {
+            RecordedSlot02Verdict::Settled(reason) => {
+                let settlement =
+                    decode_slot02_settled_reason(reason).ok_or(Slot02Reject::MalformedManifest)?;
+                if settlement.total_payout > request.escrow_balance {
+                    return Err(Slot02Reject::InsufficientEscrowBalance);
+                }
+                for digest in &settlement.request_digests {
+                    if request.spent_request_hashes.contains(digest) {
+                        return Err(Slot02Reject::RequestAlreadySpent);
+                    }
+                }
+                Ok(settlement)
+            }
+            RecordedSlot02Verdict::Reject(reject) => Err(*reject),
+            RecordedSlot02Verdict::NotReached => Err(Slot02Reject::VerifierUnavailable),
         }
     }
 }

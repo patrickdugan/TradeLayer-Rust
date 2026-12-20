@@ -8,6 +8,7 @@
 
 use crate::ledger::{AccountId, TxId};
 use crate::zk_slot01::ZkSlot01Vault;
+use crate::zk_slot02::ZkSlot02Escrow;
 use crate::zk_verify::{
     StatementReceipt, ZkEffect, ZkFeePolicy, ZkProgram, ZkProgramExt, ZkSystem, ZK_TX_TYPE,
 };
@@ -192,6 +193,12 @@ pub enum RegistryError {
     InvalidZkVaultSlot(u8),
     InvalidZkVaultNonce { expected: u64, got: u64 },
     InsufficientZkVaultBalance,
+    DuplicateZkEscrow,
+    UnknownZkEscrow,
+    InvalidZkEscrowSlot(u8),
+    InvalidZkEscrowNonce { expected: u64, got: u64 },
+    InsufficientZkEscrowBalance,
+    SpentRequestReplay,
 }
 
 impl core::fmt::Display for RegistryError {
@@ -226,6 +233,13 @@ pub struct Registry {
     /// Collision-free 1:1 sequential lookup index: `vault_seq_id (1..=u32::MAX) -> vault_id`.
     zk_slot01_vault_seq_index: BTreeMap<u32, [u8; 32]>,
     next_vault_seq_id: u32,
+    /// Native Slot 0x02 FlashProve metered serving escrows (types 41/42). Empty with
+    /// `next_escrow_seq_id == 1` for chains without Slot 0x02 escrows, preserving byte-identical
+    /// v1..v5 snapshots.
+    zk_slot02_escrows: BTreeMap<[u8; 32], ZkSlot02Escrow>,
+    /// Collision-free 1:1 sequential lookup index: `escrow_seq_id (1..=u32::MAX) -> escrow_id`.
+    zk_slot02_escrow_seq_index: BTreeMap<u32, [u8; 32]>,
+    next_escrow_seq_id: u32,
     next_whitelist_id: u32,
     next_oracle_id: u32,
     processed: BTreeSet<TxId>,
@@ -250,6 +264,9 @@ impl Registry {
             zk_slot01_vaults: BTreeMap::new(),
             zk_slot01_vault_seq_index: BTreeMap::new(),
             next_vault_seq_id: 1,
+            zk_slot02_escrows: BTreeMap::new(),
+            zk_slot02_escrow_seq_index: BTreeMap::new(),
+            next_escrow_seq_id: 1,
             next_whitelist_id: 1,
             next_oracle_id: 1,
             processed: BTreeSet::new(),

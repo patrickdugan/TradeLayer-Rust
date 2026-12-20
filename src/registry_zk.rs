@@ -416,6 +416,11 @@ impl Registry {
                     && v.last_settle_height
                         .is_none_or(|h| h >= v.created_height && h <= latest)
             })
+            && self.zk_slot02_escrows.values().all(|e| {
+                e.created_height <= latest
+                    && e.last_settle_height
+                        .is_none_or(|h| h >= e.created_height && h <= latest)
+            })
     }
 
     // -----------------------------------------------------------------------
@@ -649,9 +654,8 @@ impl Registry {
             if creator.as_str().starts_with('~') {
                 return Err(err("reserved zk slot01 vault creator"));
             }
-            let property_id =
-                PropertyId::try_from(r.u32().map_err(|_| err("zk slot01 property"))?)
-                    .map_err(|_| err("zk slot01 property"))?;
+            let property_id = PropertyId::try_from(r.u32().map_err(|_| err("zk slot01 property"))?)
+                .map_err(|_| err("zk slot01 property"))?;
             let balance = r.u64().map_err(|_| err("zk slot01 balance"))?;
             let nonce = r.u64().map_err(|_| err("zk slot01 nonce"))?;
             let slot_id = r.u8().map_err(|_| err("zk slot01 slot id"))?;
@@ -703,6 +707,331 @@ impl Registry {
             return Err(err("noncanonical next vault seq id"));
         }
         self.next_vault_seq_id = next_vault_seq_id;
+        Ok(())
+    }
+
+    // -----------------------------------------------------------------------
+    // Native Slot 0x02 FlashProve Metered Serving Escrows (Types 41/42)
+    // -----------------------------------------------------------------------
+
+    pub fn zk_slot02_escrow(
+        &self,
+        escrow_id: &[u8; 32],
+    ) -> Option<&crate::zk_slot02::ZkSlot02Escrow> {
+        self.zk_slot02_escrows.get(escrow_id)
+    }
+
+    pub fn zk_slot02_escrow_by_seq_id(
+        &self,
+        seq_id: u32,
+    ) -> Option<&crate::zk_slot02::ZkSlot02Escrow> {
+        if seq_id == 0 {
+            return None;
+        }
+        let id = self.zk_slot02_escrow_seq_index.get(&seq_id)?;
+        self.zk_slot02_escrows.get(id)
+    }
+
+    pub fn next_zk_slot02_escrow_seq_id(&self) -> u32 {
+        self.next_escrow_seq_id
+    }
+
+    pub fn zk_slot02_escrows(&self) -> &BTreeMap<[u8; 32], crate::zk_slot02::ZkSlot02Escrow> {
+        &self.zk_slot02_escrows
+    }
+
+    pub fn zk_slot02_escrow_count(&self) -> usize {
+        self.zk_slot02_escrows.len()
+    }
+
+    pub fn resolve_zk_slot02_escrow(
+        &self,
+        reference: &crate::zk_slot02::EscrowIdRef,
+    ) -> Option<&crate::zk_slot02::ZkSlot02Escrow> {
+        use crate::zk_slot02::EscrowIdRef;
+        match reference {
+            EscrowIdRef::SeqId(seq_id) => self.zk_slot02_escrow_by_seq_id(*seq_id),
+            EscrowIdRef::Full(id) => self.zk_slot02_escrows.get(id),
+        }
+    }
+
+    pub(crate) fn zk_slot02_index_consistent(&self) -> bool {
+        if self.next_escrow_seq_id == 0
+            || self.zk_slot02_escrow_seq_index.len() != self.zk_slot02_escrows.len()
+        {
+            return false;
+        }
+        let max_seq = self
+            .zk_slot02_escrow_seq_index
+            .keys()
+            .next_back()
+            .copied()
+            .unwrap_or(0);
+        if self.next_escrow_seq_id <= max_seq {
+            return false;
+        }
+        self.zk_slot02_escrows.iter().all(|(eid, e)| {
+            e.seq_id != 0
+                && e.seq_id < self.next_escrow_seq_id
+                && e.escrow_id == *eid
+                && self.zk_slot02_escrow_seq_index.get(&e.seq_id) == Some(eid)
+        })
+    }
+
+    pub(crate) fn record_zk_slot02_escrow_create(
+        &mut self,
+        txid: TxId,
+        height: u64,
+        mut escrow: crate::zk_slot02::ZkSlot02Escrow,
+    ) -> Result<u32, RegistryError> {
+        if self.zk_fee.is_none() {
+            return Err(RegistryError::ZkVerifyDisabled);
+        }
+        if height == 0 {
+            return Err(RegistryError::InvalidHeight);
+        }
+        if self.last_height.is_some_and(|prior| height < prior) {
+            return Err(RegistryError::HeightRegression);
+        }
+        if self.processed.contains(&txid) {
+            return Err(RegistryError::Replay(txid));
+        }
+        if escrow.slot_id != crate::zk_slot02::SLOT02_ID {
+            return Err(RegistryError::InvalidZkEscrowSlot(escrow.slot_id));
+        }
+        if escrow.creator.as_str().starts_with('~')
+            || escrow.balance == 0
+            || escrow.nonce != 0
+            || escrow.total_tokens_served != 0
+            || !escrow.spent_request_hashes.is_empty()
+            || escrow.created_height != height
+            || escrow.last_settle_height.is_some()
+        {
+            return Err(RegistryError::InvalidField("zk slot02 escrow"));
+        }
+        if self.zk_slot02_escrows.contains_key(&escrow.escrow_id) {
+            return Err(RegistryError::DuplicateZkEscrow);
+        }
+        if self.zk_slot02_escrows.len() >= crate::zk_slot02::MAX_SLOT02_ESCROWS {
+            return Err(RegistryError::ZkRegistryFull);
+        }
+        let seq_id = self.next_escrow_seq_id;
+        if seq_id == 0 {
+            return Err(RegistryError::IdExhausted);
+        }
+        let next_seq = seq_id.checked_add(1).ok_or(RegistryError::IdExhausted)?;
+        if self.zk_slot02_escrow_seq_index.contains_key(&seq_id) {
+            return Err(RegistryError::DuplicateZkEscrow);
+        }
+        escrow.seq_id = seq_id;
+        let escrow_id = escrow.escrow_id;
+        self.processed.insert(txid);
+        self.last_height = Some(height);
+        self.next_escrow_seq_id = next_seq;
+        self.zk_slot02_escrow_seq_index.insert(seq_id, escrow_id);
+        self.zk_slot02_escrows.insert(escrow_id, escrow);
+        Ok(seq_id)
+    }
+
+    pub(crate) fn record_zk_slot02_escrow_settle(
+        &mut self,
+        txid: TxId,
+        height: u64,
+        escrow_id: [u8; 32],
+        nonce: u64,
+        settlement: &crate::zk_slot02::Slot02Settlement,
+    ) -> Result<(), RegistryError> {
+        let verified_reply_tokens = settlement.verified_reply_tokens;
+        let total_payout = settlement.total_payout;
+        let request_digests = &settlement.request_digests;
+        if self.zk_fee.is_none() {
+            return Err(RegistryError::ZkVerifyDisabled);
+        }
+        if height == 0 {
+            return Err(RegistryError::InvalidHeight);
+        }
+        if self.last_height.is_some_and(|prior| height < prior) {
+            return Err(RegistryError::HeightRegression);
+        }
+        if self.processed.contains(&txid) {
+            return Err(RegistryError::Replay(txid));
+        }
+        if verified_reply_tokens == 0 || total_payout == 0 || request_digests.is_empty() {
+            return Err(RegistryError::InvalidField("zk slot02 settle"));
+        }
+        let escrow = self
+            .zk_slot02_escrows
+            .get_mut(&escrow_id)
+            .ok_or(RegistryError::UnknownZkEscrow)?;
+        if escrow.slot_id != crate::zk_slot02::SLOT02_ID {
+            return Err(RegistryError::InvalidZkEscrowSlot(escrow.slot_id));
+        }
+        let expected_nonce = escrow
+            .nonce
+            .checked_add(1)
+            .ok_or(RegistryError::IdExhausted)?;
+        if nonce != expected_nonce {
+            return Err(RegistryError::InvalidZkEscrowNonce {
+                expected: expected_nonce,
+                got: nonce,
+            });
+        }
+        let remaining = escrow
+            .balance
+            .checked_sub(total_payout)
+            .ok_or(RegistryError::InsufficientZkEscrowBalance)?;
+        let next_tokens = escrow
+            .total_tokens_served
+            .checked_add(verified_reply_tokens)
+            .ok_or(RegistryError::IdExhausted)?;
+        if height < escrow.created_height {
+            return Err(RegistryError::HeightRegression);
+        }
+        if escrow
+            .spent_request_hashes
+            .len()
+            .saturating_add(request_digests.len())
+            > crate::zk_slot02::MAX_SLOT02_SPENT_REQUESTS_PER_ESCROW
+        {
+            return Err(RegistryError::ZkRegistryFull);
+        }
+        let mut seen_new = BTreeSet::new();
+        for &d in request_digests {
+            if escrow.spent_request_hashes.contains(&d) || !seen_new.insert(d) {
+                return Err(RegistryError::SpentRequestReplay);
+            }
+        }
+        escrow.balance = remaining;
+        escrow.nonce = nonce;
+        escrow.total_tokens_served = next_tokens;
+        escrow.spent_request_hashes.extend(seen_new);
+        escrow.last_settle_height = Some(height);
+        self.processed.insert(txid);
+        self.last_height = Some(height);
+        Ok(())
+    }
+
+    pub(super) fn put_slot02_escrows(
+        &self,
+        out: &mut Vec<u8>,
+    ) -> Result<(), RegistrySnapshotError> {
+        out.extend_from_slice(&self.next_escrow_seq_id.to_be_bytes());
+        put_u32(out, self.zk_slot02_escrows.len())?;
+        for e in self.zk_slot02_escrows.values() {
+            out.extend_from_slice(&e.seq_id.to_be_bytes());
+            out.extend_from_slice(&e.escrow_id);
+            put_account(out, &e.creator)?;
+            out.extend_from_slice(&e.property_id.get().to_be_bytes());
+            out.extend_from_slice(&e.balance.to_be_bytes());
+            out.extend_from_slice(&e.nonce.to_be_bytes());
+            out.push(e.slot_id);
+            out.extend_from_slice(&e.policy_hash);
+            out.extend_from_slice(&e.total_tokens_served.to_be_bytes());
+            put_u32(out, e.spent_request_hashes.len())?;
+            for d in &e.spent_request_hashes {
+                out.extend_from_slice(d);
+            }
+            out.extend_from_slice(&e.created_height.to_be_bytes());
+            put_optional_height(out, e.last_settle_height);
+        }
+        Ok(())
+    }
+
+    pub(super) fn read_slot02_escrows(
+        &mut self,
+        r: &mut Cursor<'_>,
+    ) -> Result<(), RegistrySnapshotError> {
+        let next_escrow_seq_id = r.u32().map_err(|_| err("zk slot02 next seq id"))?;
+        if next_escrow_seq_id == 0 {
+            return Err(err("zero next escrow seq id"));
+        }
+        let count = read_count(r)?;
+        if count > crate::zk_slot02::MAX_SLOT02_ESCROWS || (count == 0 && next_escrow_seq_id == 1) {
+            return Err(err("zk slot02 escrow count"));
+        }
+        let mut last_id: Option<[u8; 32]> = None;
+        for _ in 0..count {
+            let seq_id = r.u32().map_err(|_| err("zk slot02 seq id"))?;
+            if seq_id == 0 || seq_id >= next_escrow_seq_id {
+                return Err(err("invalid zk slot02 seq id"));
+            }
+            let escrow_id = r.fixed::<32>().map_err(|_| err("zk slot02 escrow id"))?;
+            if last_id.is_some_and(|prior| prior >= escrow_id) {
+                return Err(err("noncanonical zk slot02 escrows"));
+            }
+            let creator = read_account(r)?;
+            if creator.as_str().starts_with('~') {
+                return Err(err("reserved zk slot02 escrow creator"));
+            }
+            let property_id = PropertyId::try_from(r.u32().map_err(|_| err("zk slot02 property"))?)
+                .map_err(|_| err("zk slot02 property"))?;
+            let balance = r.u64().map_err(|_| err("zk slot02 balance"))?;
+            let nonce = r.u64().map_err(|_| err("zk slot02 nonce"))?;
+            let slot_id = r.u8().map_err(|_| err("zk slot02 slot id"))?;
+            if slot_id != crate::zk_slot02::SLOT02_ID {
+                return Err(err("invalid zk slot02 slot id"));
+            }
+            let policy_hash = r.fixed::<32>().map_err(|_| err("zk slot02 policy hash"))?;
+            let total_tokens_served = r.u64().map_err(|_| err("zk slot02 total tokens"))?;
+            let spent_count = read_count(r)?;
+            if spent_count > crate::zk_slot02::MAX_SLOT02_SPENT_REQUESTS_PER_ESCROW {
+                return Err(err("zk slot02 spent count"));
+            }
+            let mut spent_request_hashes = BTreeSet::new();
+            for _ in 0..spent_count {
+                let d = r.fixed::<32>().map_err(|_| err("zk slot02 spent digest"))?;
+                if spent_request_hashes.last().is_some_and(|prior| prior >= &d) {
+                    return Err(err("noncanonical zk slot02 spent digests"));
+                }
+                spent_request_hashes.insert(d);
+            }
+            let created_height = r.u64().map_err(|_| err("zk slot02 created height"))?;
+            let last_settle_height = read_optional_height(r)?;
+            if created_height == 0
+                || (nonce > 0) != last_settle_height.is_some()
+                || (nonce == 0 && (total_tokens_served > 0 || !spent_request_hashes.is_empty()))
+                || last_settle_height.is_some_and(|h| h < created_height)
+            {
+                return Err(err("invalid zk slot02 escrow history"));
+            }
+            if self
+                .zk_slot02_escrow_seq_index
+                .insert(seq_id, escrow_id)
+                .is_some()
+            {
+                return Err(err("duplicate zk slot02 seq id"));
+            }
+            self.zk_slot02_escrows.insert(
+                escrow_id,
+                crate::zk_slot02::ZkSlot02Escrow {
+                    seq_id,
+                    escrow_id,
+                    creator,
+                    property_id,
+                    balance,
+                    nonce,
+                    slot_id,
+                    policy_hash,
+                    total_tokens_served,
+                    spent_request_hashes,
+                    created_height,
+                    last_settle_height,
+                },
+            );
+            last_id = Some(escrow_id);
+        }
+        let max_seq = self
+            .zk_slot02_escrow_seq_index
+            .keys()
+            .next_back()
+            .copied()
+            .unwrap_or(0);
+        if next_escrow_seq_id <= max_seq
+            || self.zk_slot02_escrow_seq_index.len() != self.zk_slot02_escrows.len()
+        {
+            return Err(err("noncanonical next escrow seq id"));
+        }
+        self.next_escrow_seq_id = next_escrow_seq_id;
         Ok(())
     }
 }

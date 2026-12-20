@@ -167,6 +167,34 @@ impl EconomicBlockStage {
                         false,
                     ),
                 }),
+            ZkNodeFrame::ServeEscrowCreate(payload) => {
+                let vout = extract_zk_carrier_vout(&tx.reference);
+                joint
+                    .apply_zk_slot02_escrow_create_for_economic_unverified(
+                        height, tx.txid, vout, actor, &payload,
+                    )
+                    .map(|escrow_id| {
+                        (
+                            SourceDisposition::Applied,
+                            crate::zk_slot02::slot02_reason_escrow_created(&escrow_id),
+                            true,
+                        )
+                    })
+            }
+            ZkNodeFrame::ServeSettle(payload) => joint
+                .apply_zk_slot02_settle_for_economic_unverified(height, tx.txid, &payload, verifier)
+                .map(|outcome| match outcome {
+                    Ok(settlement) => {
+                        let reason = crate::zk_slot02::encode_slot02_settled_reason(&settlement)
+                            .expect("validated before commit");
+                        (SourceDisposition::Applied, reason, true)
+                    }
+                    Err(reject) => (
+                        SourceDisposition::EconomicRejected,
+                        crate::zk_slot02::slot02_reason_rejected(reject),
+                        false,
+                    ),
+                }),
         };
         match applied {
             Ok((disposition, reason, commit)) => {

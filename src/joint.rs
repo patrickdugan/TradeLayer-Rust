@@ -671,8 +671,10 @@ impl JointProtocolState {
         txid: TxId,
         payload: &crate::zk_slot01::ZkSettlePayload,
         verifier: &dyn ZkVerifier,
-    ) -> Result<Result<Vec<crate::zk_slot01::Slot01Payout>, crate::zk_slot01::Slot01Reject>, JointError>
-    {
+    ) -> Result<
+        Result<Vec<crate::zk_slot01::Slot01Payout>, crate::zk_slot01::Slot01Reject>,
+        JointError,
+    > {
         use crate::zk_slot01::{
             canonical_sort_payouts, checked_payout_total, compute_payout_commitment,
             encode_settled_reason, vault_escrow_account, Slot01Reject, Slot01VerifyRequest,
@@ -783,6 +785,235 @@ impl JointProtocolState {
         Ok(Ok(payouts))
     }
 
+    /// Applies one `SERVE_ESCROW_CREATE` (type 41, Slot 0x02) transaction on the economic owner's
+    /// staged block. Locks `payload.amount` of `payload.property_id` from `actor` into synthetic
+    /// escrow `~zke:<escrow_id_hex>`, assigns collision-free `escrow_seq_id`, and binds `policy_hash`.
+    pub(crate) fn apply_zk_slot02_escrow_create_for_economic_unverified(
+        &mut self,
+        height: u64,
+        txid: TxId,
+        vout: u32,
+        actor: AccountId,
+        payload: &crate::zk_slot02::ServeEscrowCreatePayload,
+    ) -> Result<[u8; 32], JointError> {
+        use crate::zk_slot02::{derive_escrow_id, escrow_account, ZkSlot02Escrow, SLOT02_ID};
+        self.check_economic_pending_height(height)?;
+        self.check_new_input_unverified(height, txid)?;
+        if self.registry.zk_policy().is_none() {
+            return Err(JointError::Registry(RegistryError::ZkVerifyDisabled));
+        }
+        if payload.slot_id != SLOT02_ID {
+            return Err(JointError::Registry(RegistryError::InvalidZkEscrowSlot(
+                payload.slot_id,
+            )));
+        }
+        if payload.amount == 0 {
+            return Err(JointError::Registry(RegistryError::InvalidField(
+                "zk slot02 amount",
+            )));
+        }
+        if actor.as_str().starts_with('~') {
+            return Err(JointError::Spot(SpotError::ReservedAccount));
+        }
+        let escrow_id = derive_escrow_id(txid, vout, &actor, payload.property_id);
+        let escrow_acc = escrow_account(&escrow_id).map_err(SpotError::Ledger)?;
+
+        let mut preimage = b"TradeLayer/ZkSlot02EscrowLock/v1/".to_vec();
+        preimage.extend_from_slice(&txid.as_bytes());
+        let lock_txid = TxId::from_bytes(crate::hash256::sha256(&preimage));
+        if lock_txid == txid || self.global_input_ids.contains(&lock_txid) {
+            return Err(JointError::Replay(lock_txid));
+        }
+        if self
+            .global_input_ids
+            .len()
+            .saturating_add(self.system_epoch_ids.len())
+            .saturating_add(2)
+            > MAX_JOINT_REPLAY_MARKERS
+        {
+            return Err(JointError::ReplayLimit);
+        }
+
+        let mut staged = self.clone();
+        staged.spot.apply_zk_slot02_escrow_transfer_unverified(
+            lock_txid,
+            payload.property_id,
+            actor.clone(),
+            escrow_acc,
+            u128::from(payload.amount),
+        )?;
+        staged.registry.record_zk_slot02_escrow_create(
+            txid,
+            height,
+            ZkSlot02Escrow {
+                seq_id: 0,
+                escrow_id,
+                creator: actor,
+                property_id: payload.property_id,
+                balance: payload.amount,
+                nonce: 0,
+                slot_id: payload.slot_id,
+                policy_hash: payload.policy_hash,
+                total_tokens_served: 0,
+                spent_request_hashes: BTreeSet::new(),
+                created_height: height,
+                last_settle_height: None,
+            },
+        )?;
+        staged.ledger_input_ids.insert(lock_txid);
+        staged.global_input_ids.insert(lock_txid);
+        staged.global_input_ids.insert(txid);
+        staged.economic_pending_height = Some(height);
+        *self = staged;
+        Ok(escrow_id)
+    }
+
+    /// Applies one `SERVE_SETTLE` (type 42, Slot 0x02) transaction on the economic owner's staged
+    /// block. Validates escrow existence, slot 0x02, monotonic `nonce == escrow.nonce + 1`,
+    /// sidecar policy + bundle digests, Merkle prompt authorization, anti-double-billing, and
+    /// `verifier.verify_slot02`. Any failure leaves `self` completely untouched (deterministic no-op).
+    pub(crate) fn apply_zk_slot02_settle_for_economic_unverified(
+        &mut self,
+        height: u64,
+        txid: TxId,
+        payload: &crate::zk_slot02::ServeSettlePayload,
+        verifier: &dyn ZkVerifier,
+    ) -> Result<
+        Result<crate::zk_slot02::Slot02Settlement, crate::zk_slot02::Slot02Reject>,
+        JointError,
+    > {
+        use crate::zk_slot02::{
+            encode_slot02_settled_reason, escrow_account, Slot02Reject, Slot02VerifyRequest,
+            SLOT02_ID,
+        };
+        self.check_economic_pending_height(height)?;
+        self.check_new_input_unverified(height, txid)?;
+        if self.registry.zk_policy().is_none() {
+            return Err(JointError::Registry(RegistryError::ZkVerifyDisabled));
+        }
+        let escrow = self
+            .registry
+            .resolve_zk_slot02_escrow(&payload.escrow_id)
+            .ok_or(JointError::Registry(RegistryError::UnknownZkEscrow))?
+            .clone();
+        if escrow.slot_id != SLOT02_ID {
+            return Err(JointError::Registry(RegistryError::InvalidZkEscrowSlot(
+                escrow.slot_id,
+            )));
+        }
+        let expected_nonce = escrow
+            .nonce
+            .checked_add(1)
+            .ok_or(JointError::Registry(RegistryError::IdExhausted))?;
+        if payload.nonce != expected_nonce {
+            return Err(JointError::Registry(RegistryError::InvalidZkEscrowNonce {
+                expected: expected_nonce,
+                got: payload.nonce,
+            }));
+        }
+        if escrow.balance == 0 {
+            return Err(JointError::Registry(
+                RegistryError::InsufficientZkEscrowBalance,
+            ));
+        }
+
+        let request = Slot02VerifyRequest {
+            escrow_seq_id: escrow.seq_id,
+            escrow_id: escrow.escrow_id,
+            property_id: escrow.property_id,
+            escrow_balance: escrow.balance,
+            nonce: payload.nonce,
+            policy_hash: escrow.policy_hash,
+            bundle_hash: payload.bundle_hash,
+            spent_request_hashes: escrow.spent_request_hashes.clone(),
+        };
+        let settlement = match verifier.verify_slot02(&request) {
+            Ok(s) => s,
+            Err(reject) => return Ok(Err(reject)),
+        };
+
+        // Defense-in-depth consensus re-checks of verifier-returned payouts & request digests.
+        if settlement.verified_reply_tokens == 0
+            || settlement.total_payout == 0
+            || settlement.payouts.is_empty()
+            || settlement.request_digests.is_empty()
+        {
+            return Ok(Err(Slot02Reject::ZeroVerifiedTokens));
+        }
+        if settlement.total_payout > escrow.balance {
+            return Ok(Err(Slot02Reject::InsufficientEscrowBalance));
+        }
+        let mut payout_sum = 0u64;
+        for leg in &settlement.payouts {
+            if leg.amount == 0 || leg.address.as_str().starts_with('~') {
+                return Ok(Err(Slot02Reject::InvalidPayoutAddress));
+            }
+            let Some(next) = payout_sum.checked_add(leg.amount) else {
+                return Ok(Err(Slot02Reject::PayoutOverflow));
+            };
+            payout_sum = next;
+        }
+        if payout_sum != settlement.total_payout {
+            return Ok(Err(Slot02Reject::PayoutOverflow));
+        }
+        let mut seen_req = BTreeSet::new();
+        for &d in &settlement.request_digests {
+            if escrow.spent_request_hashes.contains(&d) {
+                return Ok(Err(Slot02Reject::RequestAlreadySpent));
+            }
+            if !seen_req.insert(d) {
+                return Ok(Err(Slot02Reject::DuplicateRequestInBatch));
+            }
+        }
+        if let Err(reject) = encode_slot02_settled_reason(&settlement) {
+            return Ok(Err(reject));
+        }
+
+        if self
+            .global_input_ids
+            .len()
+            .saturating_add(self.system_epoch_ids.len())
+            .saturating_add(settlement.payouts.len())
+            .saturating_add(1)
+            > MAX_JOINT_REPLAY_MARKERS
+        {
+            return Err(JointError::ReplayLimit);
+        }
+
+        let escrow_acc = escrow_account(&escrow.escrow_id).map_err(SpotError::Ledger)?;
+        let mut staged = self.clone();
+        for (idx, leg) in settlement.payouts.iter().enumerate() {
+            let leg_idx = u32::try_from(idx).map_err(|_| JointError::ReplayLimit)?;
+            let mut preimage = b"TradeLayer/ZkSlot02SettleLeg/v1/".to_vec();
+            preimage.extend_from_slice(&txid.as_bytes());
+            preimage.extend_from_slice(&leg_idx.to_be_bytes());
+            let leg_txid = TxId::from_bytes(crate::hash256::sha256(&preimage));
+            if leg_txid == txid || staged.global_input_ids.contains(&leg_txid) {
+                return Err(JointError::Replay(leg_txid));
+            }
+            staged.spot.apply_zk_slot02_escrow_transfer_unverified(
+                leg_txid,
+                escrow.property_id,
+                escrow_acc.clone(),
+                leg.address.clone(),
+                u128::from(leg.amount),
+            )?;
+            staged.ledger_input_ids.insert(leg_txid);
+            staged.global_input_ids.insert(leg_txid);
+        }
+        staged.registry.record_zk_slot02_escrow_settle(
+            txid,
+            height,
+            escrow.escrow_id,
+            payload.nonce,
+            &settlement,
+        )?;
+        staged.global_input_ids.insert(txid);
+        staged.economic_pending_height = Some(height);
+        *self = staged;
+        Ok(Ok(settlement))
+    }
+
     /// End-of-block queue matching spends the exact same ledger balances
     /// touched by preceding ordinary token operations in the block.
     pub(crate) fn finalize_block_unverified(&mut self, height: u64) -> Result<(), JointError> {
@@ -891,6 +1122,36 @@ impl JointProtocolState {
                 }
             }
             if !expected_zkv.is_empty() {
+                return Err(JointError::InconsistentComponents);
+            }
+        }
+        {
+            if !self.registry.zk_slot02_index_consistent() {
+                return Err(JointError::InconsistentComponents);
+            }
+            // Reconcile every ~zke:<escrow_id_hex> ledger escrow 1:1 against Registry Slot 0x02 escrows.
+            let mut expected_zke = std::collections::BTreeMap::new();
+            for escrow in self.registry.zk_slot02_escrows().values() {
+                if escrow.balance > 0 {
+                    let acc = crate::zk_slot02::escrow_account(&escrow.escrow_id)
+                        .map_err(|_| JointError::InconsistentComponents)?;
+                    if expected_zke
+                        .insert((escrow.property_id, acc), u128::from(escrow.balance))
+                        .is_some()
+                    {
+                        return Err(JointError::InconsistentComponents);
+                    }
+                }
+            }
+            for (property, account, atoms) in self
+                .ledger()
+                .balances_with_account_prefix(crate::zk_slot02::ZK_ESCROW_ACCOUNT_PREFIX)
+            {
+                if expected_zke.remove(&(property, account)) != Some(atoms) {
+                    return Err(JointError::InconsistentComponents);
+                }
+            }
+            if !expected_zke.is_empty() {
                 return Err(JointError::InconsistentComponents);
             }
         }

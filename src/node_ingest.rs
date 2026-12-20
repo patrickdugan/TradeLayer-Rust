@@ -356,7 +356,10 @@ fn zk_transaction(
     }
     let decoded = ZkNodeFrame::decode(frame).ok()?;
     let reference = match decoded {
-        ZkNodeFrame::VaultCreate(_) | ZkNodeFrame::Settle(_) => {
+        ZkNodeFrame::VaultCreate(_)
+        | ZkNodeFrame::Settle(_)
+        | ZkNodeFrame::ServeEscrowCreate(_)
+        | ZkNodeFrame::ServeSettle(_) => {
             SourceValue::Object(vec![("vout".to_owned(), number(vout as f64))])
         }
         ZkNodeFrame::Verify(_) | ZkNodeFrame::Register(_) | ZkNodeFrame::Activate(_) => {

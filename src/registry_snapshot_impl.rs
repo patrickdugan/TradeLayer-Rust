@@ -13,6 +13,9 @@ const REGISTRY_MAGIC_ZK_EXT: &[u8; 5] = b"TLRG\x03";
 /// Persists `next_vault_seq_id` and each vault's sequential `seq_id`. Earlier v1/v2/v3 bytes stay
 /// byte-identical when `zk_slot01_vaults.is_empty() && next_vault_seq_id == 1`.
 const REGISTRY_MAGIC_ZK_SLOT01: &[u8; 5] = b"TLRG\x05";
+/// Written only when one or more Slot 0x02 FlashProve serving escrows exist or
+/// `next_escrow_seq_id != 1`. Preserves byte-identical v1/v2/v3/v5 bytes otherwise.
+const REGISTRY_MAGIC_ZK_SLOT02: &[u8; 5] = b"TLRG\x06";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RegistrySnapshotError {
@@ -158,8 +161,11 @@ impl Registry {
 
     pub fn snapshot_bytes(&self) -> Result<Vec<u8>, RegistrySnapshotError> {
         let has_slot01 = !self.zk_slot01_vaults.is_empty() || self.next_vault_seq_id != 1;
+        let has_slot02 = !self.zk_slot02_escrows.is_empty() || self.next_escrow_seq_id != 1;
         let zk_extended = self.zk_fee.is_some() && self.zk_extended();
-        let mut out = if has_slot01 {
+        let mut out = if has_slot02 {
+            REGISTRY_MAGIC_ZK_SLOT02.to_vec()
+        } else if has_slot01 {
             REGISTRY_MAGIC_ZK_SLOT01.to_vec()
         } else if zk_extended {
             REGISTRY_MAGIC_ZK_EXT.to_vec()
@@ -215,7 +221,21 @@ impl Registry {
         for id in &self.processed {
             out.extend_from_slice(&id.as_bytes());
         }
-        if has_slot01 {
+        if has_slot02 {
+            if self.zk_fee.is_some() {
+                out.push(1);
+                self.put_zk_section(&mut out, true)?;
+            } else {
+                out.push(0);
+            }
+            if has_slot01 {
+                out.push(1);
+                self.put_slot01_vaults(&mut out)?;
+            } else {
+                out.push(0);
+            }
+            self.put_slot02_escrows(&mut out)?;
+        } else if has_slot01 {
             if self.zk_fee.is_some() {
                 out.push(1);
                 self.put_zk_section(&mut out, true)?;
@@ -240,14 +260,16 @@ impl Registry {
         let magic = r
             .fixed::<5>()
             .map_err(|_| err("registry magic truncated"))?;
-        let (zk, zk_extended, has_slot01) = if magic == *REGISTRY_MAGIC_ZK_SLOT01 {
-            (false, false, true)
+        let (zk, zk_extended, has_slot01, has_slot02) = if magic == *REGISTRY_MAGIC_ZK_SLOT02 {
+            (false, false, false, true)
+        } else if magic == *REGISTRY_MAGIC_ZK_SLOT01 {
+            (false, false, true, false)
         } else if magic == *REGISTRY_MAGIC_ZK_EXT {
-            (true, true, false)
+            (true, true, false, false)
         } else if magic == *REGISTRY_MAGIC_ZK {
-            (true, false, false)
+            (true, false, false, false)
         } else if magic == *REGISTRY_MAGIC {
-            (false, false, false)
+            (false, false, false, false)
         } else {
             return Err(err("wrong registry magic"));
         };
@@ -340,7 +362,15 @@ impl Registry {
                 return Err(err("duplicate processed id"));
             }
         }
-        if has_slot01 {
+        if has_slot02 {
+            if read_flag(&mut r)? {
+                state.read_zk_section(&mut r, true)?;
+            }
+            if read_flag(&mut r)? {
+                state.read_slot01_vaults(&mut r)?;
+            }
+            state.read_slot02_escrows(&mut r)?;
+        } else if has_slot01 {
             if read_flag(&mut r)? {
                 state.read_zk_section(&mut r, true)?;
             }

@@ -156,6 +156,7 @@ pub mod zk_batch; // zkTL/Cairo claim inspection; no proof verification or mutat
 pub mod zk_deposit; // M16 deposit attestation parser and replay set (off-consensus; docs/ZK_DEPOSIT_PROOFS.md).
 pub mod zk_nova; // Zero-dependency verifier for nova-snark 0.76 CompressedSNARK (Pallas/Vesta, Spartan ppsnark + IPA).
 pub mod zk_slot01; // Native Slot 0x01 Keccak-WHIR settlement vaults (types 39/40: ZK_VAULT_CREATE & ZK_SETTLE).
+pub mod zk_slot02; // Native Slot 0x02 FlashProve metered model serving escrows (types 41/42: SERVE_ESCROW_CREATE & SERVE_SETTLE).
 pub mod zk_verify; // In-protocol ZK verification phase 1 (ZkVerifyV1): type 36, program registry, receipts.
 
 /// Highest transaction type dispatched by the historical JavaScript

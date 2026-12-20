@@ -1,0 +1,82 @@
+{
+  "schema": "tl-flashprove-slot02-manifest-v1",
+  "slot_id": 2,
+  "slot_name": "FlashProveMeteredServe",
+  "tx_types": {
+    "SERVE_ESCROW_CREATE": {
+      "type_id": 41,
+      "frame_byte": "0x29",
+      "frame_len_bytes": 48,
+      "layout": "\"tl\"(2) || 0x29(1) || property_id(4 BE) || amount(8 BE) || slot_id(1 == 0x02) || policy_hash(32)"
+    },
+    "SERVE_SETTLE": {
+      "type_id": 42,
+      "frame_byte": "0x2a",
+      "compact_frame_len_bytes": 47,
+      "full_frame_len_bytes": 75,
+      "compact_layout": "\"tl\"(2) || 0x2a(1) || escrow_seq_id(4 BE) || nonce(8 BE) || bundle_hash(32)",
+      "full_layout": "\"tl\"(2) || 0x2a(1) || escrow_id(32) || nonce(8 BE) || bundle_hash(32)"
+    }
+  },
+  "upstream": {
+    "repository": "https://github.com/anthropics/FlashProve",
+    "branch": "main",
+    "commit": "c0b901329435f3060a9b98720529ef1d5575ae69",
+    "release_date": "2026-12-18",
+    "version": "0.20.0",
+    "hash_primitive": "BLAKE2b-512 (RFC 7693, first 32 bytes; tagged H(x; 9) appends 0x09 on even length or 0x00 0x89 on odd length)",
+    "rust_toolchain_pin": "nightly-2026-02-27",
+    "build_commands": [
+      "sh build.sh road proved",
+      "sh build.sh verifier"
+    ],
+    "fv_sources_hash": "e53536e0349fe977feb68fba141edd2a6151630332629f05fcb509689ed36efb",
+    "sums_verified_binaries_linux_x86_64_v4": {
+      "proved/out/fv": "04d74cf7e9397f9060bf26be84e6af8be22f0d3b30f1dc5701f564df007fd465",
+      "client/target/release/road": "b6dbc4f94e8a0544c9482f6039e735116c6616cd244cc62b3dc367461823888c",
+      "verifier/target/release/verifier": "d7c08a79691a83c9341c73d357cea71649191910cbb04fed505e16112269aec5"
+    }
+  },
+  "commitments_schema": {
+    "canonical_json_keys": {
+      "model": "64 lowercase hex (alias: weights) - BLAKE2b model weights commitment ID",
+      "vk": "64 lowercase hex (alias: kit) - FlashProve record.folder_sum(vk_kit_dir)",
+      "safeguards": "optional 64 lowercase hex (alias: safeguard) - BLAKE2b safeguard commitment ID",
+      "plan": "optional 64 lowercase hex - BLAKE2b-512[:32] of lowered proved/out/<program>/plan (otherwise pinned via trusted programs.sums)"
+    },
+    "trust_boundary": "TradeLayer NEVER trusts provider-supplied VK, plan, or COMMITMENTS. policy.json is committed on-chain by policy_hash = sha256(canonical_policy_json), VK directory folder_sum is recomputed in pure Rust from client-controlled TRUSTED_VK_ROOT, lowered plan files come from client-controlled TRUSTED_PLANS_DIR, and proved/out/fv is spawned with Command::env_clear() and zero access to model weights."
+  },
+  "fv_cli_interface": {
+    "command": "fv verify <TRUSTED_PLAN_DIR> plan=<64-hex> spec=<TRUSTED_VK_DIR/spec> [toy=yes] id=<MODEL_HEX> gid=<SAFEGUARDS_HEX> weights=<BUNDLE/keep/weights.proof> names=<BUNDLE/keep/weights.names> gweights=<BUNDLE/keep/safeguard.proof> gnames=<BUNDLE/keep/safeguard.names> batch=<BUNDLE/proof> [packed=<BUNDLE/layout>] receipts=<BUNDLE/receipts> requests=<CONSTRUCTED_REQUESTS_JSONL>",
+    "exit_codes": {
+      "production": {
+        "0": "All proofs accepted and every request passed",
+        "1": "NO: cryptographic proof, commitment, or transcript rejection",
+        "2": "Proofs accepted, but one or more replies did NOT pass client rules",
+        "3": "NO VERDICT: missing file, wrong plan/spec, or malformed invocation"
+      },
+      "regtest_toy_only": {
+        "4": "Toy plan: all proofs accepted and every request passed (FORBIDDEN on Mainnet)",
+        "5": "Toy plan: proofs accepted, reply did NOT pass",
+        "1": "NO: cryptographic proof, commitment, or transcript rejection",
+        "3": "NO VERDICT"
+      }
+    },
+    "stdout_per_request_format": "slot <u32>: YES, m <reply_tokens>, G <u64>, K <u64>, E <0|1>, passed|NOT PASSED, bits <u64>",
+    "stdout_summary_format": "YES: <N> clients, of which <P> passed, and <V> slots without texts..."
+  },
+  "stored_example_reference": {
+    "program": "a768f90d7e54447d76ca2cb218faa63f6e8ec1365c93c9f208c85f4b754ff096",
+    "plan": "61598a72a6b229eff0b5fc5332385fcee0fac8e9a4962eebda24eeb8cdd0501a",
+    "vk": "e1cc316e2f3bf59ed2d7d1f617f8a2ff2c6f917156bbe2f7b6e7832031e8bf9e",
+    "model": "47f8ddcd5d4fec83fe0179cac82f5b2f11efdd228891264f368da990545f861a",
+    "safeguards": "3d3489d9c9d811a946958b486e235e842deb5dae80543efbe34fc07633135634",
+    "proof_bytes": 1783474,
+    "weights_proof_bytes": 938602,
+    "safeguard_proof_bytes": 785090,
+    "prompt_tokens": [5, 7, 9],
+    "reply_tokens": [0, 0, 0, 0],
+    "filler_prompt": [5],
+    "filler_reply": [0]
+  }
+}
