@@ -6,6 +6,7 @@ import unittest
 
 from cryptography.exceptions import InvalidSignature
 from qsb2 import tx as bitcoin
+from redemption_record import REDEMPTION_PIN, REL_REDEMPTION, from_report
 
 from espresso_whir_custody import (
     WhirCustodyError, authenticate, build_espresso_whir_record, check_verdict,
@@ -124,10 +125,22 @@ class CustodyTests(unittest.TestCase):
             max_fee_sats=2500, csv_delay_blocks=7, dispute_window_blocks=7,
             oracle_epoch=s["oracle_epoch"], checkpoint_height=s["checkpoint_height"])
         self.assertEqual(digest(record), r["whir_record_sha256"])
+        if network == b"signet-51":
+            public = from_report(r)
+            self.assertEqual(len(public), 828)
+            self.assertEqual(public[-210:], raw)
+            self.assertEqual(digest(public), r["redemption_proof"]["record_sha256"])
+            reservation = b"TL-ESPRESSO-REDEEM-V1|" + unpack(digest(record)) + unpack(digest(public)) + raw
+        else:
+            reservation = b"TL-ESPRESSO-RESERVE-V2|" + unpack(digest(record)) + raw
         for signer in r["signers"].values():
             self.assertEqual(signer["receipt"]["vk_sha256"], VK_PIN)
             self.assertEqual(signer["receipt"]["statement_sha256"], digest(record))
-            self.assertEqual(signer["fingerprint"], digest(b"TL-ESPRESSO-RESERVE-V2|" + unpack(digest(record)) + raw))
+            self.assertEqual(signer["fingerprint"], digest(reservation))
+            if network == b"signet-51":
+                self.assertEqual(signer["redemption_receipt"]["vk_sha256"], REDEMPTION_PIN)
+                self.assertEqual(signer["redemption_receipt"]["relation_id"], REL_REDEMPTION)
+                self.assertEqual(signer["redemption_record_sha256"], digest(public))
 
     def test_two_bitcoin_signatures_and_exact_transaction(self):
         r = self.report

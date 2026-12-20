@@ -24,6 +24,7 @@ from espressovm.disclosure import DomainState, DurableSQLiteLedger
 from qsb2 import model, tx as bitcoin
 
 from hardened_vault import sanitized_subprocess_env
+from redemption_record import REDEMPTION_PIN, REL_REDEMPTION, redemption_record
 from pqsb_bridge import (
     HdSegWitPqsbVaultQueue, PROFILE_SEGWIT_P2WSH_TAGS_V1,
     p2wsh_script_pubkey, pqsb_segwit_vault_id,
@@ -425,12 +426,15 @@ def replay_redemption(policy, rpc, rust):
     require(result == burned and result["ok"] is True, "redemption replay mismatch")
 
 
-def check_verdict(v, record, envelope):
-    common = dict(status="accepted", relation_id=REL_ESPRESSO_RELEASE_V1_ID, profile_id=PROFILE,
-                  soundness_assumption="JohnsonBound", vk_sha256=VK_PIN,
+def check_verdict(v, record, envelope, *, redemption=False):
+    common = dict(status="accepted", relation_id=REL_REDEMPTION if redemption else REL_ESPRESSO_RELEASE_V1_ID,
+                  profile_id=PROFILE, soundness_assumption="JohnsonBound",
+                  vk_sha256=REDEMPTION_PIN if redemption else VK_PIN,
                   envelope_sha256=digest(envelope), statement_sha256=digest(record),
                   envelope_bytes=len(envelope))
     receipt = v["receipt"]
+    if redemption:
+        require(v["public_inputs_count"] == len(record) == 828, "wrong redemption input count")
     for source in (v, receipt):
         require(all(source[k] == value for k, value in common.items()), "unbound WHIR receipt")
     require(v["action"] == "verify" and type(v["exit_code"]) is int and v["exit_code"] == 0
@@ -450,7 +454,7 @@ def check_verdict(v, record, envelope):
 
 
 class CpuVerifier:
-    """One private shz-whir-verifier subprocess per signer. Cache only the VK.
+    """One private shz-whir-verifier subprocess per signer. Cache only the two VKs.
 
     A transport failure ends this session. Never reuse a possibly delayed
     response after a timeout. An explicit proof refusal is a complete reply.
@@ -487,20 +491,23 @@ class CpuVerifier:
                 return strict_json(data)
         raise WhirCustodyError("verifier response too long")
 
-    def verify(self, policy, record, envelope):
+    def verify(self, policy, record, envelope, *, redemption=False):
         require(not self.failed, "verifier unavailable")
         require(0 < len(envelope) <= 4_000_000, "missing or oversized proof")
         verifier = Path(policy["verifier"])
         require(verifier.is_absolute() and digest(verifier.read_bytes()) == policy["verifier_sha256"],
                 "untrusted verifier")
-        vk = Path(policy["vk"]).read_bytes()
-        require(policy["vk_sha256"] == digest(vk) == VK_PIN, "untrusted verification key")
+        field, pin = ("redemption_vk", REDEMPTION_PIN) if redemption else ("vk", VK_PIN)
+        vk = Path(policy[field]).read_bytes()
+        require(policy[field + "_sha256"] == digest(vk) == pin, "untrusted verification key")
+        local_key = self.folder / field
+        if not local_key.exists():
+            local_key.write_bytes(vk)
         identity = (verifier, policy["verifier_sha256"])
         if self.proc is None:
             self.identity = identity
-            (self.folder / "vk").write_bytes(vk)
             self.proc = subprocess.Popen(
-                [str(verifier), "serve", "--max-cached-vks", "1"],
+                [str(verifier), "serve", "--max-cached-vks", "2"],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 env=sanitized_subprocess_env(), bufsize=0)
         require(identity == self.identity, "verifier changed")
@@ -510,8 +517,19 @@ class CpuVerifier:
             statement = Path(tmp) / "record"
             proof.write_bytes(envelope)
             statement.write_bytes(record)
-            request = dict(op="verify", envelope=str(proof), espresso_record=str(statement),
-                           vk=str(self.folder / "vk"), expected_vk_sha256=VK_PIN)
+            request = dict(op="verify", envelope=str(proof), vk=str(local_key), expected_vk_sha256=pin)
+            if redemption:
+                # The stock verifier accepts generic public inputs. First require its
+                # *exact* envelope to carry our local field vector, including the tx.
+                binder = Path(policy["redemption_bin"])
+                require(binder.is_absolute() and digest(binder.read_bytes()) == policy["redemption_bin_sha256"],
+                        "untrusted redemption binder")
+                bound = subprocess.run([str(binder), "bind", str(statement), str(proof)],
+                                       capture_output=True, env=sanitized_subprocess_env(), timeout=30)
+                require(bound.returncode == 0 and bound.stdout.strip() == digest(envelope).encode(),
+                        "redemption public inputs mismatch")
+            else:
+                request["espresso_record"] = str(statement)
             try:
                 line = json.dumps(request).encode() + b"\n"
                 require(self.proc.stdin.write(line) == len(line), "incomplete verifier request")
@@ -519,7 +537,7 @@ class CpuVerifier:
                 code = verdict["exit_code"]
                 require(type(code) is int, "missing verifier result")
                 if code == 0:
-                    check_verdict(verdict, record, envelope)
+                    check_verdict(verdict, record, envelope, redemption=redemption)
                     return verdict
             except Exception:
                 self.close()
@@ -651,7 +669,7 @@ class EspressoWhirCustodyController:
         require(self.domain not in snapshot["vaults"] and residual not in snapshot["vaults"]
                 and outpoint not in snapshot["outpoints"], "spent vault or outpoint")
 
-    def authorize_and_sign_settlement(self, request, envelope, barrier):
+    def authorize_and_sign_settlement(self, request, envelope, barrier, *, transition=b""):
         import fcntl
 
         # The existing ledger's read/modify/write must be serialized across workers.
@@ -663,11 +681,11 @@ class EspressoWhirCustodyController:
             try:
                 require(ledger.get_record(self.domain).state == DomainState.UNRESERVED, "already reserved")
                 registered = self._registration()
-                return self._authorize(request, envelope, barrier, ledger, registered)
+                return self._authorize(request, envelope, transition, barrier, ledger, registered)
             finally:
                 ledger.close()
 
-    def _authorize(self, request, envelope, barrier, ledger, registered):
+    def _authorize(self, request, envelope, transition, barrier, ledger, registered):
         p = self.policy
         data = strict_json(request)
         require(set(data) == {"unsigned_tx", "statement", "attestations"}, "unexpected request fields")
@@ -680,8 +698,19 @@ class EspressoWhirCustodyController:
         tx = bitcoin.parse_tx(raw)
         require(tx.serialize(False) == raw, "noncanonical or witnessed proposal")
         verdict = self.verifier.verify(p, record, envelope)
+        evidence = {}
+        if p["network"] == "signet":
+            public = redemption_record(p["prevouts"], p["redemption"], stmt, raw,
+                                       result["checkpointDigest"], result["statementDigest"])
+            verified = self.verifier.verify(p, public, transition, redemption=True)
+            evidence = dict(redemption_record_sha256=digest(public), redemption_receipt=verified["receipt"],
+                            redemption_soundness_gate=verified["soundness_gate"])
+            fingerprint = digest(b"TL-ESPRESSO-REDEEM-V1|" + hashlib.sha256(record).digest()
+                                 + hashlib.sha256(public).digest() + raw)
+        else:
+            require(not transition, "unexpected redemption proof")
+            fingerprint = digest(b"TL-ESPRESSO-RESERVE-V2|" + bytes.fromhex(digest(record)) + raw)
         require(registered == self.policy_digest, "policy registration mismatch")
-        fingerprint = digest(b"TL-ESPRESSO-RESERVE-V2|" + bytes.fromhex(digest(record)) + raw)
         role = p["role"]
         if role == "pqsb":
             require((self.directory / "ots.json").is_file(), "missing OTS journal")
@@ -694,7 +723,7 @@ class EspressoWhirCustodyController:
             require(role in ("guardian0", "guardian1"), "unknown signer")
             key = serialization.load_pem_private_key((self.directory / "guardian.pem").read_bytes(), None)
             require(public_key(key) == p["guardians"][int(role[-1])], "wrong guardian key")
-        decision = barrier({"role": role, "policy_sha256": self.policy_digest,
+        decision = barrier({**evidence, "role": role, "policy_sha256": self.policy_digest,
                             "fingerprint": fingerprint, "record_sha256": digest(record),
                             "unsigned_sha256": digest(raw), "bip143_all": signing_hash(tx, p).hex(),
                             "receipt": verdict["receipt"], "soundness_gate": verdict["soundness_gate"],

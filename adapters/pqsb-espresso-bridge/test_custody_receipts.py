@@ -115,7 +115,11 @@ class PublicReceiptTests(unittest.TestCase):
             self.assertEqual(r["negative_controls"]["independent_policy_revision"]["refusals"],
                              {"guardian0": "aborted", "guardian1": "policy registration mismatch",
                               "pqsb": "aborted"})
-            fingerprint = sha(b"TL-ESPRESSO-RESERVE-V2|" + H(r["whir_record_sha256"]) + H(r["unsigned_tx"])).hex()
+            if r is self.signet:
+                fingerprint = sha(b"TL-ESPRESSO-REDEEM-V1|" + H(r["whir_record_sha256"])
+                                  + H(r["redemption_proof"]["record_sha256"]) + H(r["unsigned_tx"])).hex()
+            else:
+                fingerprint = sha(b"TL-ESPRESSO-RESERVE-V2|" + H(r["whir_record_sha256"]) + H(r["unsigned_tx"])).hex()
             for role, signer in r["signers"].items():
                 self.assertEqual(role, signer["role"])
                 self.assertEqual(signer["releases"], 1)
@@ -127,6 +131,51 @@ class PublicReceiptTests(unittest.TestCase):
             for name in initial:
                 self.assertEqual(initial[name] == signed[name], name == "relay.json")
                 self.assertEqual(signed[name] == confirmed[name], name == "pqsb/ots.json")
+
+    def test_signet_redemption_public_inputs_and_three_receipts(self):
+        r = self.signet
+        proof = r["redemption_proof"]
+        transition = r["redemption"]
+        data = bytearray()
+        for coin in r["prevouts"]:
+            data += point(coin) + struct.pack("<Q", coin["sats"]) + H(coin["script"])
+        data += H(transition["destination"]) + H(transition["issued"]["receiptId"])
+        for state in (transition["issued"], transition["redeemed"]):
+            data += struct.pack("<Q32sQQ", state["blockHeight"], H(state["blockHash"]),
+                                int(state["availableAtoms"]), int(state["supplyAtoms"]))
+            data += H(state["balancesRoot"]) + H(state["depositReceiptsRoot"]) + H(state["stateRoot"])
+        data += H(r["statement"]["attestation_root"]) + struct.pack("<Q", r["statement"]["expiry_height"])
+        data += H(r["checkpoint_digest"]) + H(r["statement_digest"]) + H(r["unsigned_tx"])
+        self.assertEqual(len(data), 828)
+        self.assertEqual(sha(data).hex(), proof["record_sha256"])
+        self.assertEqual(proof["constraints"], 1_391_429)
+        self.assertEqual(proof["relation_id"], "tl/private-signet-redemption/v1")
+        self.assertEqual(proof["vk_sha256"], "ad104507dad9964c124429a01dd11a43109dca52aa9a5abea0b5a1a84b11e23e")
+        self.assertTrue(proof["strict_interactive_passed"])
+        self.assertEqual(proof["parser_controls_rejected"], 16)
+        envelope = (FIXTURES / "private_signet_redemption.shzw01").read_bytes()
+        self.assertEqual(sha(envelope).hex(), proof["envelope_sha256"])
+        self.assertEqual(len(envelope), proof["envelope_bytes"])
+        for signer in r["signers"].values():
+            receipt = signer["redemption_receipt"]
+            self.assertEqual(receipt["status"], "accepted")
+            self.assertEqual(receipt["profile_id"], "r1_f6_4_p16")
+            self.assertEqual(receipt["statement_sha256"], sha(data).hex())
+            self.assertTrue(signer["redemption_soundness_gate"]["gate_passed"])
+            self.assertNotEqual(signer["receipt"]["vk_sha256"], receipt["vk_sha256"])
+            for key in ("relation_id", "vk_sha256", "envelope_sha256", "envelope_bytes"):
+                self.assertEqual(receipt[key], proof[key])
+            self.assertTrue(receipt["honesty"]["offchain_whir_proof_verified"])
+            self.assertFalse(receipt["honesty"]["custody_authorized"])
+        for name, reason in (("missing_redemption_proof", "missing or oversized proof"),
+                             ("release_in_place_of_redemption", "redemption public inputs mismatch"),
+                             ("different_proved_release", "redemption public inputs mismatch"),
+                             ("corrupt_redemption_proof", "WHIR exit 3")):
+            self.assertEqual(r["negative_controls"][name]["refusals"], dict.fromkeys(ROLES, reason))
+        for name, reason in (("independent_redemption_vk_sha256", "untrusted verification key"),
+                             ("independent_redemption_bin_sha256", "untrusted redemption binder")):
+            self.assertEqual(r["negative_controls"][name]["refusals"],
+                             {"guardian0": "aborted", "guardian1": reason, "pqsb": "aborted"})
 
     def test_signet_issuance_and_full_redemption(self):
         r = self.signet
@@ -185,5 +234,7 @@ class PublicReceiptTests(unittest.TestCase):
         for key in ("block", "txid", "signed_sha256"):
             self.assertEqual(audit[key], self.signet["settlement"][key])
         self.assertEqual(audit["tip"], self.signet["settlement"]["height"])
+        self.assertEqual(audit["unsigned_sha256"], sha(H(self.signet["unsigned_tx"])).hex())
+        self.assertEqual(audit["redemption_record_sha256"], self.signet["redemption_proof"]["record_sha256"])
         self.assertEqual(audit["paid_sats"], self.signet["prevouts"][0]["sats"])
         self.assertEqual(audit["receipt_id"], self.signet["redemption"]["redeemed"]["receiptId"])

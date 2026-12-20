@@ -37,6 +37,7 @@ from espresso_whir_custody import (
     SIGNET_CONTEXT, SIGNET_GENESIS,
 )
 from hardened_vault import N_MIN_V2
+from redemption_record import REDEMPTION_PIN, REL_REDEMPTION, redemption_record
 from pqsb_bridge import (
     DirectMinerRelay, HdSegWitPqsbVaultQueue, P2A_DEFAULT_SATS, P2A_SCRIPT_PUBKEY,
     PROFILE_SEGWIT_P2WSH_TAGS_V1, p2wsh_script_pubkey, pqsb_segwit_vault_id,
@@ -257,6 +258,7 @@ def worker(directory, rpc, pipe):
             if not request:
                 return
             envelope = pipe.recv_bytes()
+            transition = pipe.recv_bytes()
             signer = None
 
             def barrier(ready):
@@ -265,7 +267,7 @@ def worker(directory, rpc, pipe):
 
             try:
                 signer = EspressoWhirCustodyController(directory, rpc, rust.call, verifier)
-                result = signer.authorize_and_sign_settlement(request, envelope, barrier)
+                result = signer.authorize_and_sign_settlement(request, envelope, barrier, transition=transition)
             except WhirProofRejectedError as exc:
                 result = {"refused": f"WHIR exit {exc.exit_code}"}
             except WhirCustodyError as exc:
@@ -285,10 +287,11 @@ def receive(pipe):
     return pipe.recv()
 
 
-def attempt(pipes, request, proof):
+def attempt(pipes, request, proof, transition):
     for pipe in pipes:
         pipe.send_bytes(json.dumps(request).encode())
         pipe.send_bytes(proof)
+        pipe.send_bytes(transition)
     replies = [receive(p) for p in pipes]
     ready = [r.get("ready") for r in replies]
     if (not all(ready) or tuple(r["role"] for r in ready) != ROLES
@@ -347,11 +350,11 @@ def oracle_votes(oracle, validated, genesis):
             for i, key in enumerate(oracle[:2])]
 
 
-def negative_controls(root, pipes, node, request, proof, oracle, config, tl, report):
-    def refuse(name, req=request, envelope=proof, expected=None):
+def negative_controls(root, pipes, node, request, proof, transition, oracle, config, tl, whir, report):
+    def refuse(name, req=request, envelope=proof, expected=None, redemption=transition):
         print("Testing refusal", name, flush=True)
         before = journals(root)
-        responses, _ = attempt(pipes, req, envelope)
+        responses, _ = attempt(pipes, req, envelope, redemption)
         after = journals(root)
         assert before == after, name
         assert all(set(r) == {"refused", "releases"} and r["releases"] == 0 for r in responses), name
@@ -395,20 +398,36 @@ def negative_controls(root, pipes, node, request, proof, oracle, config, tl, rep
 
     # Valid oracle votes for a different statement still cannot reuse this WHIR proof.
     changed = dict(stmt, expiry_height=stmt["expiry_height"] + 1)
-    valid, _ = reconstruct(config, changed, raw, node.height(), tl.call)
-    refuse("different_authenticated_statement", dict(request, statement=changed,
-           attestations=oracle_votes(oracle, valid, config["genesis"])), expected="WHIR exit 3")
+    valid, changed_record = reconstruct(config, changed, raw, node.height(), tl.call)
+    different = dict(request, statement=changed, attestations=oracle_votes(oracle, valid, config["genesis"]))
+    refuse("different_authenticated_statement", different, expected="WHIR exit 3")
     altered = bytearray(proof)
     altered[-17] ^= 0x55
     refuse("corrupt_whir_proof", envelope=bytes(altered), expected="WHIR exit 3")
+    if config["network"] == "signet":
+        refuse("missing_redemption_proof", redemption=b"", expected="missing or oversized proof")
+        refuse("release_in_place_of_redemption", redemption=proof, expected="redemption public inputs mismatch")
+        bad = bytearray(transition)
+        bad[-17] ^= 0x55
+        refuse("corrupt_redemption_proof", redemption=bytes(bad), expected="WHIR exit 3")
+        # Authenticate and prove the new release too. Only the redemption is now stale.
+        (root / "other.record").write_bytes(changed_record)
+        whir.prove_espresso(record_path=root / "other.record", out_envelope_path=root / "other.proof",
+                            vk_out_path=root / "other.vk", profile=PROFILE)
+        refuse("different_proved_release", different, envelope=(root / "other.proof").read_bytes(),
+               expected="redemption public inputs mismatch")
 
     # Local policy divergence must abort before *any* signer reserves or signs.
     path = root / "guardian1" / "policy.json"
     original = path.read_bytes()
-    for key, value, expected in (("vk_sha256", "00"*32, "untrusted verification key"),
-                                 ("verifier", str(root / "absent"), "FileNotFoundError"),
-                                 ("previous", "66"*32, "StateRootContinuityMismatch"),
-                                 ("policy_revision", 2, "policy registration mismatch")):
+    divergences = [("vk_sha256", "00"*32, "untrusted verification key"),
+                   ("verifier", str(root / "absent"), "FileNotFoundError"),
+                   ("previous", "66"*32, "StateRootContinuityMismatch"),
+                   ("policy_revision", 2, "policy registration mismatch")]
+    if config["network"] == "signet":
+        divergences.extend([("redemption_vk_sha256", "00"*32, "untrusted verification key"),
+                            ("redemption_bin_sha256", "00"*32, "untrusted redemption binder")])
+    for key, value, expected in divergences:
         try:
             path.write_text(json.dumps({**strict_json(original), key: value}))
             name = "independent_" + key
@@ -425,6 +444,27 @@ def negative_controls(root, pipes, node, request, proof, oracle, config, tl, rep
     report["stale_height"] = node.height()
     node.rpc.call("invalidateblock", blocks[0])
     assert node.best_block_hash() == config["checkpoint_block"]
+
+def prove_redemption(root, config, stmt, raw, validated, whir, report):
+    public = redemption_record(config["prevouts"], config["redemption"], stmt, raw,
+                               validated["checkpointDigest"], validated["statementDigest"])
+    record, vk, proof = root / "redeem.record", root / "redeem.vk", root / "redeem.shzw01"
+    record.write_bytes(public)
+    result = subprocess.run([config["redemption_bin"], "prove", record, vk, proof],
+                            stdout=subprocess.PIPE, timeout=1200, check=True)
+    stats = strict_json(result.stdout)
+    assert stats["vk_sha256"] == digest(vk.read_bytes()) == REDEMPTION_PIN
+    status, gate = whir.run_soundness_gate(vk_path=vk, strict_interactive=True)
+    assert status == 0 and gate["gate_passed"] is True, gate
+    status, controls = whir.run_parser_controls(proof)
+    assert status == 0 and controls["parser_negatives_rejected"] == 16
+    envelope = proof.read_bytes()
+    report["redemption_proof"] = dict(relation_id=REL_REDEMPTION, record_sha256=digest(public),
+        envelope_sha256=digest(envelope), envelope_bytes=len(envelope), prover_sha256=config["redemption_bin_sha256"],
+        strict_interactive_passed=True, parser_controls_rejected=16, **stats)
+    print("Private Signet redemption proof generated under separate pinned key", flush=True)
+    return envelope
+
 
 def run_demo(signet_dir=None) -> Dict[str, Any]:
     if not __debug__:
@@ -572,7 +612,10 @@ def execute(root, node, tl, report, workers, pipes):
                   verifier=str(whir.verifier_bin.resolve()), verifier_sha256=verifier_pin,
                   vk=str(root / "vk"), vk_sha256=VK_PIN)
     if signet:
-        config.update(signet_challenge="51", redemption=report["redemption"])
+        adapter = Path(os.environ["TL_REDEEM_BIN"]).resolve(strict=True)
+        config.update(signet_challenge="51", redemption=report["redemption"],
+                      redemption_bin=str(adapter), redemption_bin_sha256=digest(adapter.read_bytes()),
+                      redemption_vk=str(root / "redeem.vk"), redemption_vk_sha256=REDEMPTION_PIN)
     make_policy(root, config)
     print("Local signer policies provisioned", flush=True)
     relay = DirectMinerRelay(relay_ledger_path=root / "relay.json", transport="dry_run",
@@ -605,6 +648,7 @@ def execute(root, node, tl, report, workers, pipes):
                   guardians=guardians, whir_record_sha256=digest(record), verifier_sha256=verifier_pin,
                   prover_sha256=digest(whir.prover_bin.read_bytes()), parser_controls_rejected=16,
                   strict_interactive_passed=True, prover_backend=proved["backend"], search_tries=tries)
+    transition = prove_redemption(root, config, stmt, raw, validated, whir, report) if signet else b""
     ctx = multiprocessing.get_context("spawn")
     for role in ROLES:
         parent_pipe, child = ctx.Pipe()
@@ -620,12 +664,16 @@ def execute(root, node, tl, report, workers, pipes):
     if signet:
         report["redemption_replayed_by"] = list(ROLES)
     report["initial_journals"] = journals(root)
-    negative_controls(root, pipes, node, request, proof, oracle, config, tl, report)
+    negative_controls(root, pipes, node, request, proof, transition, oracle, config, tl, whir, report)
     print("Refusal controls passed", flush=True)
     assert journals(root) == report["initial_journals"]
-    replies, approvals = attempt(pipes, request, proof)
+    replies, approvals = attempt(pipes, request, proof, transition)
     assert all(r["releases"] == 1 for r in replies), [r.get("refused") for r in replies]
     report["signers"] = {role: {**a, "releases": r["releases"]} for role, a, r in zip(ROLES, approvals, replies)}
+    if signet:
+        for approval in approvals:
+            assert approval["redemption_record_sha256"] == report["redemption_proof"]["record_sha256"]
+            assert approval["redemption_receipt"]["envelope_sha256"] == digest(transition)
     signed = bytes.fromhex(replies[2]["signed_tx"])
     final = bitcoin.parse_tx(signed)
     assert final.serialize(False) == raw and final.txid() == tx.txid()
@@ -633,7 +681,7 @@ def execute(root, node, tl, report, workers, pipes):
     assert final.inputs[1].witness[-1] == guard_script
     report["guardian_signatures"] = [r["signature"] for r in replies[:2]]
     report["signed_journals"] = journals(root)
-    retry, _ = attempt(pipes, request, proof)
+    retry, _ = attempt(pipes, request, proof, transition)
     assert all(r == {"refused": "already reserved", "releases": 0} for r in retry)
     assert journals(root) == report["signed_journals"]
     report["replay_refused_unchanged"] = True
@@ -700,6 +748,8 @@ def execute(root, node, tl, report, workers, pipes):
         finally:
             db.close()
     assert isolated_chain(node.rpc, node.chain) == node.genesis_hash
+    if signet:
+        SIGNET_REPORT.with_name("private_signet_redemption.shzw01").write_bytes(transition)
     report["settlement"] = dict(txid=tx.txid(), wtxid=mined["hash"], block=block, height=node.height(),
                                 signed_sha256=digest(signed), testmempoolaccept=verdict["allowed"],
                                 mined_exact_bytes=True, confirmed_journals=journals(root),

@@ -52,7 +52,19 @@ def verify(bin_dir, datadir, receipt):
             assert cli("getblockhash", str(spend["height"])) == spend["block"]
             tx = json.loads(cli("getrawtransaction", spend["txid"], "true", spend["block"]))
             assert tx["confirmations"] > 0 and tx["hash"] == spend["wtxid"]
-            assert hashlib.sha256(bytes.fromhex(tx["hex"])).hexdigest() == spend["signed_sha256"]
+            signed = bytes.fromhex(tx["hex"])
+            assert hashlib.sha256(signed).hexdigest() == spend["signed_sha256"]
+            # This fixed-shape vector has 210 non-witness bytes, including
+            # the four-byte locktime following both input witness stacks.
+            assert signed[4:6] == b"\x00\x01" and all(not v["scriptSig"]["hex"] for v in tx["vin"])
+            unsigned = signed[:4] + signed[6:208] + signed[-4:]
+            assert unsigned.hex() == proof["unsigned_tx"]
+            unsigned_hash = hashlib.sha256(unsigned).hexdigest()
+            public_hash = proof["redemption_proof"]["record_sha256"]
+            assert set(proof["signers"]) == {"guardian0", "guardian1", "pqsb"}
+            for signer in proof["signers"].values():
+                assert signer["unsigned_sha256"] == unsigned_hash
+                assert signer["redemption_receipt"]["statement_sha256"] == public_hash
             assert tx["version"] == 2 and [v["sequence"] for v in tx["vin"]] == [0x80000001, 7]
             for vin, prevout in zip(tx["vin"], proof["prevouts"], strict=True):
                 assert (vin["txid"], vin["vout"]) == (prevout["txid"], prevout["vout"])
@@ -74,6 +86,7 @@ def verify(bin_dir, datadir, receipt):
             return dict(status="PASS", chain="signet", signet_challenge="51", peers=0,
                         networkactive=False, wallet_enabled=False, verifychain_level=4,
                         tip=info["blocks"], receipt_id=receipt_id, paid_sats=values[0],
+                        unsigned_sha256=unsigned_hash, redemption_record_sha256=public_hash,
                         txid=tx["txid"], block=spend["block"], signed_sha256=spend["signed_sha256"],
                         production_qualified=False)
         finally:
