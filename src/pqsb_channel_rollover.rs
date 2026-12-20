@@ -145,8 +145,7 @@ impl CustodyMode {
     }
 }
 
-/// Fail-closed guardrail rejecting bare Legacy PQSB on any timelocked UTXORef / DLC unwind,
-/// CET, or challenge-window leg (prevents non-standard miner lag asymmetry).
+/// Fail-closed guardrail rejecting bare Legacy PQSB on any timelocked settlement, or challenge-window leg (prevents non-standard miner lag asymmetry).
 pub fn validate_unwind_destination_profile(
     profile: PqsbVaultProfile,
     timelocked_unwind: bool,
@@ -702,7 +701,7 @@ impl PqsbChannelBook {
         self.spent_pqsb_vaults.contains(vault_id)
     }
 
-    /// Fail-closed guardrail enforcing that any timelocked UTXORef / DLC unwind, CET,
+    /// Fail-closed guardrail enforcing that any timelocked settlement,
     /// or challenge-window destination uses a mempool-standard PQSB profile (`SegWitP2wshTagsV1`).
     pub fn validate_unwind_destination(
         &self,

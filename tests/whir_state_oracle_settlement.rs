@@ -420,3 +420,69 @@ fn whir_settlement_statement_validates_honest_and_rejects_adversarial_controls()
     unique_regime.soundness_regime = WhirSoundnessRegime::UniqueDecoding;
     assert!(unique_regime.validate(203, Some(prev), Some(next)).is_ok());
 }
+
+#[test]
+fn custody_digest_requires_exact_unsigned_bytes_and_confirmed_prevouts() {
+    use tradelayer_core::whir_state_oracle_settlement::{CustodyInput, RegtestSpendV2};
+    let residual =
+        PqsbSegwitVaultId::from_witness_script(&build_canonical_p2wsh_tags_witness_script(0x42))
+            .unwrap();
+    let mut stmt = sample_statement(
+        [1; 32],
+        [2; 32],
+        residual.as_str().into(),
+        PqsbVaultProfile::SegWitP2wshTagsV1,
+        true,
+    );
+    let prevout = |index| {
+        let mut script_pubkey = [index; 34];
+        script_pubkey[..2].copy_from_slice(&[0, 32]);
+        CustodyInput {
+            txid: [index; 32],
+            vout: u32::from(index),
+            sats: 500_000,
+            script_pubkey,
+        }
+    };
+    let mut spend = RegtestSpendV2 {
+        inputs: [prevout(3), prevout(4)],
+        residual,
+        checkpoint_block: [7; 32],
+        lock_time: 500_000_001,
+    };
+    stmt.funding_set_root = spend.funding_root();
+    let raw = spend.unsigned_transaction(&stmt);
+    let check = |spend: &RegtestSpendV2, stmt: &WhirOracleSettlementStatementV1, bytes: &[u8]| {
+        spend.bind(stmt, 206, [1; 32], [2; 32], bytes)
+    };
+    let digest = check(&spend, &stmt, &raw).unwrap();
+    for i in 0..raw.len() {
+        let mut altered = raw.clone();
+        altered[i] ^= 1;
+        assert_eq!(
+            check(&spend, &stmt, &altered),
+            Err(WhirSettlementError::TransactionMismatch)
+        );
+    }
+    spend.lock_time += 1;
+    assert_ne!(
+        digest,
+        check(&spend, &stmt, &spend.unsigned_transaction(&stmt)).unwrap()
+    );
+    spend.lock_time -= 1;
+    spend.checkpoint_block[0] ^= 1;
+    assert_ne!(digest, check(&spend, &stmt, &raw).unwrap());
+    spend.inputs[0].sats += 1;
+    spend.inputs[1].sats -= 1;
+    assert_eq!(
+        check(&spend, &stmt, &raw),
+        Err(WhirSettlementError::FundingMismatch)
+    );
+    stmt.funding_set_root = spend.funding_root();
+    assert_ne!(digest, check(&spend, &stmt, &raw).unwrap());
+    stmt.state_oracle_checkpoint.oracle_mode = StateOracleMode::SingleAttestorTransitional;
+    assert_eq!(
+        check(&spend, &stmt, &raw),
+        Err(WhirSettlementError::InvalidCustodyPolicy)
+    );
+}

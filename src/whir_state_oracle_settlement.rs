@@ -77,6 +77,9 @@ pub enum WhirSettlementError {
         current_height: u64,
     },
     InvalidWhirProgramId,
+    InvalidCustodyPolicy,
+    FundingMismatch,
+    TransactionMismatch,
     UnprovedSoundnessRegime,
     TimelockedLegRequiresStandardProfile {
         profile: PqsbVaultProfile,
@@ -550,7 +553,7 @@ impl WhirOracleSettlementStatementV1 {
             });
         }
 
-        // Timelocked UTXORef / DLC unwind standardness guardrail:
+        // Timelocked settlement standardness guardrail:
         // Bare Legacy PQSB (`LegacyBareV1`) is strictly refused on timelocked unwind legs.
         self.residual_profile
             .enforce_timelocked_unwind(self.timelocked_unwind)?;
@@ -634,5 +637,123 @@ impl WhirOracleSettlementStatementV1 {
         }
 
         Ok(self.statement_digest())
+    }
+}
+
+/// Ordered prevout evidence from a signer's local regtest node. Transaction IDs
+/// use display byte order here and wire byte order in both commitments below.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CustodyInput {
+    pub txid: [u8; 32],
+    pub vout: u32,
+    pub sats: u64,
+    pub script_pubkey: [u8; 34],
+}
+
+impl CustodyInput {
+    fn push_outpoint(&self, dst: &mut Vec<u8>) {
+        dst.extend(self.txid.iter().rev());
+        dst.extend_from_slice(&self.vout.to_le_bytes());
+    }
+}
+
+/// The sole signing profile. V1 by itself is a structural digest only.
+/// Signers additionally authenticate the checkpoint, active chain and WHIR
+/// proof. This method never issues a signing capability.
+pub struct RegtestSpendV2 {
+    pub inputs: [CustodyInput; 2],
+    pub residual: PqsbSegwitVaultId,
+    pub checkpoint_block: [u8; 32],
+    pub lock_time: u32,
+}
+
+impl RegtestSpendV2 {
+    pub fn funding_root(&self) -> [u8; 32] {
+        let mut data = b"TL-FUNDING-SET-V2|regtest|".to_vec();
+        for input in &self.inputs {
+            input.push_outpoint(&mut data);
+            data.extend_from_slice(&input.sats.to_le_bytes());
+            data.extend_from_slice(&input.script_pubkey);
+        }
+        sha256(&data)
+    }
+
+    pub fn unsigned_transaction(&self, stmt: &WhirOracleSettlementStatementV1) -> Vec<u8> {
+        use crate::pqsb_vault::push_varint;
+        let mut raw = 2_u32.to_le_bytes().to_vec();
+        raw.push(2);
+        // Input zero uses the upstream test solver's first sequence. The
+        // second input enforces a seven-block relative height lock.
+        for (input, sequence) in self.inputs.iter().zip([0x8000_0001_u32, 7]) {
+            input.push_outpoint(&mut raw);
+            raw.push(0); // empty scriptSig
+            raw.extend_from_slice(&sequence.to_le_bytes());
+        }
+        push_varint(&mut raw, stmt.payouts.len() + 1);
+        for payout in &stmt.payouts {
+            raw.extend_from_slice(&payout.amount_sats.to_le_bytes());
+            push_varint(&mut raw, payout.script_pubkey.len());
+            raw.extend_from_slice(&payout.script_pubkey);
+        }
+        raw.extend_from_slice(&(stmt.residual_sats as u64).to_le_bytes());
+        raw.push(34);
+        raw.extend_from_slice(&self.residual.p2wsh_script_pubkey());
+        raw.extend_from_slice(&self.lock_time.to_le_bytes());
+        raw
+    }
+
+    pub fn bind(
+        &self,
+        stmt: &WhirOracleSettlementStatementV1,
+        height: u64,
+        prev: [u8; 32],
+        next: [u8; 32],
+        proposed: &[u8],
+    ) -> Result<[u8; 32], WhirSettlementError> {
+        use WhirSettlementError::*;
+        let economic_digest = stmt.validate(height, Some(prev), Some(next))?;
+        let cp = &stmt.state_oracle_checkpoint;
+        if cp.oracle_mode != StateOracleMode::MultiAttestorQuorum
+            || cp.oracle_quorum_id != "tl-oracle-quorum-2of3-v1"
+            || cp.freshness_max_blocks != 6
+            || prev == [0; 32]
+            || prev == next
+            || self.checkpoint_block == [0; 32]
+            || stmt.whir_program_id != "shz/espresso-release-pqgc05/v1"
+            || stmt.soundness_regime != WhirSoundnessRegime::JohnsonBound
+            || !stmt.timelocked_unwind
+            || stmt.residual_profile != PqsbVaultProfile::SegWitP2wshTagsV1
+            || stmt.residual_vault_id != self.residual.as_str()
+            || stmt.residual_sats == 0
+            || stmt.fee_sats > 2500
+            || !(500_000_000..1_036_870_912).contains(&self.lock_time)
+        {
+            return Err(InvalidCustodyPolicy);
+        }
+        let [a, b] = &self.inputs;
+        if (a.txid, a.vout) == (b.txid, b.vout)
+            || a.script_pubkey == b.script_pubkey
+            || self.inputs.iter().any(|i| {
+                i.sats == 0
+                    || i.script_pubkey[..2] != [0, 32]
+                    || i.script_pubkey == self.residual.p2wsh_script_pubkey()
+                    || stmt.payouts.iter().any(|o| {
+                        o.script_pubkey == i.script_pubkey
+                            || o.script_pubkey == self.residual.p2wsh_script_pubkey()
+                    })
+            })
+            || u128::from(a.sats) + u128::from(b.sats) != stmt.funding_total_sats
+            || self.funding_root() != stmt.funding_set_root
+        {
+            return Err(FundingMismatch);
+        }
+        if proposed != self.unsigned_transaction(stmt) {
+            return Err(TransactionMismatch);
+        }
+        let mut buf = b"TL-WHIR-ORACLE-SETTLEMENT-V2|regtest|r1_f6_4_p16|ALL|".to_vec();
+        buf.extend_from_slice(&economic_digest);
+        buf.extend_from_slice(&self.checkpoint_block);
+        buf.extend_from_slice(&sha256(proposed));
+        Ok(sha256(&buf))
     }
 }

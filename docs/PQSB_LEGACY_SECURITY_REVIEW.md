@@ -1,5 +1,7 @@
 # TradeLayer PQSB-Legacy Custody & Channel Rollover Security Review
 
+> Historical research. See the [current regtest custody path](ESPRESSOVM_WHIR_ORACLE_CUSTODY_EVAL.md) for signing requirements.
+
 **Scope**: Canonical `TradeLayer-Rust` PQSB-Legacy custody engine (`src/pqsb_vault.rs`, `src/pqsb_channel_rollover.rs`), hardened Espresso `--encrypt` & black-box solver bridge (`adapters/pqsb-espresso-bridge/`), and `LayerWallet` (`TL-Web`) HD PQSB vault queue, direct-to-miner relay wrapper, and post-trade channel auto-cycler.
 
 ---

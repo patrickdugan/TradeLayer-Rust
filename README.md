@@ -4,6 +4,8 @@ A staged Rust rebuild of the [TradeLayer protocol](https://github.com/patrickdug
 
 **Status:** draft wire format and deterministic local ledger prototype with opt-in disk recovery. This repository cannot process real funds, accept network transactions, validate chain consensus, or handle wallet keys.
 
+The only supported custody experiment uses [EspressoVM, CPU WHIR and the authenticated State Oracle](docs/ESPRESSOVM_WHIR_ORACLE_CUSTODY_EVAL.md) on isolated regtest. Production qualification is off. Historical rollover and oracle relay fixtures do not authorize custody.
+
 ## Quick start
 
 Install [Rust](https://rustup.rs), clone this repository, then run:

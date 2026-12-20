@@ -62,7 +62,7 @@ const OP_CHECKMULTISIGVERIFY: u8 = 0xaf;
 pub enum PqsbVaultProfile {
     /// Bare Legacy `scriptPubKey` (`qsb2.legacy_four`, <= 10,000 B, <= 201 ops).
     /// Consensus-valid on stock Bitcoin, non-standard under `-acceptnonstdtxn=0`,
-    /// and strictly prohibited on timelocked UTXORef / DLC unwind paths.
+    /// and strictly prohibited on timelocked settlement paths.
     LegacyBareV1,
     /// Standard SegWit P2WSH (`0x00 0x20 <sha256(witnessScript)>`, `qsb2.p2wsh_tags`,
     /// <= 3,600 B witnessScript, <= 201 Bitcoin Core ops; 2,686 B / 201 ops at L64–L88).
@@ -96,8 +96,7 @@ impl PqsbVaultProfile {
         }
     }
 
-    /// True iff this custody profile may be assigned to a timelocked UTXORef / DLC unwind,
-    /// CET, or challenge-window destination without exposing the leg to non-standard miner lag.
+    /// True iff this custody profile may be assigned to a timelocked settlement, or challenge-window destination without exposing the leg to non-standard miner lag.
     pub const fn allowed_on_timelocked_unwind(self) -> bool {
         match self {
             Self::LegacyBareV1 => false,
@@ -126,7 +125,7 @@ impl PqsbVaultProfile {
         }
     }
 
-    /// Fail-closed policy guardrail: rejects `LegacyBareV1` on any timelocked unwind/CET/challenge leg.
+    /// Fail-closed policy guardrail: rejects `LegacyBareV1` on any timelocked settlement or challenge leg.
     pub fn enforce_timelocked_unwind(self, timelocked_unwind: bool) -> Result<(), PqsbScriptError> {
         if timelocked_unwind && !self.allowed_on_timelocked_unwind() {
             return Err(PqsbScriptError::TimelockedLegRequiresStandardProfile { profile: self });
@@ -292,7 +291,7 @@ impl PqsbSegwitVaultId {
     }
 }
 
-/// Fail-closed policy guardrail for UTXORef / DLC unwind, CET, and challenge-window outputs.
+/// Fail-closed policy guardrail for settlement, and challenge-window outputs.
 /// Rejects `PqsbVaultProfile::LegacyBareV1` whenever `timelocked_unwind == true`.
 pub fn validate_pqsb_unwind_destination(
     profile: PqsbVaultProfile,
@@ -761,7 +760,7 @@ fn strip_codeseparators(script: &[u8]) -> Result<Vec<u8>, PqsbScriptError> {
     Ok(out)
 }
 
-fn push_varint(out: &mut Vec<u8>, value: usize) {
+pub(crate) fn push_varint(out: &mut Vec<u8>, value: usize) {
     if value < 0xfd {
         out.push(value as u8);
     } else if value <= 0xffff {

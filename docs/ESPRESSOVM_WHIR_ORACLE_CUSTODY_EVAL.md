@@ -1,101 +1,59 @@
-# Pure EspressoVM Custody with Real ZK WHIR Proofs and Incorporated TradeLayer State Oracle: Architectural & Empirical Evaluation
+# EspressoVM custody on isolated regtest
 
-**Date**: 2026-12-20  
-**Scope**: Implementation and live Bitcoin Core v31.1.0 regtest evaluation of Steps 1 and 2 from [`docs/PQSB_BITVM3_WHIR_ARCHITECTURE_REPORT.md`](PQSB_BITVM3_WHIR_ARCHITECTURE_REPORT.md).  
-**Evidence Receipt**: [`fixtures/espresso_whir_oracle_custody_report.json`](../fixtures/espresso_whir_oracle_custody_report.json).
+The only supported custody entry point is `EspressoWhirCustodyController.authorize_and_sign_settlement`. Each process requires the TradeLayer Rust validator, authenticated State Oracle evidence, the existing CPU WHIR verifier and the EspressoVM disclosure journal. All qualification flags remain false. No deployment or real funds.
 
-> **Qualification Boundary (Explicitly Unqualified):**  
-> `fullReferenceParity = false` | `transitionProofComplete = false` | `ConsensusReady = false` | `custody_authorized = false` | `bitvm3_onchain_verified = false` | `mainnet_funded_verdict_binding = false`.  
-> Bitcoin L1 enforces the SegWit PQSB one-time signature lock (`p2wsh_tags`); WHIR proof verification at signing time is enforced by the EspressoVM custody controller/co-authorizer boundary rather than Bitcoin Script.
+The [live receipt](../fixtures/espresso_whir_oracle_custody_report.json) records the exact unsigned transaction, funding evidence, oracle votes, guardian signatures, verifier receipts, rejection reasons, journal digests and mined result. The [offline tests](../adapters/pqsb-espresso-bridge/test_espresso_whir_custody.py) check both sets of signatures against that evidence. Reproducing the proof verification requires a live rerun. Proofs, verification keys and private material stay out of Git.
 
----
+## Observed run
 
-## 1. Executive Summary
+Bitcoin Core 31.1 ran with zero peers, networking disabled and standard relay policy. The three processes verified the same 848-byte record and 1,023,274-byte proof envelope. The verifier's `serve` mode keeps only the authenticated verification key warm in each process. Each request gets a fresh proof check. A broken pipe, malformed reply or timeout closes the session.
 
-We implemented and live-verified a **Pure EspressoVM Custody** modality on stock Bitcoin Core v31.1.0 (`-regtest -acceptnonstdtxn=0`) combining:
+| Check | Result |
+| --- | --- |
+| 36 pre-signing refusals | Zero signing calls. The hashes of all three EspressoVM databases, the OTS journal and the relay journal matched before and after each case. |
+| Stale evidence | All refused the height 118 checkpoint at height 125. The harness invalidated the seven disposable blocks to exercise the same evidence again at height 118. |
+| Independent policy changes | A missing verifier, different VK pin or different prior root at guardian 1 aborted release by the other two processes. |
+| Mismatched WHIR evidence | All three verifiers returned code 3 for corrupted proof bytes and for a newly attested statement paired with the original proof. |
+| Exact release | The 1,364 vB settlement was mined at height 119. Core rejected a changed locktime and a missing guardian signature. Repeating the request produced no new signatures or journal writes. |
+| Conservation | The 990,000 and 10,000 sat inputs funded 300,000 and 200,000 sat payouts, a 240 sat anchor, a 497,260 sat residual and a 2,500 sat fee. |
 
-1. **100% mempool-standard SegWit PQSB (`p2wsh_tags`) unwind custody** (`PqsbVaultProfile::SegWitP2wshTagsV1`, `2,686 B` `witnessScript`, `201` Bitcoin Core counted ops) paired with a fail-closed Rust and Python guardrail (`TimelockedLegRequiresStandardProfile`) that forbids bare Legacy PQSB (`PqsbVaultProfile::LegacyBareV1`) on timelocked UTXORef/DLC unwinds, CETs, and challenge windows.
-2. **Canonical zero-dependency `TradeLayer-Rust` state roots and incorporated State Oracle checkpoints** (`src/whir_state_oracle_settlement.rs`) computing deterministic `TL-STATE-ROOT-V1` commitments directly from `PqsbChannelBook`, validating State Oracle freshness/continuity/non-halt invariants, verifying exact `u128` satoshi conservation, and producing a 32-byte `TL-WHIR-ORACLE-SETTLEMENT-V1` statement digest.
-3. **Real transparent hash-based ZK WHIR proofs (`shz-whir`) verified in a separate pure-CPU OS process** (`#![forbid(unsafe_code)]`, `0 MiB` GPU VRAM, pinned 4-layer theorem-backed `JohnsonBound` soundness release gate passing `--strict-interactive`), gating unlock of `vault: 2` AEAD-sealed SegWit PQSB vaults via an external atomic `OtsSpendLedger`.
+The public tests reconstruct both Rust digests, the WHIR record and the reservation fingerprint. They verify the detached oracle signatures and the two Bitcoin signatures and check the recorded refusals. A new run will have different transaction IDs and proof bytes.
 
----
+## What each signer checks
 
-## 2. Live Measured Empirical Results
+1. The test provisions separate local directories, policies, keys, Rust processes and EspressoVM SQLite databases for two Bitcoin guardians and the PQSB signer. Each checks its own node view through loopback RPC. Requests contain just an unsigned transaction, a statement, oracle votes and a proof. Unknown fields, including caller-selected tip heights and verifier settings, are refused.
+2. The signer requires the isolated regtest genesis, networking off, the checkpoint block on the active chain, confirmed unspent prevouts and exact amounts and scripts. Height comes from Core. The local configuration pins the epoch, previous and next roots, oracle roster, halt status, guardians, vault scripts, fee policy, profile and verifier. The six-block freshness window and expiry are rechecked immediately before reservation.
+3. Rust recomputes conservation, payout order and the funding commitment. It reconstructs a version 2 transaction with two empty scriptSigs, fixed sequences, exact locktime, ordered payouts and a fresh P2WSH residual. The proposed serialization must match byte for byte. The second input enforces a seven-block CSV delay and 2-of-2 CHECKMULTISIG. Both signatures use BIP143 SIGHASH_ALL. The upstream PQSB test solver selects a possible locktime during fixture preparation. The signer can only solve the frozen transaction.
+4. Two distinct members of the configured three-key Ed25519 roster must sign the regtest genesis, checkpoint digest and V2 statement digest under the release domain. The checkpoint's attestation root commits to the ordered roster and threshold. Signatures are detached to avoid circular commitments. A roster hash alone grants no authority.
+5. Every signer independently reconstructs the 848-byte ESPQGCSTMTv1 record. Its first message contains the V2 digest and the checkpoint digest. The V2 digest commits to the V1 economic digest, checkpoint block and SHA-256 of the exact unsigned bytes. The funding root in V1 commits to both ordered wire outpoints, amounts and P2WSH scripts. The verifier must accept this exact record and proof under the pre-existing VK pin, relation, profile and soundness policy. The controller checks the receipt hashes, approval flags, exit status and CPU verifier identity.
+6. The harness waits for matching fingerprints from all three processes before requesting signatures. Each signer locks and reserves its EspressoVM domain before releasing anything. The PQSB signer verifies both guardian signatures, reserves its OTS slot and checks the resulting witness against the frozen transaction. Core checks the fully signed transaction. The harness compares mined bytes and every output, then records exact-byte confirmation.
 
-### 2.1 Live Bitcoin Core v31.1.0 Regtest + Pure-CPU WHIR (`fixtures/espresso_whir_oracle_custody_report.json`)
+## Boundaries
 
-| Dimension | Live Measured Value | Notes |
-| --- | --- | --- |
-| Bitcoin Core node | `/Satoshi:31.1.0/` (`-regtest -acceptnonstdtxn=0`) | Stock standard relay policy enforced |
-| Active unwind vault profile | `segwit-p2wsh-tags-v1` (`qsb2.p2wsh_tags.TagLock`, L80 layout) | `2,686 B` witnessScript, `201/201` ops, `113` commitments, `3` tag groups, `8` lookups |
-| Funding tx (`W_1`, `1,000,000` sats) | `testmempoolaccept == true` (`sendrawtransaction` + mined) | `34 B` standard P2WSH `scriptPubKey`, `vault: 2` AEAD sealed |
-| Settlement/unwind tx (`W_1 -> payouts + P2A + W_2`) | **`1,267 vB`** (`4,560 B`, `45` witness items), **`testmempoolaccept == true`** | Standard `sendrawtransaction` + mined at height `113`; exact `gettxout` conservation (`300,000 + 200,000 + 240 + 497,260 + 2,500 == 1,000,000` sats) |
-| WHIR relation & profile | `shz/espresso-release-pqgc05/v1` (`ESPQGCSTMTv1`), `r1_f6_4_p16` | `8` SHA-256 blocks (`848 B` record), `261,738` KoalaBear R1CS constraints, `1,411,609` nonzeros |
-| Pure-CPU WHIR proving (`0 MiB` GPU VRAM) | `synth: 237.2 ms`, `setup: 2,694.4 ms`, **`prove: 4,319.2 ms`** (`8.76 s` wall) | Zero GPU dependency; `--backend gpu` fails closed |
-| Separate pure-CPU OS-process verification | **`verify: 56.97 ms`**, `vk_auth: 2,166.5 ms` (`2.37 s` cold 1-shot wall) | `pure_cpu_verifier_zero_cuda = true` |
-| WHIR wire artifact sizes | **`1,022,986 B`** `SHZW01` envelope (`1,020,541 B` proof, `2,312 B` public inputs), `28.23 MB` VK | `16/16` malformed `SHZW01` wire parser controls rejected |
-| 4-layer soundness gate (`--strict-interactive`) | **PASS** (`JohnsonBound`, Bordage et al. CCC 2026 + BCSS25) | Layer 1 interactive (0 PoW): **`100.621 b`**; Layer 2 ROM+PoW (`<=16b`): **`113.916 b`**; Layer 3 Merkle: `120.048 b` classical / `81.334 b` quantum BHT |
-| Fail-closed negative controls | **8/8 rejected** (OTS ledger untouched on all pre-spend refusals) | Tampered envelope (`exit 3`), tampered payout (`exit 3`), tampered `state_root_next` (`exit 3`), fraud-halted oracle, stale oracle, `LegacyBareV1` timelocked unwind (`TimelockedLegRequiresStandardProfile`), second spend / RBF (`OtsViolationError`), bare Legacy public mempool refusal |
+* This is a local, single-host test with ephemeral keys, one shared isolated node, test-limit PQSB and separately configured processes. The harness provisions the local trust anchors before proving. It does not establish host isolation, HSM custody, rollback protection or distributed atomic commit. A crash after reservation leaves the domain consumed. Refusal tests cover failures before reservation.
+* The oracle still attests economic validity. WHIR proves the existing Espresso release relation. Bitcoin enforces each input's script. It has no cross-input covenant forcing a compromised PQSB key holder to include the guardian input. The signing path enforces that policy off chain.
+* The old bare rollover harness and historical relay parsers remain compatibility fixtures. DLC, CET, adaptor signatures, synthetic verifier verdicts and direct SegWit signing are outside the custody path. The structural V1 API cannot authorize a release.
 
-### 2.2 Reference Production Scale Benchmarks (`SatsHedgeZero-whir-prod`)
+## Reproduce
 
-For full production clearing and canonical 30-block `ESPQGCSTMTv1` workloads (`SHZ_WHIR_PRODUCTION_PROVER.md`, same host class, `spartan-whir@14d6da42` + `Plonky3@458ef546`):
+Use a disposable Linux environment with Rust 1.90.0 for TradeLayer, Python 3.10+ with `cryptography`, Bitcoin Core 31.1 and the following independent checkouts. Build the external binaries outside this zero-dependency Cargo workspace.
 
-| Workload (`shz-whir`) | Constraints | Profile / Regime | Prove Time | Warm CPU Verify | Wire Size (`SHZW01`) |
-| --- | ---: | --- | ---: | ---: | ---: |
-| `ESPQGCSTMTv1` (8 SHA-256 blocks, live here) | `261,738` | `r1_f6_4_p16` (`JohnsonBound`, `100.6b` L1) | `4.32 s` (CPU, `0 MiB` VRAM) | `56.97 ms` | `1,022,986 B` |
-| `ESPQGCSTMTv1` (30 SHA-256 blocks) | `967,365` | `r2_f6_4_p24` (`JohnsonBound`) | `75.6 s` (10T CPU) / `13.6 s` (RTX 5080) | `27.1–47.5 ms` | `726–727 KiB` |
-| `ESPQGCSTMTv1` (30 SHA-256 blocks) | `967,365` | `r3_f6_4_p24` (`JohnsonBound`, `ood=2`) | `15.7 s` (RTX 5080) | `27.8 ms` | `570,297 B` |
-| `ESPQGCSTMTv1` (30 SHA-256 blocks) | `967,365` | `r2_f6_4_p24_unique` (`UniqueDecoding`) | `13.8 s` (RTX 5080) | `50.5 ms` | `1,248,976 B` |
-| `V5P2SortedBtcShaV3` `1,024`-fill epoch (`2x512`) | `2 x 1,253,986` | `r2_f6_4_p24` (`JohnsonBound`) | `68.1 s` total (RTX 5080) | `79.3 ms` total (`0.077 ms/fill`) | `1,523,200 B` (`1,488 B/fill`) |
+| Variable | Upstream revision |
+| --- | --- |
+| `ESPRESSOVM` | [EspressoVM cc8a7bf](https://github.com/patrickdugan/EspressoVM/tree/cc8a7bfd3d47d5f202cc798b3652c8e2fbd4bafb) |
+| `PQSB` | [PQSB 3580b12](https://github.com/EspressoSystems/PQSB/tree/3580b122962cca4089b92ae11cbd0ab1791682c5) |
+| `SHZ` | [SatsHedgeZero c6e99c5](https://github.com/patrickdugan/SatsHedgeZero/tree/c6e99c5a7e58848400b8e930a44ae4b9fc8ebf92) |
 
----
+Set the three checkout variables and `BITCOIND_BIN` to absolute paths. The harness creates and removes its own regtest datadir. It never connects to an existing wallet. A live run replaces the public receipt with fresh random test identities and chain data. On a slow host, `TL_REGTEST_STARTUP_TIMEOUT` sets the Core startup deadline in seconds. This run used 1,200 seconds and a private RAM-backed temporary directory. It tested local journal consistency during the run only.
 
-## 3. Architectural Comparison: Pure EspressoVM + WHIR + State Oracle vs. Total Cairo (`zkTL`) vs. BitVM3
-
-| Architectural Dimension | Pure EspressoVM Custody + ZK WHIR + Incorporated State Oracle (This Work) | Total Cairo Rewrite (`zkTL` / STWO) | Pure ZK BitVM3 (Garbled SNARK Verifier) |
-| --- | --- | --- | --- |
-| **Canonical consensus engine** | Single **`TradeLayer-Rust`** zero-dep `#![forbid(unsafe_code)]` engine (zero consensus duplication) | Parallel Cairo VM engine re-implementing 36+ tx types (`docs/ZK_CAIRO_INTEGRATION.md` confirms current Cairo proves only metadata binding in an incompatible `felt252` namespace) | Independent circuit/zkVM implementation plus garbled verifier |
-| **L1 mempool standardness on timelocked unwinds** | **100% standard** (`SegWitP2wshTagsV1`, `2,686 B`, `201 ops`, `testmempoolaccept == true` under `-acceptnonstdtxn=0`); bare Legacy strictly gated to non-timelocked cold vaults | Orthogonal to L1 custody (still needs a Bitcoin bridge/covenant) | Standard P2TR / P2WSH, but multi-tx dispute trees |
-| **Post-quantum L1 custody** | **Yes** (hash/subset OTS in P2WSH; no Taproot key-path $Q$) | Not addressed by Cairo itself | **No** (Taproot NUMS key-path $Q$ and P2WSH $N$-of-$N$ presigning both break under Shor's algorithm) |
-| **Post-quantum transparent proof system** | **Yes** (hash-based Spartan-WHIR over KoalaBear, no trusted setup, theorem-backed `JohnsonBound` & `UniqueDecoding` gated in verifier) | Hash-based STWO (transparent), but uncoupled from `TradeLayer-Rust` roots | Groth16 / pairing SNARKs are quantum-broken; WHIR garbled verifier remains unqualified (`bitvm3_onchain_verified = false`) |
-| **L1 validity enforcement without soft fork** | L1 enforces PQSB OTS on the exact payout tx; **EspressoVM custody controller/quorum** enforces WHIR proof + State Oracle prior to signing | None on Bitcoin L1 without BitVM/soft fork | Optimistic 1-of-N challenger disproves invalid SNARK verifier on L1 (subject to challenge window & liveness) |
-| **Engineering path to full block proving** | **Incremental, zero L1 vault migration:** swap only the pinned WHIR `vk_sha256` / `whir_program_id` as constraints move from the State Oracle into Rust-compiled WHIR/zkVM proofs | Requires full consensus port + `felt252` root reconciliation + tx32/tx34 collision repair before production use | Requires completed garbled WHIR/Flock verifier compiler + classical presigning ceremony |
-
----
-
-## 4. Separation of Cryptographic & Policy Guarantees
-
-To avoid overclaiming, the responsibility of each layer is strictly separated:
-
-1. **Proved by the ZK WHIR proof (`shz-whir`, verified in separate pure-CPU OS process):**
-   - Satisfaction of all `261,738` KoalaBear R1CS constraints of `ESPQGCSTMTv1` (`shz/espresso-release-pqgc05/v1`) binding the `576 B` public header:
-     - All 4 SHA-256 preimage-to-digest chains over `(statement_digest || checkpoint_digest)`, `(state_root_prev || state_root_next)`, `(ordered_payout_vector_hash_v2 || residual_vault_commitment)`, and `(funding_set_root || attestation_root)`,
-     - Dual-copy funding outpoint + statement + oracle epoch relay (`words 23..28 == words 28..33`),
-     - Exact 51-bit `MAX_MONEY` bounds, fee ceiling (`funded_sats - payout_sats <= max_fee_sats`), and 16-bit CSV bound (`csv_delay_blocks >= dispute_window_blocks`).
-   - Enforced fail-closed against the pinned VK SHA-256, 16 wire parser controls, and the 4-layer theorem-backed soundness gate (`CapacityBound` unconditionally rejected).
-2. **Validated by `TradeLayer-Rust` and attested by the incorporated State Oracle (`StateOracleCheckpointV1`):**
-   - Deterministic `TL-STATE-ROOT-V1` computation directly over live conservation-verified `PqsbChannelBook` state (`balances_root`, `channels_root`, `pending_withdrawals_root`, `deposit_receipts_root`, `fee_sinks_root`),
-   - Oracle epoch continuity (`state_root_prev`), freshness window (`current_height - checkpoint_height <= freshness_max_blocks`), non-halted flag (`!fraud_halted`), exact `u128` conservation, and `TimelockedLegRequiresStandardProfile` enforcement.
-   - **What the oracle still attests today:** validity of the underlying multi-type TradeLayer state transition between `state_root_prev` and `state_root_next` until full Rust-compiled block-transition proving replaces the oracle (`transitionProofComplete = false`).
-3. **Enforced by Bitcoin L1 consensus & standard relay (`bitcoind -acceptnonstdtxn=0`):**
-   - SegWit v0 P2WSH `p2wsh_tags` one-time signature verification over the exact BIP-143 `SIGHASH_ALL` transaction outputs (payouts + P2A + fresh residual SegWit PQSB vault `W_2`) and standard mempool propagation across 100% of default-policy nodes and miners.
-   - Single-use OTS discipline at the signer and relay boundary via external atomic `OtsSpendLedger` + `vault: 2` AEAD encryption at rest.
-
----
-
-## 5. Why This Avoids a Total Cairo Rewrite While Keeping an Upgrade Path
-
-- `docs/ZK_CAIRO_INTEGRATION.md` documents that the legacy `zkTL` Cairo/STWO script only proves a small metadata binding in an incompatible `felt252` namespace and collides on transaction type `34`. Re-implementing all 36+ TradeLayer transaction types in Cairo would recreate the dual-implementation consensus drift that `TradeLayer-Rust` was built to eliminate.
-- `docs/SOURCE_PROOF_LIFECYCLE.md` similarly documents why legacy Type 30 inherits `tradelayer.js` economic defects that should not be canonized in a new custody layer.
-- By freezing **one canonical Rust commitment namespace** (`CanonicalTradeLayerStateRootV1` + `WhirOracleSettlementStatementV1`) and gating Pure EspressoVM Custody on a **pinned `shz-whir` VK**, Stage 3 upgrades (moving transition constraints from the State Oracle into Rust-compiled WHIR/zkVM block-transition proofs) require **zero changes** to the Bitcoin L1 SegWit PQSB vault layout, wallet UX, `OtsSpendLedger`, or mempool relay transport — only rotating the pinned `whir_program_id` and `vk_sha256`.
-
----
-
-## 6. Honest Remaining Trust Boundaries & Open Obligations
-
-1. **Signing-time WHIR gate resides in EspressoVM, not Bitcoin Script:** Stock Bitcoin has no opcode or soft-fork covenant to verify a WHIR proof on-chain (`bitvm3_onchain_verified = false`). A compromised EspressoVM co-authorizer/threshold quorum that bypassed `EspressoWhirCustodyController` could spend the SegWit PQSB vault unilaterally without a valid WHIR proof, although any invalid settlement would lack a verifiable public `SHZW01` proof and immediately expose misbehavior to watchers.
-2. **State Oracle transition trust:** Until full `TradeLayer-Rust` block-transition proving ships, `state_root_prev -> state_root_next` economic correctness relies on the declared State Oracle mode (`MultiAttestorQuorum` / `FraudProofGuarded`) rather than an in-circuit execution proof of all 36+ transaction types.
-3. **SegWit PQSB L64/L80 vs. Legacy PQSB L124/L132 security margin:** Standard SegWit PQSB (`p2wsh_tags`) trades the classical per-try forgery bound from Legacy PQSB's `2^-124` / `2^-132` down to `2^-64`–`2^-88` to fit inside Bitcoin Core's `3,600 B` standard P2WSH limit (`2,686 B`, `201 ops`). Active timelocked unwinds therefore use SegWit PQSB for 100% standard propagation, while cold non-timelocked reserves should sweep asynchronously into bare Legacy PQSB L124/L132. *(Note: the regtest demo used upstream `test_limits=True` for fast Python solving—22 trials, `2^-56` test-limit bound—while emitting the exact production `2,686 B` / `201`-op witnessScript; production signing requires `test_limits=False` with native CPU/GPU PQSB solvers.)*
-4. **WHIR Poseidon2 Merkle quantum collision bound:** `shz-whir`'s current 8-element KoalaBear Poseidon2-16 digest gives `120.05` bits composed classical Merkle security and **`81.33` bits** quantum BHT collision resistance (`< 128`-bit PQ collision resistance until widened to `>= 13` KoalaBear elements), and non-interactive soundness relies on the Random Oracle Model (`unconditionally_sound_noninteractive = false`).
-5. **Qualification flags:** Every qualification flag in code, CLI output, and evidence reports remains strictly `false`.
+```sh
+(cd "$SHZ/crates/shz-whir" && cargo +stable build --locked --release --bins)
+export SHZ_WHIR_PROVER_BIN="$SHZ/crates/shz-whir/target/release/shz-whir-prover"
+export SHZ_WHIR_VERIFIER_BIN="$SHZ/crates/shz-whir/target/release/shz-whir-verifier"
+export PQSB_IMPLEMENTATION_APP="$PQSB/pqai-btc-everything/implementation-app"
+export PYTHONPATH="$ESPRESSOVM/src:$PQSB_IMPLEMENTATION_APP"
+cargo build --locked --bin tradelayer-pqsb-rollover
+cargo test --locked --test whir_state_oracle_settlement
+python3 adapters/pqsb-rollover-regtest/regtest_espresso_whir_oracle_custody.py
+python3 -m unittest discover -s adapters/pqsb-espresso-bridge -v
+```

@@ -31,10 +31,11 @@ from hardened_vault import (  # noqa: E402
     unseal_envelope,
     write_sealed_vault_file,
 )
+sys.path.insert(0, str(BRIDGE_DIR.parent / "pqsb-rollover-regtest"))
+from legacy_rollover_fixture import HdPqsbVaultQueue
 from pqsb_bridge import (  # noqa: E402
     DirectMinerRelay,
     DirectMinerRelayError,
-    HdPqsbVaultQueue,
     HdSegWitPqsbVaultQueue,
     PROFILE_LEGACY_BARE_V1,
     PROFILE_SEGWIT_P2WSH_TAGS_V1,
@@ -286,33 +287,9 @@ class HardenedVaultTests(unittest.TestCase):
             self.assertNotIn("key", raw_disk)
             self.assertNotIn("scalars", raw_disk)
 
-            # Sign a real SegWit PQSB spend (test_limits=True solves quickly in Python)
-            w1 = q1.derive_vault(1, passphrase)
-            spend = q1.sign_single_use_spend(
-                vault_record=w0_a,
-                funding_txid="11" * 32,
-                funding_vout=0,
-                funding_sats=500_000,
-                outputs=[(497_000, w1.script_pubkey)],
-                passphrase=passphrase,
-                purpose="segwit_unit_test_spend",
-            )
-            self.assertTrue(spend["relay_rules_ok"])
-            self.assertEqual(spend["profile"], PROFILE_SEGWIT_P2WSH_TAGS_V1)
-            self.assertEqual(spend["witness_script_len"], 2686)
-            self.assertEqual(spend["op_count"], 201)
-
-            # Second spend / RBF on same SegWit PQSB vault refused by OtsSpendLedger
-            with self.assertRaises(OtsViolationError):
-                q1.sign_single_use_spend(
-                    vault_record=w0_a,
-                    funding_txid="11" * 32,
-                    funding_vout=0,
-                    funding_sats=500_000,
-                    outputs=[(496_000, w1.script_pubkey)],
-                    passphrase=passphrase,
-                    purpose="segwit_second_spend_rbf",
-                )
+            # Witness release is exercised with real proof evidence in the live suite.
+            self.assertFalse(hasattr(q1, "sign_single_use_spend"))
+            spend = {"txid": "11" * 32, "outpoint": "22" * 32 + ":0", "raw_hex": "02000000"}
 
             # Relay permits standard public mempool for pqsbw1_ and rejects pqsb1_ in submit_segwit_pqsb_tx
             broadcasts = []

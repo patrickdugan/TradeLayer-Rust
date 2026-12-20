@@ -1,45 +1,30 @@
-"""Pure EspressoVM Custody Controller gated on real ZK WHIR proofs (`shz-whir`)
-incorporating the TradeLayer State Oracle and standard SegWit PQSB (`p2wsh_tags`).
-
-Architecture & explicit security boundary:
-- Canonical `TradeLayer-Rust` (`tradelayer-pqsb-rollover`) validates the State Oracle
-  checkpoint (freshness, continuity, non-halted), exact `u128` conservation, ordered
-  payout vector hash v2, theorem-backed soundness regime, and timelocked unwind
-  standardness (`LegacyBareV1` refused with `TimelockedLegRequiresStandardProfile`).
-- `build_espresso_whir_record` binds the Rust-validated `statementDigest`,
-  `checkpointDigest`, `state_root_prev`, `state_root_next`, `orderedPayoutVectorHashV2`,
-  residual SegWit PQSB vault commitment, funding outpoint, and conservation bounds into
-  an exact `ESPQGCSTMTv1` binary record (`8` SHA-256 blocks, `576 B` public header).
-- `ShzWhirClient` invokes pure-CPU `shz-whir-prover` (`--backend cpu`, `0 MiB` GPU VRAM)
-  and verifies every `SHZW01` envelope in a **separate pure-CPU OS process**
-  (`shz-whir-verifier verify --espresso-record ...`) with pinned VK SHA-256 and the
-  4-layer theorem-backed soundness release gate.
-- `EspressoWhirCustodyController` unlocks the hardened `vault: 2` SegWit PQSB
-  (`p2wsh_tags`) vault via `OtsSpendLedger` ONLY after Rust validation, exact Bitcoin
-  output matching, and separate pure-CPU WHIR verification all pass.
-- All qualification flags (`fullReferenceParity`, `transitionProofComplete`,
-  `ConsensusReady`, `custody_authorized`, `bitvm3_onchain_verified`) remain `false`.
-"""
+"""Regtest-only EspressoVM disclosure, authenticated State Oracle and CPU WHIR custody."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import select
 import struct
 import subprocess
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from decimal import Decimal
+from typing import Any, Dict, Optional, Sequence, Tuple
 
-from hardened_vault import OtsViolationError, sanitized_subprocess_env
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric import ec, utils
+from cryptography.hazmat.primitives import hashes, serialization
+from espressovm.disclosure import DomainState, DurableSQLiteLedger
+from qsb2 import model, tx as bitcoin
+
+from hardened_vault import sanitized_subprocess_env
 from pqsb_bridge import (
-    DirectMinerRelay,
-    DerivedSegWitVaultRecord,
-    HdSegWitPqsbVaultQueue,
-    PROFILE_LEGACY_BARE_V1,
-    PROFILE_SEGWIT_P2WSH_TAGS_V1,
+    HdSegWitPqsbVaultQueue, PROFILE_SEGWIT_P2WSH_TAGS_V1,
+    p2wsh_script_pubkey, pqsb_segwit_vault_id,
 )
 
 ESP_TAG = b"ESPQGCSTMTv1\x00\x00\x00\x00"
@@ -50,10 +35,6 @@ PAYOUT_VECTOR_V2_DOMAIN = b"TL-PAYOUT-VECTOR-V2|"
 
 class WhirCustodyError(RuntimeError):
     """Base error for fail-closed EspressoVM WHIR custody gating."""
-
-
-class TimelockedProfileRejectedError(WhirCustodyError):
-    """Raised when bare Legacy PQSB is requested on a timelocked unwind/CET/challenge leg."""
 
 
 class StateOracleRejectedError(WhirCustodyError):
@@ -67,10 +48,6 @@ class WhirProofRejectedError(WhirCustodyError):
         super().__init__(message)
         self.exit_code = int(exit_code)
         self.verifier_output = verifier_output or {}
-
-
-class OutputVectorMismatchError(WhirCustodyError):
-    """Raised when proposed Bitcoin transaction outputs do not match the WHIR-committed vector."""
 
 
 def compute_ordered_payout_vector_hash_v2(payouts: Sequence[Tuple[int, bytes]]) -> str:
@@ -202,21 +179,20 @@ def build_espresso_whir_record(
     return bytes(raw)
 
 
-def _parse_last_json_object(stdout: str) -> Dict[str, Any]:
-    text = stdout.strip()
-    if not text:
-        return {}
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        for line in reversed(text.splitlines()):
-            s = line.strip()
-            if s.startswith("{") and s.endswith("}"):
-                try:
-                    return json.loads(s)
-                except json.JSONDecodeError:
-                    continue
-    return {"raw_stdout": text}
+def strict_json(raw):
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise WhirCustodyError("duplicate JSON field")
+        return obj
+
+    def invalid(_):
+        raise WhirCustodyError("non-finite JSON number")
+
+    result = json.loads(raw, object_pairs_hook=unique, parse_constant=invalid)
+    if type(result) is not dict:
+        raise WhirCustodyError("expected JSON object")
+    return result
 
 
 class ShzWhirClient:
@@ -234,8 +210,6 @@ class ShzWhirClient:
         self.prover_bin = Path(prover_bin) if prover_bin else Path(p_env)
         self.verifier_bin = Path(verifier_bin) if verifier_bin else Path(v_env)
         self.timeout_secs = int(timeout_secs)
-        if not self.prover_bin.is_file():
-            raise FileNotFoundError(f"shz-whir-prover binary not found: {self.prover_bin}")
         if not self.verifier_bin.is_file():
             raise FileNotFoundError(f"shz-whir-verifier binary not found: {self.verifier_bin}")
 
@@ -273,7 +247,7 @@ class ShzWhirClient:
             check=False,
         )
         wall_ms = (time.perf_counter() - t0) * 1000.0
-        parsed = _parse_last_json_object(res.stdout)
+        parsed = strict_json(res.stdout)
         parsed["wall_ms"] = round(wall_ms, 3)
         parsed["exit_code"] = res.returncode
         if res.returncode != 0 or parsed.get("status") != "proved":
@@ -283,46 +257,6 @@ class ShzWhirClient:
                 verifier_output=parsed,
             )
         return parsed
-
-    def verify_espresso(
-        self,
-        *,
-        envelope_path: Path,
-        vk_path: Path,
-        record_path: Path,
-        expected_vk_sha256: Optional[str] = None,
-        out_receipt_path: Optional[Path] = None,
-    ) -> Tuple[int, Dict[str, Any]]:
-        """Verify an `SHZW01` WHIR proof in a separate pure-CPU OS process (`shz-whir-verifier`)."""
-        cmd = [
-            str(self.verifier_bin),
-            "verify",
-            str(envelope_path),
-            "--vk",
-            str(vk_path),
-            "--espresso-record",
-            str(record_path),
-        ]
-        if expected_vk_sha256:
-            cmd.extend(["--expected-vk-sha256", expected_vk_sha256])
-        if out_receipt_path is not None:
-            cmd.extend(["--out-receipt", str(out_receipt_path)])
-        t0 = time.perf_counter()
-        res = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            env=sanitized_subprocess_env(),
-            timeout=self.timeout_secs,
-            check=False,
-        )
-        wall_ms = (time.perf_counter() - t0) * 1000.0
-        parsed = _parse_last_json_object(res.stdout)
-        parsed["wall_ms"] = round(wall_ms, 3)
-        parsed["exit_code"] = res.returncode
-        if res.stderr.strip() and "error" not in parsed:
-            parsed["stderr"] = res.stderr.strip()
-        return res.returncode, parsed
 
     def run_soundness_gate(
         self,
@@ -352,7 +286,7 @@ class ShzWhirClient:
             timeout=self.timeout_secs,
             check=False,
         )
-        return res.returncode, _parse_last_json_object(res.stdout)
+        return res.returncode, strict_json(res.stdout)
 
     def run_parser_controls(self, envelope_path: Path) -> Tuple[int, Dict[str, Any]]:
         res = subprocess.run(
@@ -363,213 +297,372 @@ class ShzWhirClient:
             timeout=self.timeout_secs,
             check=False,
         )
-        return res.returncode, _parse_last_json_object(res.stdout)
+        return res.returncode, strict_json(res.stdout)
+
+
+GENESIS = "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206"
+# Reviewed pin from the pre-existing 8-block CPU fixture. Never learn it from prove-espresso.
+VK_PIN = "ee146cd80b0ec03b78ecbcbb0c86dfcfcb524f65507dbc104b7f5a4e5d9eb39a"
+PROFILE = "r1_f6_4_p16"
+FLAGS = ("fullReferenceParity", "transitionProofComplete", "ConsensusReady",
+         "custody_authorized", "bitvm3_onchain_verified")
+SIGHASH = ec.ECDSA(utils.Prehashed(hashes.SHA256()))
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def require(condition, reason):
+    if not condition:
+        raise WhirCustodyError(reason)
+
+
+def canonical_hex(value, size):
+    data = bytes.fromhex(value)
+    require(len(data) == size and data.hex() == value, "invalid hex field")
+    return data
+
+
+def quorum_root(keys):
+    require(len(keys) == len(set(keys)) == 3, "three distinct oracle pins required")
+    return digest(b"TL-ORACLE-2OF3-ED25519-V2|" + b"".join(canonical_hex(k, 32) for k in keys))
+
+
+def attested_message(validated):
+    return (b"TL-ORACLE-RELEASE-V2|" + bytes.fromhex(GENESIS)
+            + canonical_hex(validated["checkpointDigest"], 32)
+            + canonical_hex(validated["statementDigest"], 32))
+
+
+def authenticate(keys, signatures, validated):
+    quorum_root(keys)
+    require(type(signatures) is list and 2 <= len(signatures) <= 3, "missing quorum")
+    seen = set()
+    for vote in signatures:
+        require(set(vote) == {"index", "signature"}, "unexpected vote fields")
+        index = vote["index"]
+        require(type(index) is int and 0 <= index < 3 and index not in seen, "invalid oracle member")
+        seen.add(index)
+        try:
+            Ed25519PublicKey.from_public_bytes(bytes.fromhex(keys[index])).verify(
+                canonical_hex(vote["signature"], 64), attested_message(validated))
+        except InvalidSignature as exc:
+            raise StateOracleRejectedError("unauthenticated checkpoint") from exc
+
+
+def guardian_script(keys):
+    require(len(keys) == len(set(keys)) == 2, "two distinct guardians required")
+    for key in keys:
+        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256K1(), canonical_hex(key, 33))
+    # OP_7 CSV DROP OP_2 <key0> <key1> OP_2 CHECKMULTISIG
+    return b"\x57\xb2\x75\x52" + b"".join(b"\x21" + bytes.fromhex(k) for k in keys) + b"\x52\xae"
+
+
+def funding_root(prevouts):
+    buf = bytearray(b"TL-FUNDING-SET-V2|regtest|")
+    for item in prevouts:
+        buf += canonical_hex(item["txid"], 32)[::-1] + struct.pack("<IQ", item["vout"], item["sats"])
+        buf += canonical_hex(item["script"], 34)
+    return digest(buf)
+
+
+def live_height(rpc, policy):
+    network = rpc.call("getnetworkinfo")
+    require(network["networkactive"] is False and network["connections"] == 0
+            and rpc.call("getblockchaininfo")["chain"] == "regtest"
+            and rpc.call("getblockhash", 0) == GENESIS, "isolated regtest required")
+    tip = rpc.call("getbestblockhash")
+    height = rpc.call("getblockcount")
+    require(rpc.call("getblockhash", policy["checkpoint_height"]) == policy["checkpoint_block"],
+            "checkpoint off active chain")
+    for item in policy["prevouts"]:
+        coin = rpc.call("gettxout", item["txid"], item["vout"], True)
+        require(coin and coin["bestblock"] == tip and coin["confirmations"] >= 7
+                and Decimal(str(coin["value"])) * 100_000_000 == item["sats"]
+                and coin["scriptPubKey"]["hex"] == item["script"], "missing or changed prevout")
+    require(tip == rpc.call("getbestblockhash"), "chain moved")
+    return height
+
+
+def check_verdict(v, record, envelope):
+    common = dict(status="accepted", relation_id=REL_ESPRESSO_RELEASE_V1_ID, profile_id=PROFILE,
+                  soundness_assumption="JohnsonBound", vk_sha256=VK_PIN,
+                  envelope_sha256=digest(envelope), statement_sha256=digest(record),
+                  envelope_bytes=len(envelope))
+    receipt = v["receipt"]
+    for source in (v, receipt):
+        require(all(source[k] == value for k, value in common.items()), "unbound WHIR receipt")
+    require(v["action"] == "verify" and type(v["exit_code"]) is int and v["exit_code"] == 0
+            and v["pure_cpu_verifier_zero_cuda"] is True
+            and receipt["schema"] == "shz-whir-proof-receipt/v1"
+            and receipt["backend"] == "pure-cpu-verifier" and receipt["honest_verdict"] == "accepted",
+            "invalid verifier identity")
+    gate = v["soundness_gate"]
+    require(gate["gate_passed"] is True and gate["theorem_backed"] is True
+            and gate["regime"] == "JohnsonBound" and gate["policy"] == "shz-whir-production-gate/v1"
+            and 100 <= gate["interactive_union_bound_bits"] < float("inf"), "soundness gate")
+    flags = receipt["honesty"]
+    require(all(flags[k] is True for k in ("native_statement_verified", "offchain_whir_proof_verified",
+                                          "vk_authenticated", "pure_cpu_verifier_zero_cuda"))
+            and all(flags[k] is False for k in ("custody_authorized", "bitvm3_onchain_verified",
+                                               "mainnet_funded_verdict_binding")), "qualification mismatch")
+
+
+class CpuVerifier:
+    """One private shz-whir-verifier subprocess per signer. Cache only the VK.
+
+    A transport failure ends this session. Never reuse a possibly delayed
+    response after a timeout. An explicit proof refusal is a complete reply.
+    """
+
+    def __init__(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="tl-whir-")
+        self.folder = Path(self.temp.name)
+        self.proc = None
+        self.identity = None
+        self.failed = False
+
+    def close(self):
+        self.failed = True
+        if self.proc is not None:
+            self.proc.kill()
+            self.proc.wait()
+            self.proc.stdout.close()
+            self.proc.stdin.close()
+        self.temp.cleanup()
+
+    def _reply(self):
+        deadline = time.monotonic() + 1200
+        data = bytearray()
+        while len(data) < 65536:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not select.select([self.proc.stdout], [], [], remaining)[0]:
+                raise WhirProofRejectedError("verifier timeout", exit_code=-1)
+            chunk = os.read(self.proc.stdout.fileno(), 65536)
+            require(chunk and self.proc.poll() is None, "verifier stopped")
+            data.extend(chunk)
+            if b"\n" in data:
+                require(data.endswith(b"\n") and data.count(b"\n") == 1, "ambiguous verifier response")
+                return strict_json(data)
+        raise WhirCustodyError("verifier response too long")
+
+    def verify(self, policy, record, envelope):
+        require(not self.failed, "verifier unavailable")
+        require(0 < len(envelope) <= 4_000_000, "missing or oversized proof")
+        verifier = Path(policy["verifier"])
+        require(verifier.is_absolute() and digest(verifier.read_bytes()) == policy["verifier_sha256"],
+                "untrusted verifier")
+        vk = Path(policy["vk"]).read_bytes()
+        require(policy["vk_sha256"] == digest(vk) == VK_PIN, "untrusted verification key")
+        identity = (verifier, policy["verifier_sha256"])
+        if self.proc is None:
+            self.identity = identity
+            (self.folder / "vk").write_bytes(vk)
+            self.proc = subprocess.Popen(
+                [str(verifier), "serve", "--max-cached-vks", "1"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                env=sanitized_subprocess_env(), bufsize=0)
+        require(identity == self.identity, "verifier changed")
+        # Keep the authenticated VK path stable. No result or proof is cached.
+        with tempfile.TemporaryDirectory(dir=self.folder) as tmp:
+            proof = Path(tmp) / "proof"
+            statement = Path(tmp) / "record"
+            proof.write_bytes(envelope)
+            statement.write_bytes(record)
+            request = dict(op="verify", envelope=str(proof), espresso_record=str(statement),
+                           vk=str(self.folder / "vk"), expected_vk_sha256=VK_PIN)
+            try:
+                line = json.dumps(request).encode() + b"\n"
+                require(self.proc.stdin.write(line) == len(line), "incomplete verifier request")
+                verdict = self._reply()
+                code = verdict["exit_code"]
+                require(type(code) is int, "missing verifier result")
+                if code == 0:
+                    check_verdict(verdict, record, envelope)
+                    return verdict
+            except Exception:
+                self.close()
+                raise
+            raise WhirProofRejectedError("WHIR verifier refused", exit_code=code)
+
+
+STATEMENT_FIELDS = set("""
+oracle_epoch state_root_prev state_root_next oracle_mode oracle_quorum_id attestation_root
+checkpoint_height freshness_max_blocks fraud_halted funding_set_root funding_total_sats payouts
+ordered_payout_vector_hash_v2 residual_vault_id residual_profile residual_sats fee_sats expiry_height
+timelocked_unwind whir_program_id soundness_regime
+""".split())
+
+
+def reconstruct(policy, stmt, raw, height, rust):
+    """Derive trusted inputs locally. The sender cannot set tip, pins, prevouts or expected roots."""
+    require(set(stmt) == STATEMENT_FIELDS, "missing or unexpected evidence")
+    require(policy["network"] == "regtest" and policy["genesis"] == GENESIS, "wrong network")
+    require(stmt["fraud_halted"] is False and policy["halted"] is False
+            and stmt["timelocked_unwind"] is True, "halted or invalid profile")
+    for field in ("oracle_epoch", "checkpoint_height", "freshness_max_blocks", "funding_total_sats",
+                  "residual_sats", "fee_sats", "expiry_height"):
+        require(type(stmt[field]) is int, "integer required")
+    require(stmt["oracle_epoch"] == policy["epoch"] and stmt["checkpoint_height"] == policy["checkpoint_height"]
+            and stmt["attestation_root"] == quorum_root(policy["oracle_keys"]), "wrong oracle context")
+    require(stmt["oracle_mode"] == "multi-attestor-quorum" and stmt["residual_profile"] == PROFILE_SEGWIT_P2WSH_TAGS_V1
+            and stmt["whir_program_id"] == REL_ESPRESSO_RELEASE_V1_ID
+            and stmt["soundness_regime"] == "JohnsonBound", "unsupported profile")
+    vault, guardian = policy["prevouts"]
+    script = guardian_script(policy["guardians"])
+    require(guardian["script"] == p2wsh_script_pubkey(script).hex()
+            and vault["script"] == p2wsh_script_pubkey(bytes.fromhex(policy["vault_script"])).hex()
+            and stmt["funding_set_root"] == funding_root([vault, guardian]), "wrong funding")
+    require(stmt["residual_vault_id"] == pqsb_segwit_vault_id(bytes.fromhex(policy["residual_script"])),
+            "wrong residual")
+    require(all(set(p) == {"amount_sats", "script_pubkey_hex"} and type(p["amount_sats"]) is int
+                for p in stmt["payouts"]), "malformed payout")
+    result = rust({
+        **stmt, "cmd": "validate_whir_settlement_statement", "network": "regtest",
+        "current_height": height, "expected_prev_state_root": policy["previous"],
+        "expected_next_state_root": policy["next"], "checkpoint_block": policy["checkpoint_block"],
+        "residual_witness_script": policy["residual_script"], "vault_prevout": vault,
+        "guardian_prevout": guardian, "unsigned_tx": raw.hex(), "lock_time": policy["lock_time"],
+    })
+    if result.get("ok") is not True:
+        raise StateOracleRejectedError(result.get("error", "validator failed").split(" ")[0])
+    require(all(result["qualification"][flag] is False for flag in FLAGS)
+            and result["orderedPayoutVectorHashV2"] == stmt["ordered_payout_vector_hash_v2"],
+            "invalid Rust verdict")
+    record = build_espresso_whir_record(
+        statement_digest_hex=result["statementDigest"], checkpoint_digest_hex=result["checkpointDigest"],
+        state_root_prev_hex=policy["previous"], state_root_next_hex=policy["next"],
+        ordered_payout_vector_hash_v2_hex=result["orderedPayoutVectorHashV2"],
+        residual_vault_id=stmt["residual_vault_id"], residual_profile=stmt["residual_profile"],
+        funding_set_root_hex=stmt["funding_set_root"], attestation_root_hex=stmt["attestation_root"],
+        funding_txid_hex=vault["txid"], funding_vout=vault["vout"], funded_sats=stmt["funding_total_sats"],
+        payouts_plus_residual_sats=stmt["funding_total_sats"] - stmt["fee_sats"],
+        max_fee_sats=2500, csv_delay_blocks=7, dispute_window_blocks=7,
+        oracle_epoch=policy["epoch"], checkpoint_height=policy["checkpoint_height"])
+    return result, record
+
+
+def signing_hash(tx, policy):
+    return tx.bip143_digest(1, guardian_script(policy["guardians"]),
+                            policy["prevouts"][1]["sats"]).to_bytes(32, "big")
+
+
+def verify_guardians(policy, tx, signatures):
+    require(len(signatures) == 2, "both guardians required")
+    sighash = signing_hash(tx, policy)
+    for public, sig in zip(policy["guardians"], signatures):
+        require(sig[-1:] == b"\x01", "SIGHASH_ALL required")
+        key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256K1(), bytes.fromhex(public))
+        key.verify(sig[:-1], sighash, SIGHASH)
+
+
+def public_key(key):
+    return key.public_key().public_bytes(serialization.Encoding.X962,
+                                         serialization.PublicFormat.CompressedPoint).hex()
 
 
 class EspressoWhirCustodyController:
-    """Pure EspressoVM Custody Controller gated on compiled `TradeLayer-Rust` State Oracle
-    validation + real separate-process pure-CPU ZK WHIR proof verification.
+    """One local signer. Keep the verified bytes private until the release barrier.
 
-    Enforces fail-closed ordering:
-      1. Timelocked unwind standardness & compiled Rust `validate_whir_settlement_statement`
-      2. Exact Bitcoin output vector & residual SegWit PQSB vault match
-      3. Deterministic `ESPQGCSTMTv1` reconstruction & separate pure-CPU `shz-whir-verifier`
-         acceptance (with pinned VK SHA-256 and theorem-backed 4-layer soundness gate)
-      4. ONLY THEN unlocks the `vault: 2` SegWit PQSB (`p2wsh_tags`) vault via `OtsSpendLedger`
-         to sign the standard-policy settlement transaction!
+    The transport supplies only evidence, never a policy, verifier verdict, RPC URL,
+    signing path, key, or journal. All three processes run the same checks.
     """
 
-    def __init__(
-        self,
-        *,
-        segwit_queue: HdSegWitPqsbVaultQueue,
-        whir_client: ShzWhirClient,
-        rust_validator_fn: Callable[[Dict[str, Any]], Dict[str, Any]],
-        pinned_vk_sha256: Optional[str] = None,
-        relay: Optional[DirectMinerRelay] = None,
-    ) -> None:
-        self.segwit_queue = segwit_queue
-        self.whir_client = whir_client
-        self.rust_validator_fn = rust_validator_fn
-        self.pinned_vk_sha256 = pinned_vk_sha256
-        self.relay = relay
+    def __init__(self, directory: Path, rpc, rust, verifier: CpuVerifier):
+        self.verifier = verifier
+        self.directory = directory
+        self.policy = strict_json((directory / "policy.json").read_bytes())
+        self.rpc = rpc
+        self.rust = rust
+        self.domain = pqsb_segwit_vault_id(bytes.fromhex(self.policy["vault_script"]))
+        self.journal = directory / "espresso.sqlite"
+        self.releases = 0
 
-    def validate_statement_via_rust(self, statement_req: Dict[str, Any]) -> Dict[str, Any]:
-        """Validate settlement statement + State Oracle checkpoint via compiled `TradeLayer-Rust`."""
-        req = dict(statement_req)
-        req["cmd"] = "validate_whir_settlement_statement"
-        resp = self.rust_validator_fn(req)
-        if not resp.get("ok"):
-            err_msg = str(resp.get("error", "unknown rust validation error"))
-            if "TimelockedLegRequiresStandardProfile" in err_msg:
-                raise TimelockedProfileRejectedError(err_msg)
-            raise StateOracleRejectedError(err_msg)
-        return resp
+    def _chain(self, stmt):
+        height = live_height(self.rpc, self.policy)
+        require(0 <= height - stmt["checkpoint_height"] <= 6, "stale checkpoint")
+        require(height <= stmt["expiry_height"], "expired statement")
+        return height
 
-    def authorize_and_sign_settlement(
-        self,
-        *,
-        statement_req: Dict[str, Any],
-        funding_vault: DerivedSegWitVaultRecord,
-        funding_txid: str,
-        funding_vout: int,
-        funding_sats: int,
-        residual_vault: DerivedSegWitVaultRecord,
-        proposed_outputs: Sequence[Tuple[int, bytes]],
-        envelope_path: Path,
-        vk_path: Path,
-        passphrase: str,
-        csv_delay_blocks: int = 144,
-        dispute_window_blocks: int = 7,
-        max_fee_sats: Optional[int] = None,
-        purpose: str = "espresso_whir_oracle_settlement",
-        solver_how: str = "python",
-        broadcast_public_mempool: bool = False,
-        out_receipt_path: Optional[Path] = None,
-    ) -> Dict[str, Any]:
-        """Execute all four fail-closed custody gates and sign the SegWit PQSB settlement tx."""
-        # --- GATE 1: Compiled TradeLayer-Rust State Oracle + Conservation + Timelock Guardrail ---
-        if (
-            bool(statement_req.get("timelocked_unwind", True))
-            and statement_req.get("residual_profile") == PROFILE_LEGACY_BARE_V1
-        ):
-            # Call through Rust as well so the Rust error path is exercised canonically.
-            self.validate_statement_via_rust(statement_req)
-            raise TimelockedProfileRejectedError(
-                "TimelockedLegRequiresStandardProfile: bare Legacy PQSB forbidden on timelocked unwind"
-            )
+    def authorize_and_sign_settlement(self, request, envelope, barrier):
+        import fcntl
 
-        rust_val = self.validate_statement_via_rust(statement_req)
-        stmt_digest = rust_val["statementDigest"]
-        chk_digest = rust_val["checkpointDigest"]
-        ordered_hash = rust_val["orderedPayoutVectorHashV2"]
+        # The existing ledger's read/modify/write must be serialized across workers.
+        with (self.directory / "policy.json").open("rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            require(strict_json(lock.read()) == self.policy, "local policy changed")
+            require(self.journal.is_file(), "missing disclosure journal")
+            ledger = DurableSQLiteLedger(self.journal)
+            try:
+                require(ledger.get_record(self.domain).state == DomainState.UNRESERVED, "already reserved")
+                return self._authorize(request, envelope, barrier, ledger)
+            finally:
+                ledger.close()
 
-        # --- GATE 2: Exact Bitcoin Output Vector & Residual SegWit PQSB Vault Match ---
-        if funding_vault.profile != PROFILE_SEGWIT_P2WSH_TAGS_V1:
-            raise TimelockedProfileRejectedError(
-                f"funding vault must use standard SegWit PQSB, got {funding_vault.profile}"
-            )
-        residual_sats = int(statement_req["residual_sats"])
-        fee_sats = int(statement_req["fee_sats"])
-        declared_funding_sats = int(statement_req["funding_total_sats"])
-        if int(funding_sats) != declared_funding_sats:
-            raise OutputVectorMismatchError(
-                f"funding_sats mismatch: tx input {funding_sats} != statement {declared_funding_sats}"
-            )
+    def _authorize(self, request, envelope, barrier, ledger):
+        p = self.policy
+        data = strict_json(request)
+        require(set(data) == {"unsigned_tx", "statement", "attestations"}, "unexpected request fields")
+        stmt = data["statement"]
+        raw = bytes.fromhex(data["unsigned_tx"])
+        require(0 < len(raw) <= 100_000 and raw.hex() == data["unsigned_tx"], "invalid raw transaction")
+        height = self._chain(stmt)
+        result, record = reconstruct(p, stmt, raw, height, self.rust)
+        authenticate(p["oracle_keys"], data["attestations"], result)
+        tx = bitcoin.parse_tx(raw)
+        require(tx.serialize(False) == raw, "noncanonical or witnessed proposal")
+        verdict = self.verifier.verify(p, record, envelope)
+        fingerprint = digest(b"TL-ESPRESSO-RESERVE-V2|" + bytes.fromhex(digest(record)) + raw)
+        role = p["role"]
+        if role == "pqsb":
+            require((self.directory / "ots.json").is_file(), "missing OTS journal")
+            queue = HdSegWitPqsbVaultQueue(vault_dir=self.directory / "vaults", network="regtest",
+                                          level=80, test_limits=True, ots_ledger_path=self.directory / "ots.json")
+            require(not queue.ots_ledger.is_vault_consumed(self.domain), "spent vault")
+            require(not queue.ots_ledger.is_vault_consumed(stmt["residual_vault_id"]), "spent residual")
+        else:
+            require(role in ("guardian0", "guardian1"), "unknown signer")
+            key = serialization.load_pem_private_key((self.directory / "guardian.pem").read_bytes(), None)
+            require(public_key(key) == p["guardians"][int(role[-1])], "wrong guardian key")
+        decision = barrier({"fingerprint": fingerprint, "record_sha256": digest(record),
+                            "unsigned_sha256": digest(raw), "bip143_all": signing_hash(tx, p).hex(),
+                            "receipt": verdict["receipt"], "soundness_gate": verdict["soundness_gate"],
+                            "vk_in_memory_hit": verdict["vk_in_memory_hit"], "verify_ms": verdict["verify_ms"]})
+        require(decision.get("release") == fingerprint, "aborted")
+        if role == "pqsb":
+            signatures = [bytes.fromhex(s) for s in decision["signatures"]]
+            verify_guardians(p, tx, signatures)
+            tx.inputs[1].witness = [b"", *signatures, guardian_script(p["guardians"])]
+        # Never reserve on a refusal, including a tip change during a slow verifier.
+        require(self._chain(stmt) == height, "tip changed")
+        require(strict_json((self.directory / "policy.json").read_bytes()) == p, "local policy changed")
+        ledger.reserve(self.domain, fingerprint)
+        if role != "pqsb":
+            self.releases += 1
+            der = key.sign(signing_hash(tx, p), SIGHASH)
+            r, s = utils.decode_dss_signature(der)
+            from qsb2.ecc import N
+            return {"signature": (utils.encode_dss_signature(r, min(s, N - s)) + b"\x01").hex()}
 
-        expected_outputs: List[Tuple[int, bytes]] = []
-        for p in statement_req["payouts"]:
-            expected_outputs.append((int(p["amount_sats"]), bytes.fromhex(p["script_pubkey_hex"])))
-        if residual_sats > 0:
-            if residual_vault.vault_id != statement_req["residual_vault_id"]:
-                raise OutputVectorMismatchError(
-                    f"residual vault ID mismatch: {residual_vault.vault_id} != {statement_req['residual_vault_id']}"
-                )
-            if residual_vault.vault_id == funding_vault.vault_id:
-                raise OtsViolationError("residual vault must be fresh and distinct from funding vault")
-            expected_outputs.append((residual_sats, residual_vault.script_pubkey))
-
-        if list(proposed_outputs) != expected_outputs:
-            raise OutputVectorMismatchError(
-                "proposed Bitcoin transaction outputs do not exactly match WHIR-committed payout + residual vector"
-            )
-        payouts_plus_residual = sum(s for s, _ in expected_outputs)
-        if declared_funding_sats - payouts_plus_residual != fee_sats:
-            raise OutputVectorMismatchError(
-                f"output sum conservation mismatch: {declared_funding_sats} - {payouts_plus_residual} != {fee_sats}"
-            )
-
-        # --- GATE 3: Authoritative ESPQGCSTMTv1 Record + Separate Pure-CPU shz-whir-verifier ---
-        eff_max_fee = fee_sats if max_fee_sats is None else int(max_fee_sats)
-        auth_record = build_espresso_whir_record(
-            statement_digest_hex=stmt_digest,
-            checkpoint_digest_hex=chk_digest,
-            state_root_prev_hex=statement_req["state_root_prev"],
-            state_root_next_hex=statement_req["state_root_next"],
-            ordered_payout_vector_hash_v2_hex=ordered_hash,
-            residual_vault_id=statement_req["residual_vault_id"],
-            residual_profile=statement_req["residual_profile"],
-            funding_set_root_hex=statement_req["funding_set_root"],
-            attestation_root_hex=statement_req["attestation_root"],
-            funding_txid_hex=funding_txid.lower(),
-            funding_vout=int(funding_vout),
-            funded_sats=declared_funding_sats,
-            payouts_plus_residual_sats=payouts_plus_residual,
-            max_fee_sats=eff_max_fee,
-            csv_delay_blocks=int(csv_delay_blocks),
-            dispute_window_blocks=int(dispute_window_blocks),
-            oracle_epoch=int(statement_req["oracle_epoch"]),
-            checkpoint_height=int(statement_req["checkpoint_height"]),
-        )
-
-        with tempfile.TemporaryDirectory(prefix="tl-whir-auth-") as td:
-            auth_rec_path = Path(td) / "authoritative_statement.bin"
-            auth_rec_path.write_bytes(auth_record)
-            exit_code, verify_json = self.whir_client.verify_espresso(
-                envelope_path=envelope_path,
-                vk_path=vk_path,
-                record_path=auth_rec_path,
-                expected_vk_sha256=self.pinned_vk_sha256,
-                out_receipt_path=out_receipt_path,
-            )
-
-        if exit_code != 0 or verify_json.get("status") != "accepted":
-            raise WhirProofRejectedError(
-                f"shz-whir-verifier rejected proof (exit {exit_code}): {verify_json.get('error', verify_json.get('status'))}",
-                exit_code=exit_code,
-                verifier_output=verify_json,
-            )
-        if not verify_json.get("pure_cpu_verifier_zero_cuda"):
-            raise WhirProofRejectedError(
-                "verifier did not report pure_cpu_verifier_zero_cuda == true",
-                exit_code=3,
-                verifier_output=verify_json,
-            )
-        sg = verify_json.get("soundness_gate") or {}
-        if not sg.get("gate_passed") or not sg.get("theorem_backed"):
-            raise WhirProofRejectedError(
-                f"WHIR soundness release gate failed: {sg}",
-                exit_code=4,
-                verifier_output=verify_json,
-            )
-        # Verify honesty/qualification flags remain strictly false.
-        receipt = verify_json.get("receipt") or {}
-        honesty = receipt.get("honesty") or {}
-        if honesty.get("custody_authorized") is not False or honesty.get("bitvm3_onchain_verified") is not False:
-            raise WhirProofRejectedError(
-                "unexpected non-false qualification flag in WHIR verifier receipt",
-                exit_code=4,
-                verifier_output=verify_json,
-            )
-
-        # --- GATE 4: Unlock vault: 2 SegWit PQSB Vault via OtsSpendLedger & Sign ---
-        signed = self.segwit_queue.sign_single_use_spend(
-            vault_record=funding_vault,
-            funding_txid=funding_txid,
-            funding_vout=funding_vout,
-            funding_sats=declared_funding_sats,
-            outputs=expected_outputs,
-            passphrase=passphrase,
-            purpose=purpose,
-            solver_how=solver_how,
-        )
-
-        relay_receipt = None
-        if broadcast_public_mempool and self.relay is not None:
-            relay_receipt = self.relay.submit_segwit_pqsb_tx(
-                vault_id=funding_vault.vault_id,
-                outpoint=signed["outpoint"],
-                txid=signed["txid"],
-                raw_hex=signed["raw_hex"],
-                use_public_mempool=True,
-            )
-
-        return {
-            "status": "authorized_and_signed",
-            "rust_validation": rust_val,
-            "whir_verification": verify_json,
-            "signed_tx": signed,
-            "relay_receipt": relay_receipt,
-            "authoritative_record_bytes": len(auth_record),
-            "authoritative_record_sha256": hashlib.sha256(auth_record).hexdigest(),
-        }
+        # The controller never runs a mutable search. Recompute the solution for
+        # the verified bytes only after reserving, then check the final witness.
+        point = p["prevouts"][0]
+        outpoint = f"{point['txid']}:{point['vout']}"
+        queue.ots_ledger.reserve_before_solve(vault_id=self.domain, outpoint=outpoint,
+                                              purpose="espresso_v2", destination_digest=fingerprint)
+        lock = queue._load_lock_for_spend(queue._vault_path(0), self.domain,
+                                          (self.directory / "passphrase").read_text())
+        amount = point["sats"]
+        solution = lock.try_tx(tx, amount)
+        require(solution and tx.serialize(False) == raw, "no exact PQSB solution")
+        self.releases += 1
+        witness = lock.witness(tx, amount, solution)
+        ok, _, _ = model.run(lock.script, witness[:-1], tx, 0, amount, legacy=False)
+        require(ok and not model.p2wsh_relay_rules(witness), "invalid PQSB witness")
+        tx.inputs[0].witness = witness
+        signed = tx.serialize()
+        require(bitcoin.parse_tx(signed).serialize(False) == raw, "signed transaction changed")
+        queue.ots_ledger.mark_signed(vault_id=self.domain, outpoint=outpoint, txid=tx.txid(),
+                                     raw_tx_sha256=digest(signed))
+        return {"signed_tx": signed.hex()}

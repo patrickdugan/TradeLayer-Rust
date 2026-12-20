@@ -16,14 +16,14 @@ use tradelayer_core::pqsb_channel_rollover::{
 };
 use tradelayer_core::pqsb_vault::{
     hex_lower, inspect_bare_pqsb_legacy_script, inspect_segwit_pqsb_tags_witness_script,
-    PqsbVaultId, PqsbVaultProfile,
+    PqsbSegwitVaultId, PqsbVaultId, PqsbVaultProfile,
 };
 use tradelayer_core::whir_state_oracle_settlement::{
-    compute_ordered_payout_vector_hash_v2, CanonicalTradeLayerStateRootV1,
-    SettlementPayoutOutputV1, StateOracleCheckpointV1, StateOracleMode,
-    WhirOracleSettlementStatementV1, WhirSoundnessRegime, QUALIFICATION_BITVM3_ONCHAIN_VERIFIED,
-    QUALIFICATION_CONSENSUS_READY, QUALIFICATION_CUSTODY_AUTHORIZED,
-    QUALIFICATION_FULL_REFERENCE_PARITY, QUALIFICATION_TRANSITION_PROOF_COMPLETE,
+    CanonicalTradeLayerStateRootV1, CustodyInput, RegtestSpendV2, SettlementPayoutOutputV1,
+    StateOracleCheckpointV1, StateOracleMode, WhirOracleSettlementStatementV1, WhirSoundnessRegime,
+    QUALIFICATION_BITVM3_ONCHAIN_VERIFIED, QUALIFICATION_CONSENSUS_READY,
+    QUALIFICATION_CUSTODY_AUTHORIZED, QUALIFICATION_FULL_REFERENCE_PARITY,
+    QUALIFICATION_TRANSITION_PROOF_COMPLETE,
 };
 
 fn decode_hex(raw: &str) -> Result<Vec<u8>, String> {
@@ -247,15 +247,41 @@ fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> 
         }
         "validate_whir_settlement_statement" => {
             let current_height = field_u64(&req, "current_height")?;
-            let expected_prev = match field_opt_string(&req, "expected_prev_state_root")? {
-                Some(h) if !h.is_empty() => Some(decode_hex32(&h, "expected_prev_state_root")?),
-                _ => None,
+            if field_string(&req, "network")? != "regtest" {
+                return Err("regtest only".into());
+            }
+            let hash = |key: &str| decode_hex32(&field_string(&req, key)?, key);
+            let expected_prev = hash("expected_prev_state_root")?;
+            let expected_next = hash("expected_next_state_root")?;
+            let input = |name: &str| -> Result<CustodyInput, String> {
+                let item = req
+                    .field(name)
+                    .map_err(|e| format!("{e:?}"))?
+                    .ok_or("missing prevout")?;
+                Ok(CustodyInput {
+                    txid: decode_hex32(&field_string(&item, "txid")?, "txid")?,
+                    vout: field_u64(&item, "vout")?
+                        .try_into()
+                        .map_err(|_| "invalid vout")?,
+                    sats: field_u64(&item, "sats")?,
+                    script_pubkey: decode_hex(&field_string(&item, "script")?)?
+                        .try_into()
+                        .map_err(|_| "invalid prevout script")?,
+                })
             };
-            let expected_next = match field_opt_string(&req, "expected_next_state_root")? {
-                Some(h) if !h.is_empty() => Some(decode_hex32(&h, "expected_next_state_root")?),
-                _ => None,
+            let spend = RegtestSpendV2 {
+                inputs: [input("vault_prevout")?, input("guardian_prevout")?],
+                residual: PqsbSegwitVaultId::from_witness_script(&decode_hex(&field_string(
+                    &req,
+                    "residual_witness_script",
+                )?)?)
+                .map_err(|e| e.to_string())?,
+                lock_time: field_u64(&req, "lock_time")?
+                    .try_into()
+                    .map_err(|_| "invalid lock time")?,
+                checkpoint_block: hash("checkpoint_block")?,
             };
-
+            let proposed = decode_hex(&field_string(&req, "unsigned_tx")?)?;
             let oracle_mode_str = field_string(&req, "oracle_mode")?;
             let oracle_mode = StateOracleMode::parse(&oracle_mode_str)
                 .ok_or_else(|| format!("unsupported oracle_mode: {oracle_mode_str}"))?;
@@ -277,7 +303,7 @@ fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> 
                 )?,
                 checkpoint_height: field_u64(&req, "checkpoint_height")?,
                 freshness_max_blocks: field_u64(&req, "freshness_max_blocks")?,
-                fraud_halted: field_bool(&req, "fraud_halted", Some(false))?,
+                fraud_halted: field_bool(&req, "fraud_halted", None)?,
             };
 
             let profile_str = field_string(&req, "residual_profile")?;
@@ -303,11 +329,7 @@ fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> 
                     script_pubkey,
                 });
             }
-            let ordered_hash = match field_opt_string(&req, "ordered_payout_vector_hash_v2")? {
-                Some(h) if !h.is_empty() => decode_hex32(&h, "ordered_payout_vector_hash_v2")?,
-                _ => compute_ordered_payout_vector_hash_v2(&payouts),
-            };
-
+            let ordered_hash = hash("ordered_payout_vector_hash_v2")?;
             let stmt = WhirOracleSettlementStatementV1 {
                 state_oracle_checkpoint: checkpoint,
                 funding_set_root: decode_hex32(
@@ -322,12 +344,18 @@ fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> 
                 residual_sats: field_u128(&req, "residual_sats")?,
                 fee_sats: field_u128(&req, "fee_sats")?,
                 expiry_height: field_u64(&req, "expiry_height")?,
-                timelocked_unwind: field_bool(&req, "timelocked_unwind", Some(true))?,
+                timelocked_unwind: field_bool(&req, "timelocked_unwind", None)?,
                 whir_program_id: field_string(&req, "whir_program_id")?,
                 soundness_regime,
             };
-            let digest = stmt
-                .validate(current_height, expected_prev, expected_next)
+            let digest = spend
+                .bind(
+                    &stmt,
+                    current_height,
+                    expected_prev,
+                    expected_next,
+                    &proposed,
+                )
                 .map_err(|e| e.to_string())?;
             let checkpoint_digest = stmt.state_oracle_checkpoint.checkpoint_digest();
             Ok(format!(
