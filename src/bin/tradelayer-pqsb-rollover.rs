@@ -19,11 +19,12 @@ use tradelayer_core::pqsb_vault::{
     PqsbSegwitVaultId, PqsbVaultId, PqsbVaultProfile,
 };
 use tradelayer_core::whir_state_oracle_settlement::{
-    CanonicalTradeLayerStateRootV1, CustodyInput, PrivateSignetReceipt, RegtestSpendV2,
-    SettlementPayoutOutputV1, StateOracleCheckpointV1, StateOracleMode,
-    WhirOracleSettlementStatementV1, WhirSoundnessRegime, QUALIFICATION_BITVM3_ONCHAIN_VERIFIED,
-    QUALIFICATION_CONSENSUS_READY, QUALIFICATION_CUSTODY_AUTHORIZED,
-    QUALIFICATION_FULL_REFERENCE_PARITY, QUALIFICATION_TRANSITION_PROOF_COMPLETE, SIGNET_GENESIS,
+    CanonicalTradeLayerStateRootV1, CustodyInput, GeneralBlockTx, GeneralSignetTxOp,
+    PrivateSignetGeneralBook, PrivateSignetReceipt, RegtestSpendV2, SettlementPayoutOutputV1,
+    StateOracleCheckpointV1, StateOracleMode, WhirOracleSettlementStatementV1, WhirSoundnessRegime,
+    QUALIFICATION_BITVM3_ONCHAIN_VERIFIED, QUALIFICATION_CONSENSUS_READY,
+    QUALIFICATION_CUSTODY_AUTHORIZED, QUALIFICATION_FULL_REFERENCE_PARITY,
+    QUALIFICATION_TRANSITION_PROOF_COMPLETE, SIGNET_GENESIS,
 };
 
 fn decode_hex(raw: &str) -> Result<Vec<u8>, String> {
@@ -198,9 +199,73 @@ fn receipt_snapshot(receipt: &PrivateSignetReceipt) -> String {
     )
 }
 
+fn general_book_snapshot(general: &PrivateSignetGeneralBook) -> String {
+    let state = general.state();
+    let balances: Vec<String> = general
+        .book()
+        .available_balances()
+        .iter()
+        .map(|((acct, prop), atoms)| {
+            format!(
+                r#"{{"account":{},"propertyId":{},"atoms":"{}"}}"#,
+                json_escape(acct.as_str()),
+                prop.get(),
+                atoms
+            )
+        })
+        .collect();
+    let receipts: Vec<String> = general
+        .receipts()
+        .iter()
+        .map(|r| json_escape(&hex_lower(r)))
+        .collect();
+    let last_block = match general.last_block() {
+        Some(applied) => format!(
+            r#"{{"blockTxBatchDigest":{},"redemptionEvent":{},"withdrawalHolder":{},"withdrawalAmountSats":{},"withdrawalReceiptId":{}}}"#,
+            json_escape(&hex_lower(&applied.block_tx_batch_digest)),
+            applied
+                .redemption_event
+                .map_or_else(|| "null".to_owned(), |e| json_escape(&hex_lower(&e))),
+            applied
+                .withdrawal_holder
+                .map_or_else(|| "null".to_owned(), |h| json_escape(&hex_lower(&h))),
+            applied.withdrawal_amount_sats,
+            applied
+                .withdrawal_receipt_id
+                .map_or_else(|| "null".to_owned(), |id| json_escape(&hex_lower(&id))),
+        ),
+        None => "null".to_owned(),
+    };
+    format!(
+        r#"{{"ok":true,"depositReceiptId":"{}","propertyId":164,"supplyAtoms":"{}","feeSinkAtoms":"{}","balances":[{}],"receipts":[{}],"stateRoot":"{}","balancesRoot":"{}","channelsRoot":"{}","pendingWithdrawalsRoot":"{}","depositReceiptsRoot":"{}","feeSinksRoot":"{}","blockHeight":{},"blockHash":"{}","lastBlock":{}}}"#,
+        hex_lower(&general.deposit_receipt_id()),
+        general.supply(),
+        general.fee_sink(),
+        balances.join(","),
+        receipts.join(","),
+        hex_lower(&state.state_root()),
+        hex_lower(&state.balances_root),
+        hex_lower(&state.channels_root),
+        hex_lower(&state.pending_withdrawals_root),
+        hex_lower(&state.deposit_receipts_root),
+        hex_lower(&state.fee_sinks_root),
+        state.block_height,
+        hex_lower(&state.block_hash),
+        last_block
+    )
+}
+
+fn decode_hex22(raw: &str, label: &str) -> Result<[u8; 22], String> {
+    let bytes = decode_hex(raw).map_err(|e| format!("bad {label}: {e}"))?;
+    bytes
+        .try_into()
+        .map_err(|v: Vec<u8>| format!("{label} must be 22 bytes, got {}", v.len()))
+}
+
 fn handle_cmd(
     book: &mut PqsbChannelBook,
     receipt: &mut Option<PrivateSignetReceipt>,
+    general: &mut Option<PrivateSignetGeneralBook>,
     line: &str,
 ) -> Result<String, String> {
     let req = RpcValue::parse(line).map_err(|e| format!("invalid json: {e:?}"))?;
@@ -319,9 +384,79 @@ fn handle_cmd(
                 .map_err(|e| e.to_string())?;
             Ok(receipt_snapshot(issued))
         }
-        "validate_whir_settlement_statement" | "validate_private_signet_redemption" => {
+        "general_issue_deposit" => {
+            require_private_signet(&req)?;
+            if general.is_some() {
+                return Err("general deposit already issued".into());
+            }
+            let issued = PrivateSignetGeneralBook::issue_deposit(
+                custody_input(&req, "vault_prevout")?,
+                decode_hex22(&field_string(&req, "destination")?, "destination")?,
+                field_u64(&req, "block_height")?,
+                decode_hex32(&field_string(&req, "block_hash")?, "block_hash")?,
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(general_book_snapshot(general.insert(issued)))
+        }
+        "general_apply_block" => {
+            require_private_signet(&req)?;
+            let state = general.as_mut().ok_or("unissued general deposit")?;
+            let block_height = field_u64(&req, "block_height")?;
+            let block_hash = decode_hex32(&field_string(&req, "block_hash")?, "block_hash")?;
+            let txs_val = req
+                .field("txs")
+                .map_err(|e| format!("bad txs: {e:?}"))?
+                .ok_or_else(|| "missing txs array".to_owned())?;
+            let mut txs = Vec::new();
+            for item in txs_val
+                .as_array()
+                .map_err(|e| format!("txs array: {e:?}"))?
+            {
+                let txid_display = decode_hex32(&field_string(&item, "txid")?, "txid")?;
+                let op_str = field_string(&item, "op")?;
+                let op = match op_str.as_str() {
+                    "non_tl" => GeneralSignetTxOp::NonTl,
+                    "send" => GeneralSignetTxOp::Send {
+                        sender: decode_hex22(&field_string(&item, "sender")?, "sender")?,
+                        recipient: decode_hex22(&field_string(&item, "recipient")?, "recipient")?,
+                        amount_sats: field_u64(&item, "amount_sats")?,
+                    },
+                    "redeem" => GeneralSignetTxOp::Redeem {
+                        holder: decode_hex22(&field_string(&item, "holder")?, "holder")?,
+                        receipt_id: decode_hex32(
+                            &field_string(&item, "receipt_id")?,
+                            "receipt_id",
+                        )?,
+                        amount_sats: field_u64(&item, "amount_sats")?,
+                    },
+                    "fee_sink" => GeneralSignetTxOp::FeeSink {
+                        sender: decode_hex22(&field_string(&item, "sender")?, "sender")?,
+                        amount_sats: field_u64(&item, "amount_sats")?,
+                    },
+                    "issue" => GeneralSignetTxOp::Issue {
+                        receipt_id: decode_hex32(
+                            &field_string(&item, "receipt_id")?,
+                            "receipt_id",
+                        )?,
+                        recipient: decode_hex22(&field_string(&item, "recipient")?, "recipient")?,
+                        amount_sats: field_u64(&item, "amount_sats")?,
+                    },
+                    other => return Err(format!("unknown general tx op: {other}")),
+                };
+                txs.push(GeneralBlockTx { txid_display, op });
+            }
+            state
+                .apply_general_block(block_height, block_hash, &txs)
+                .map_err(|e| e.to_string())?;
+            Ok(general_book_snapshot(state))
+        }
+        "validate_whir_settlement_statement"
+        | "validate_private_signet_redemption"
+        | "validate_general_signet_withdrawal" => {
             let current_height = field_u64(&req, "current_height")?;
-            let signet = cmd == "validate_private_signet_redemption";
+            let signet = cmd == "validate_private_signet_redemption"
+                || cmd == "validate_general_signet_withdrawal";
+            let general_mode = cmd == "validate_general_signet_withdrawal";
             if signet {
                 require_private_signet(&req)?;
             } else if field_string(&req, "network")? != "regtest" {
@@ -412,7 +547,18 @@ fn handle_cmd(
                 whir_program_id: field_string(&req, "whir_program_id")?,
                 soundness_regime,
             };
-            let digest = if signet {
+            let digest = if general_mode {
+                general
+                    .as_ref()
+                    .ok_or("unissued general deposit")?
+                    .bind_general_withdrawal(
+                        &spend,
+                        &stmt,
+                        current_height,
+                        (expected_prev, expected_next),
+                        &proposed,
+                    )
+            } else if signet {
                 receipt.as_ref().ok_or("unissued deposit")?.bind_withdrawal(
                     &spend,
                     &stmt,
@@ -627,6 +773,7 @@ fn handle_cmd(
 fn main() {
     let mut book = PqsbChannelBook::new();
     let mut receipt = None;
+    let mut general = None;
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     for line_res in stdin.lock().lines() {
@@ -645,7 +792,7 @@ fn main() {
         if trimmed.is_empty() {
             continue;
         }
-        let reply = match handle_cmd(&mut book, &mut receipt, trimmed) {
+        let reply = match handle_cmd(&mut book, &mut receipt, &mut general, trimmed) {
             Ok(ok) => ok,
             Err(err) => format!("{{\"ok\":false,\"error\":{}}}", json_escape(&err)),
         };

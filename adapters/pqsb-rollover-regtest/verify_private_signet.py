@@ -45,9 +45,19 @@ def verify(bin_dir, datadir, receipt):
             assert not net["networkactive"] and net["connections"] == 0
             assert cli("getblockhash", "0") == proof["genesis_hash"]
             assert cli("verifychain", "4", "0") == "true"
-            for key in ("issued", "redeemed"):
-                state = proof["redemption"][key]
-                assert cli("getblockhash", str(state["blockHeight"])) == state["blockHash"]
+            general_v2 = proof.get("mode") == "signet_general_v2"
+            if general_v2:
+                gen = proof["general"]
+                assert cli("getblockhash", str(gen["deposit_height"])) == gen["deposit_block"]
+                assert cli("getblockhash", str(gen["issued"]["blockHeight"])) == gen["issued"]["blockHash"]
+                assert cli("getblockhash", str(gen["applied"]["blockHeight"])) == gen["applied"]["blockHash"]
+                assert cli("getblockhash", str(proof["live_tip_height"])) == proof["live_tip_hash"]
+                ckpt_blk = json.loads(cli("getblock", gen["applied"]["blockHash"], "2"))
+                assert [t["txid"] for t in ckpt_blk["tx"]] == [t["txid"] for t in gen["block_txs"]]
+            else:
+                for key in ("issued", "redeemed"):
+                    state = proof["redemption"][key]
+                    assert cli("getblockhash", str(state["blockHeight"])) == state["blockHash"]
             spend = proof["settlement"]
             assert cli("getblockhash", str(spend["height"])) == spend["block"]
             tx = json.loads(cli("getrawtransaction", spend["txid"], "true", spend["block"]))
@@ -60,11 +70,18 @@ def verify(bin_dir, datadir, receipt):
             unsigned = signed[:4] + signed[6:208] + signed[-4:]
             assert unsigned.hex() == proof["unsigned_tx"]
             unsigned_hash = hashlib.sha256(unsigned).hexdigest()
-            public_hash = proof["redemption_proof"]["record_sha256"]
             assert set(proof["signers"]) == {"guardian0", "guardian1", "pqsb"}
-            for signer in proof["signers"].values():
-                assert signer["unsigned_sha256"] == unsigned_hash
-                assert signer["redemption_receipt"]["statement_sha256"] == public_hash
+            if general_v2:
+                for signer in proof["signers"].values():
+                    assert signer["unsigned_sha256"] == unsigned_hash
+                    for k, meta in proof["v2_proofs"].items():
+                        assert signer["v2_receipts"][k]["statement_sha256"] == meta["record_sha256"]
+                        assert signer["v2_receipts"][k]["vk_sha256"] == meta["vk_sha256"]
+            else:
+                public_hash = proof["redemption_proof"]["record_sha256"]
+                for signer in proof["signers"].values():
+                    assert signer["unsigned_sha256"] == unsigned_hash
+                    assert signer["redemption_receipt"]["statement_sha256"] == public_hash
             assert tx["version"] == 2 and [v["sequence"] for v in tx["vin"]] == [0x80000001, 7]
             for vin, prevout in zip(tx["vin"], proof["prevouts"], strict=True):
                 assert (vin["txid"], vin["vout"]) == (prevout["txid"], prevout["vout"])
@@ -74,15 +91,32 @@ def verify(bin_dir, datadir, receipt):
                 assert coin["scriptPubKey"]["hex"] == prevout["script"]
                 assert round(coin["value"] * 100_000_000) == prevout["sats"]
                 assert cli("gettxout", vin["txid"], str(vin["vout"])) in ("", "null")
-            receipt_id = proof["redemption"]["redeemed"]["receiptId"]
             payout, marker, residual = tx["vout"]
-            assert payout["scriptPubKey"]["hex"] == proof["redemption"]["destination"]
-            assert marker["scriptPubKey"]["hex"] == "6a6120" + receipt_id
-            assert residual["scriptPubKey"]["hex"] == "0020" + proof["statement"]["residual_vault_id"][7:]
             values = [round(o["value"] * 100_000_000) for o in tx["vout"]]
-            assert values == [proof["prevouts"][0]["sats"], 1, proof["statement"]["residual_sats"]]
             assert sum(values) + proof["statement"]["fee_sats"] == sum(p["sats"] for p in proof["prevouts"])
             assert tx["vin"][1]["txinwitness"][1:3] == proof["guardian_signatures"]
+            assert residual["scriptPubKey"]["hex"] == "0020" + proof["statement"]["residual_vault_id"][7:]
+            if general_v2:
+                last_blk = proof["general"]["applied"]["lastBlock"]
+                expected_paid = int(last_blk["withdrawalAmountSats"])
+                event_id = last_blk["redemptionEvent"]
+                assert payout["scriptPubKey"]["hex"] == last_blk["withdrawalHolder"]
+                assert marker["scriptPubKey"]["hex"] == "6a6120" + event_id
+                assert values == [expected_paid, 1, proof["statement"]["residual_sats"]]
+                rem_supply = int(proof["general"]["applied"]["supplyAtoms"])
+                assert values[2] >= rem_supply and expected_paid + rem_supply == proof["prevouts"][0]["sats"]
+                return dict(status="PASS", mode="signet_general_v2", chain="signet", signet_challenge="51",
+                            peers=0, networkactive=False, wallet_enabled=False, verifychain_level=4,
+                            tip=info["blocks"], deposit_receipt_id=proof["general"]["applied"]["depositReceiptId"],
+                            redemption_event_v2=event_id, paid_sats=values[0], remaining_supply_atoms=rem_supply,
+                            residual_vault_sats=values[2], unsigned_sha256=unsigned_hash,
+                            v2_proofs_checked=sorted(proof["v2_proofs"]), txid=tx["txid"],
+                            block=spend["block"], signed_sha256=spend["signed_sha256"],
+                            production_qualified=False)
+            receipt_id = proof["redemption"]["redeemed"]["receiptId"]
+            assert payout["scriptPubKey"]["hex"] == proof["redemption"]["destination"]
+            assert marker["scriptPubKey"]["hex"] == "6a6120" + receipt_id
+            assert values == [proof["prevouts"][0]["sats"], 1, proof["statement"]["residual_sats"]]
             return dict(status="PASS", chain="signet", signet_challenge="51", peers=0,
                         networkactive=False, wallet_enabled=False, verifychain_level=4,
                         tip=info["blocks"], receipt_id=receipt_id, paid_sats=values[0],

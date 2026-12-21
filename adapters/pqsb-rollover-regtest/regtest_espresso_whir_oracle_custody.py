@@ -162,11 +162,15 @@ class IsolatedBitcoind:
     def stop(self) -> None:
         if self.proc is not None:
             try:
+                self.rpc.call("syncwithvalidationinterfacequeue")
+            except Exception:
+                pass
+            try:
                 self.rpc.call("stop")
             except Exception:
                 self.proc.terminate()
             try:
-                self.proc.wait(timeout=15)
+                self.proc.wait(timeout=120)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
             self.proc = None

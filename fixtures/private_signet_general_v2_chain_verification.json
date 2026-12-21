@@ -1,0 +1,28 @@
+{
+  "status": "PASS",
+  "mode": "signet_general_v2",
+  "chain": "signet",
+  "signet_challenge": "51",
+  "peers": 0,
+  "networkactive": false,
+  "wallet_enabled": false,
+  "verifychain_level": 4,
+  "tip": 121,
+  "deposit_receipt_id": "27e3879f575de711d0dea7cd6d7c3679470c3d89d6279e618df569f63532499f",
+  "redemption_event_v2": "6afbdc50ccb4e546910ec4ccc1e65cc492da24a08ac141d0f7d2bf776dabbfaf",
+  "paid_sats": 400000,
+  "remaining_supply_atoms": 590000,
+  "residual_vault_sats": 597499,
+  "unsigned_sha256": "a358dcdfeaa3bc85c32c0ac4a4d07524ca4fc48d8d04e068f10d0c2f05c7872b",
+  "v2_proofs_checked": [
+    "block_inclusion",
+    "block_state",
+    "chain_freshness",
+    "oracle_bot",
+    "oracle_top"
+  ],
+  "txid": "ce32c30e952c8dc5651ae039dd14b8c009af188ef8a83ef7ac89e9f6bfd45835",
+  "block": "0000002934760db99a0648a357c39c8a9c8268ba5a6608c49986d81bac5d3d05",
+  "signed_sha256": "7825e9f4baa50103d212f11cf7aaebe38477fe3baef3cccceb4eaafaabd02a32",
+  "production_qualified": false
+}

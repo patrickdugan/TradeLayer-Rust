@@ -566,3 +566,228 @@ fn custody_digest_requires_exact_unsigned_bytes_and_confirmed_prevouts() {
         Err(WhirSettlementError::InvalidCustodyPolicy)
     );
 }
+
+#[test]
+fn general_signet_multi_holder_block_and_partial_withdrawal_conservation() {
+    use tradelayer_core::whir_state_oracle_settlement::{
+        compute_block_tx_batch_digest, compute_redemption_event_v2, CustodyInput, GeneralBlockTx,
+        GeneralSignetTxOp, PrivateSignetGeneralBook, RegtestSpendV2,
+    };
+
+    let make_p2wpkh = |tag: u8| {
+        let mut s = [tag; 22];
+        s[..2].copy_from_slice(&[0, 20]);
+        s
+    };
+    let alice = make_p2wpkh(0x11);
+    let bob = make_p2wpkh(0x22);
+    let carol = make_p2wpkh(0x33);
+    let input = |i: u8, sats| {
+        let mut script_pubkey = [i; 34];
+        script_pubkey[..2].copy_from_slice(&[0, 32]);
+        CustodyInput {
+            txid: [9; 32],
+            vout: u32::from(i),
+            sats,
+            script_pubkey,
+        }
+    };
+    let spend = RegtestSpendV2 {
+        inputs: [input(1, 990_000), input(2, 10_000)],
+        residual: PqsbSegwitVaultId::from_witness_script(
+            &build_canonical_p2wsh_tags_witness_script(0x42),
+        )
+        .unwrap(),
+        lock_time: 500_000_001,
+        checkpoint_block: [0x22; 32],
+    };
+
+    let mut book =
+        PrivateSignetGeneralBook::issue_deposit(spend.inputs[0].clone(), alice, 117, [0x11; 32])
+            .expect("issue initial deposit");
+    let receipt_id = book.deposit_receipt_id();
+    let prev_root = book.state().state_root();
+    assert_eq!(book.supply(), 990_000);
+    assert_eq!(book.available_for_p2wpkh(&alice), 990_000);
+    assert_eq!(book.available_for_p2wpkh(&bob), 0);
+
+    // Block 118: coinbase (non_tl), ordinary BTC tx (non_tl), Alice -> Bob SEND 300k, Alice partial REDEEM 400k.
+    let txs = vec![
+        GeneralBlockTx {
+            txid_display: [0xa0; 32],
+            op: GeneralSignetTxOp::NonTl,
+        },
+        GeneralBlockTx {
+            txid_display: [0xa1; 32],
+            op: GeneralSignetTxOp::NonTl,
+        },
+        GeneralBlockTx {
+            txid_display: [0xa2; 32],
+            op: GeneralSignetTxOp::Send {
+                sender: alice,
+                recipient: bob,
+                amount_sats: 300_000,
+            },
+        },
+        GeneralBlockTx {
+            txid_display: [0xa3; 32],
+            op: GeneralSignetTxOp::Redeem {
+                holder: alice,
+                receipt_id,
+                amount_sats: 400_000,
+            },
+        },
+    ];
+    let expected_batch = compute_block_tx_batch_digest(&txs).unwrap();
+    let applied = book
+        .apply_general_block(118, [0x22; 32], &txs)
+        .expect("apply multi-holder partial-redemption block");
+    assert_eq!(applied.block_tx_batch_digest, expected_batch);
+    assert_eq!(book.available_for_p2wpkh(&alice), 290_000);
+    assert_eq!(book.available_for_p2wpkh(&bob), 300_000);
+    assert_eq!(book.available_for_p2wpkh(&carol), 0);
+    assert_eq!(book.supply(), 590_000);
+    assert_eq!(book.book().available_balances().len(), 2);
+    let event = compute_redemption_event_v2(receipt_id, [0xa3; 32], prev_root, 400_000);
+    assert_eq!(applied.redemption_event, Some(event));
+    assert_eq!(applied.withdrawal_holder, Some(alice));
+    assert_eq!(applied.withdrawal_amount_sats, 400_000);
+
+    let next_root = applied.post_state.state_root();
+    let mut stmt = sample_statement(
+        prev_root,
+        next_root,
+        spend.residual.as_str().into(),
+        PqsbVaultProfile::SegWitP2wshTagsV1,
+        true,
+    );
+    stmt.state_oracle_checkpoint.checkpoint_height = 118;
+    stmt.expiry_height = 130;
+    // Partial withdrawal: 400,000 sat to Alice + 1 sat event marker + 597,499 sat residual (590,000 backing + 7,499 guardian change) + 2,500 fee = 1,000,000!
+    stmt.payouts = vec![
+        SettlementPayoutOutputV1 {
+            amount_sats: 400_000,
+            script_pubkey: alice.to_vec(),
+        },
+        SettlementPayoutOutputV1 {
+            amount_sats: 1,
+            script_pubkey: [vec![0x6a, 0x61, 0x20], event.to_vec()].concat(),
+        },
+    ];
+    stmt.residual_sats = 597_499;
+    stmt.ordered_payout_vector_hash_v2 = compute_ordered_payout_vector_hash_v2(&stmt.payouts);
+    stmt.funding_set_root = spend.private_signet_funding_root();
+    let raw = spend.unsigned_transaction(&stmt);
+
+    // Valid within freshness window (live tips 118..=124).
+    assert!(book
+        .bind_general_withdrawal(&spend, &stmt, 118, (prev_root, next_root), &raw)
+        .is_ok());
+    assert!(book
+        .bind_general_withdrawal(&spend, &stmt, 120, (prev_root, next_root), &raw)
+        .is_ok());
+    assert!(book
+        .bind_general_withdrawal(&spend, &stmt, 124, (prev_root, next_root), &raw)
+        .is_ok());
+
+    // Stale live tip (125 - 118 = 7 > 6) refused!
+    assert_eq!(
+        book.bind_general_withdrawal(&spend, &stmt, 125, (prev_root, next_root), &raw),
+        Err(WhirSettlementError::StaleOracleCheckpoint {
+            checkpoint_height: 118,
+            current_height: 125,
+            freshness_max_blocks: 6,
+        })
+    );
+
+    // Overpaying withdrawal above burned amount refused!
+    let mut overpay = stmt.clone();
+    overpay.payouts[0].amount_sats = 400_001;
+    overpay.residual_sats = 597_498;
+    overpay.ordered_payout_vector_hash_v2 = compute_ordered_payout_vector_hash_v2(&overpay.payouts);
+    assert_eq!(
+        book.bind_general_withdrawal(
+            &spend,
+            &overpay,
+            118,
+            (prev_root, next_root),
+            &spend.unsigned_transaction(&overpay)
+        ),
+        Err(WhirSettlementError::InvalidReceipt)
+    );
+
+    // Negative block controls: duplicate txid, insufficient balance, fee sink conservation.
+    let mut bad_book = book.clone();
+    assert!(bad_book
+        .apply_general_block(
+            119,
+            [0x33; 32],
+            &[
+                GeneralBlockTx {
+                    txid_display: [0xb0; 32],
+                    op: GeneralSignetTxOp::NonTl,
+                },
+                GeneralBlockTx {
+                    txid_display: [0xb0; 32],
+                    op: GeneralSignetTxOp::NonTl,
+                },
+            ]
+        )
+        .is_err());
+    assert!(bad_book
+        .apply_general_block(
+            119,
+            [0x33; 32],
+            &[
+                GeneralBlockTx {
+                    txid_display: [0xb0; 32],
+                    op: GeneralSignetTxOp::NonTl,
+                },
+                GeneralBlockTx {
+                    txid_display: [0xb1; 32],
+                    op: GeneralSignetTxOp::Send {
+                        sender: alice,
+                        recipient: carol,
+                        amount_sats: 290_001,
+                    },
+                },
+            ]
+        )
+        .is_err());
+
+    // Subsequent block with FeeSink + full burn of Bob's balance removes Bob's row cleanly!
+    let block119 = book
+        .apply_general_block(
+            119,
+            [0x33; 32],
+            &[
+                GeneralBlockTx {
+                    txid_display: [0xc0; 32],
+                    op: GeneralSignetTxOp::NonTl,
+                },
+                GeneralBlockTx {
+                    txid_display: [0xc1; 32],
+                    op: GeneralSignetTxOp::FeeSink {
+                        sender: alice,
+                        amount_sats: 10_000,
+                    },
+                },
+                GeneralBlockTx {
+                    txid_display: [0xc2; 32],
+                    op: GeneralSignetTxOp::Redeem {
+                        holder: bob,
+                        receipt_id,
+                        amount_sats: 300_000,
+                    },
+                },
+            ],
+        )
+        .expect("block 119 fee sink + Bob full redeem");
+    assert_eq!(book.available_for_p2wpkh(&alice), 280_000);
+    assert_eq!(book.available_for_p2wpkh(&bob), 0);
+    assert_eq!(book.book().available_balances().len(), 1);
+    assert_eq!(book.fee_sink(), 10_000);
+    assert_eq!(book.supply(), 290_000);
+    assert_eq!(block119.withdrawal_holder, Some(bob));
+    assert_eq!(block119.withdrawal_amount_sats, 300_000);
+}
