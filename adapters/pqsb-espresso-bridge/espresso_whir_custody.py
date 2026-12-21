@@ -28,9 +28,12 @@ from redemption_record import REDEMPTION_PIN, REL_REDEMPTION, redemption_record
 from general_proof_record import (
     V2_PROOF_ORDER,
     V2_PROOF_SPECS,
+    V3_PROOF_ORDER,
+    V3_PROOF_SPECS,
     build_block_inclusion_public,
     build_block_state_public,
     build_chain_freshness_public,
+    build_clearing_settlement_public,
     build_oracle_public128,
     compute_block_tx_batch_digest,
     parse_general_block_txs,
@@ -403,7 +406,7 @@ def live_height(rpc, policy):
     height = rpc.call("getblockcount")
     require(rpc.call("getblockhash", policy["checkpoint_height"]) == policy["checkpoint_block"],
             "checkpoint off active chain")
-    if policy.get("mode") == "signet_general_v2":
+    if policy.get("mode") in ("signet_general_v2", "testnet_clearing_v3"):
         issued = policy["general"]["issued"]
         require(issued["blockHeight"] + 1 == policy["checkpoint_height"]
                 and rpc.call("getblockhash", issued["blockHeight"]) == issued["blockHash"],
@@ -425,8 +428,9 @@ def live_height(rpc, policy):
 
 def live_general_v2_context(rpc, policy):
     """Independently gather all live Bitcoin L1 evidence from this signer's own isolated Core RPC."""
-    require(policy.get("mode") == "signet_general_v2" and policy["network"] == "signet",
-            "signet_general_v2 required")
+    mode = policy.get("mode")
+    require(mode in ("signet_general_v2", "testnet_clearing_v3") and policy["network"] == "signet",
+            "signet_general_v2 or testnet_clearing_v3 required")
     require(policy["genesis"] == isolated_chain(rpc, "signet"), "wrong genesis")
     tip_hash = rpc.call("getbestblockhash")
     tip_height = int(rpc.call("getblockcount"))
@@ -466,7 +470,9 @@ def live_general_v2_context(rpc, policy):
         if p_txid not in parent_by_txid:
             p_raw = bytes.fromhex(rpc.call("getrawtransaction", p_txid, False))
             parent_by_txid[p_txid] = strip_segwit(p_raw)
-    rust_txs, _ = parse_general_block_txs(nonwit_txs, parent_by_txid)
+    rust_txs, _ = parse_general_block_txs(
+        nonwit_txs, parent_by_txid, allow_clearing=(mode == "testnet_clearing_v3")
+    )
     batch_digest = compute_block_tx_batch_digest(rust_txs)
     require(tip_hash == rpc.call("getbestblockhash"), "chain moved")
     return {
@@ -513,6 +519,48 @@ def replay_general_v2(policy, rpc, rust):
         txs=ctx["rust_txs"],
     ))
     require(res_block == applied and res_block["ok"] is True, "general block replay mismatch")
+
+
+def replay_clearing_v3(policy, rpc, rust):
+    """Replay multi-depositor issuance, real EconomicState clearing session, and mined clearing block."""
+    ctx = live_general_v2_context(rpc, policy)
+    gen = policy["general"]
+    clr = policy["clearing"]
+    issued, applied = gen["issued"], gen["applied"]
+    deposit = policy["prevouts"][0]
+    require(issued["stateRoot"] == policy["previous"] and applied["stateRoot"] == policy["next"]
+            and issued["depositReceiptId"] == applied["depositReceiptId"]
+            and applied["lastBlock"]["blockTxBatchDigest"] == ctx["batch_digest"].hex(),
+            "invalid clearing v3 state context")
+    res_issue = rust(dict(
+        SIGNET_CONTEXT,
+        cmd="general_issue_multi_depositor",
+        vault_prevout=deposit,
+        depositors=gen["depositors"],
+        block_height=ctx["prev_height"],
+        block_hash=ctx["prev_hash"],
+    ))
+    require(res_issue == issued and res_issue["ok"] is True, "multi-depositor issuance replay mismatch")
+    res_sess = rust(dict(
+        SIGNET_CONTEXT,
+        cmd="run_clearing_session",
+        depositors=gen["depositors"],
+        trades=clr["trades"],
+    ))
+    require(res_sess == clr["session"] and res_sess["ok"] is True
+            and res_sess["openPositionsAfterClose"] == 0
+            and res_sess["lockedMarginAfterClose"] == 0
+            and res_sess["unfundedLossAtoms"] == 0
+            and res_sess["conservationVerified"] is True,
+            "clearing engine replay mismatch")
+    res_block = rust(dict(
+        SIGNET_CONTEXT,
+        cmd="general_apply_block",
+        block_height=ctx["ckpt_height"],
+        block_hash=ctx["ckpt_hash"],
+        txs=ctx["rust_txs"],
+    ))
+    require(res_block == applied and res_block["ok"] is True, "clearing block replay mismatch")
 
 
 def replay_redemption(policy, rpc, rust):
@@ -644,7 +692,7 @@ class CpuVerifier:
         if not local_key.exists():
             local_key.write_bytes(vk)
         identity = (verifier, policy["verifier_sha256"])
-        max_cached = "6" if policy.get("mode") == "signet_general_v2" else "2"
+        max_cached = "6" if policy.get("mode") in ("signet_general_v2", "testnet_clearing_v3") else "2"
         if self.proc is None:
             self.identity = identity
             self.proc = subprocess.Popen(
@@ -687,19 +735,26 @@ class CpuVerifier:
 
     def verify_v2(self, policy, circuit_key, record, envelope):
         """Authenticate and verify one of the 5 V2 WHIR proofs under its distinct pinned VK."""
+        return self._verify_named(policy, V2_PROOF_SPECS, "v2_vks", "v2_vk_sha256", circuit_key, record, envelope)
+
+    def verify_v3(self, policy, circuit_key, record, envelope):
+        """Authenticate and verify one of the 5 V3 WHIR proofs under its distinct pinned VK."""
+        return self._verify_named(policy, V3_PROOF_SPECS, "v3_vks", "v3_vk_sha256", circuit_key, record, envelope)
+
+    def _verify_named(self, policy, specs, vks_field, pins_field, circuit_key, record, envelope):
         require(not self.failed, "verifier unavailable")
-        require(circuit_key in V2_PROOF_SPECS, "unknown v2 circuit")
-        spec = V2_PROOF_SPECS[circuit_key]
+        require(circuit_key in specs, "unknown circuit")
+        spec = specs[circuit_key]
         require(len(record) == spec["public_bytes"], f"{circuit_key} wrong record size")
         require(0 < len(envelope) <= 4_000_000, "missing or oversized proof")
         verifier = Path(policy["verifier"])
         require(verifier.is_absolute() and digest(verifier.read_bytes()) == policy["verifier_sha256"],
                 "untrusted verifier")
-        vk_path = Path(policy["v2_vks"][circuit_key])
+        vk_path = Path(policy[vks_field][circuit_key])
         vk = vk_path.read_bytes()
         pin = spec["vk_pin"]
-        require(policy["v2_vk_sha256"][circuit_key] == digest(vk) == pin, "untrusted verification key")
-        local_key = self.folder / f"vk_{circuit_key}"
+        require(policy[pins_field][circuit_key] == digest(vk) == pin, "untrusted verification key")
+        local_key = self.folder / f"vk_{vks_field}_{circuit_key}"
         if not local_key.exists():
             local_key.write_bytes(vk)
         identity = (verifier, policy["verifier_sha256"])
@@ -771,11 +826,17 @@ def reconstruct(policy, stmt, raw, height, rust):
             "wrong residual")
     require(all(set(p) == {"amount_sats", "script_pubkey_hex"} and type(p["amount_sats"]) is int
                 for p in stmt["payouts"]), "malformed payout")
-    general_v2 = policy.get("mode") == "signet_general_v2"
+    mode = policy.get("mode")
+    general_v2 = mode == "signet_general_v2"
+    clearing_v3 = mode == "testnet_clearing_v3"
     cmd_name = (
-        "validate_general_signet_withdrawal"
-        if general_v2
-        else ("validate_private_signet_redemption" if signet else "validate_whir_settlement_statement")
+        "validate_testnet_clearing_withdrawal"
+        if clearing_v3
+        else (
+            "validate_general_signet_withdrawal"
+            if general_v2
+            else ("validate_private_signet_redemption" if signet else "validate_whir_settlement_statement")
+        )
     )
     result = rust({
         **stmt, **(SIGNET_CONTEXT if signet else {"network": "regtest"}),
@@ -787,6 +848,8 @@ def reconstruct(policy, stmt, raw, height, rust):
     })
     if result.get("ok") is not True:
         raise StateOracleRejectedError(result.get("error", "validator failed").split(" ")[0])
+    if clearing_v3:
+        require(result.get("mempoolStandard") is True, "non-standard clearing withdrawal")
     require(all(result["qualification"][flag] is False for flag in FLAGS)
             and result["orderedPayoutVectorHashV2"] == stmt["ordered_payout_vector_hash_v2"],
             "invalid Rust verdict")
@@ -868,7 +931,9 @@ class EspressoWhirCustodyController:
         require(self.domain not in snapshot["vaults"] and residual not in snapshot["vaults"]
                 and outpoint not in snapshot["outpoints"], "spent vault or outpoint")
 
-    def authorize_and_sign_settlement(self, request, envelope, barrier, *, transition=b"", v2_proofs=None):
+    def authorize_and_sign_settlement(
+        self, request, envelope, barrier, *, transition=b"", v2_proofs=None, v3_proofs=None
+    ):
         import fcntl
 
         # The existing ledger's read/modify/write must be serialized across workers.
@@ -880,17 +945,21 @@ class EspressoWhirCustodyController:
             try:
                 require(ledger.get_record(self.domain).state == DomainState.UNRESERVED, "already reserved")
                 registered = self._registration()
-                return self._authorize(request, envelope, transition, v2_proofs, barrier, ledger, registered)
+                return self._authorize(
+                    request, envelope, transition, v2_proofs, v3_proofs, barrier, ledger, registered
+                )
             finally:
                 ledger.close()
 
-    def _authorize(self, request, envelope, transition, v2_proofs, barrier, ledger, registered):
+    def _authorize(self, request, envelope, transition, v2_proofs, v3_proofs, barrier, ledger, registered):
         p = self.policy
-        general_v2 = p.get("mode") == "signet_general_v2"
+        mode = p.get("mode")
+        general_v2 = mode == "signet_general_v2"
+        clearing_v3 = mode == "testnet_clearing_v3"
         data = strict_json(request)
         expected_fields = (
             {"unsigned_tx", "statement", "attestations", "oracle_handoff_digest"}
-            if general_v2
+            if (general_v2 or clearing_v3)
             else {"unsigned_tx", "statement", "attestations"}
         )
         require(set(data) == expected_fields, "unexpected request fields")
@@ -898,7 +967,7 @@ class EspressoWhirCustodyController:
         raw = bytes.fromhex(data["unsigned_tx"])
         require(0 < len(raw) <= 100_000 and raw.hex() == data["unsigned_tx"], "invalid raw transaction")
         v2_ctx = None
-        if general_v2:
+        if general_v2 or clearing_v3:
             v2_ctx = live_general_v2_context(self.rpc, p)
             height = v2_ctx["tip_height"]
             require(height <= stmt["expiry_height"], "expired statement")
@@ -910,7 +979,80 @@ class EspressoWhirCustodyController:
         require(tx.serialize(False) == raw, "noncanonical or witnessed proposal")
         verdict = self.verifier.verify(p, record, envelope)
         evidence = {}
-        if general_v2:
+        if clearing_v3:
+            require(not transition and v2_proofs is None, "unexpected legacy transition proof")
+            require(isinstance(v3_proofs, dict) and set(v3_proofs) == set(V3_PROOF_ORDER),
+                    "missing v3 clearing proof suite")
+            require(tx.locktime < v2_ctx["tip_time"], "locktime not satisfied by live tip")
+            handoff = canonical_hex(data["oracle_handoff_digest"], 32)
+            gen = p["general"]
+            v3_records = {
+                "oracle_top": build_oracle_public128(
+                    genesis_hex=p["genesis"],
+                    attestation_root_hex=stmt["attestation_root"],
+                    checkpoint_digest_hex=result["checkpointDigest"],
+                    statement_digest_hex=result["statementDigest"],
+                ) + handoff,
+                "oracle_bot": handoff,
+                "chain_freshness": build_chain_freshness_public(
+                    deposit_height=v2_ctx["dep_height"],
+                    deposit_block_hash=v2_ctx["dep_hash"],
+                    prev_height=v2_ctx["prev_height"],
+                    prev_block_hash=v2_ctx["prev_hash"],
+                    checkpoint_height=v2_ctx["ckpt_height"],
+                    checkpoint_block_hash=v2_ctx["ckpt_hash"],
+                    live_tip_height=v2_ctx["tip_height"],
+                    live_tip_hash=v2_ctx["tip_hash"],
+                    live_tip_timestamp=v2_ctx["tip_time"],
+                    expiry_height=stmt["expiry_height"],
+                    tx_locktime=tx.locktime,
+                    deposit_merkle_root_wire=v2_ctx["dep_merkle_wire"],
+                    checkpoint_merkle_root_wire=v2_ctx["ckpt_merkle_wire"],
+                ),
+                "clearing_inclusion": build_block_inclusion_public(
+                    deposit_merkle_root_wire=v2_ctx["dep_merkle_wire"],
+                    checkpoint_merkle_root_wire=v2_ctx["ckpt_merkle_wire"],
+                    prevouts=p["prevouts"],
+                    block_tx_batch_digest=v2_ctx["batch_digest"],
+                ),
+                "clearing_settlement": build_clearing_settlement_public(
+                    prevouts=p["prevouts"],
+                    deposit_receipt_id_hex=gen["issued"]["depositReceiptId"],
+                    prev_height=v2_ctx["prev_height"],
+                    prev_block_hash=v2_ctx["prev_hash"],
+                    pre_state_root_hex=p["previous"],
+                    checkpoint_height=v2_ctx["ckpt_height"],
+                    checkpoint_block_hash=v2_ctx["ckpt_hash"],
+                    post_state_root_hex=p["next"],
+                    block_tx_batch_digest_hex=v2_ctx["batch_digest"].hex(),
+                    attestation_root_hex=stmt["attestation_root"],
+                    expiry_height=stmt["expiry_height"],
+                    checkpoint_digest_hex=result["checkpointDigest"],
+                    statement_digest_hex=result["statementDigest"],
+                    unsigned_tx=raw,
+                ),
+            }
+            v3_receipts = {}
+            v3_record_hashes = {}
+            v3_gates = {}
+            fp_buf = bytearray(b"TL-ESPRESSO-CLEARING-V3|" + hashlib.sha256(record).digest())
+            for k in V3_PROOF_ORDER:
+                v3_ver = self.verifier.verify_v3(p, k, v3_records[k], v3_proofs[k])
+                v3_record_hashes[k] = digest(v3_records[k])
+                v3_receipts[k] = v3_ver["receipt"]
+                v3_gates[k] = v3_ver["soundness_gate"]
+                fp_buf.extend(hashlib.sha256(v3_records[k]).digest())
+            fp_buf.extend(raw)
+            evidence = dict(
+                v3_record_sha256=v3_record_hashes,
+                v3_receipts=v3_receipts,
+                v3_soundness_gates=v3_gates,
+                live_tip_height=v2_ctx["tip_height"],
+                live_tip_hash=v2_ctx["tip_hash"],
+                live_tip_timestamp=v2_ctx["tip_time"],
+            )
+            fingerprint = digest(bytes(fp_buf))
+        elif general_v2:
             require(not transition, "unexpected legacy v1 transition proof")
             require(isinstance(v2_proofs, dict) and set(v2_proofs) == set(V2_PROOF_ORDER),
                     "missing v2 proof suite")
@@ -1018,7 +1160,7 @@ class EspressoWhirCustodyController:
             verify_guardians(p, tx, signatures)
             tx.inputs[1].witness = [b"", *signatures, guardian_script(p["guardians"])]
         # Never reserve on a refusal, including a tip change during a slow verifier.
-        if general_v2:
+        if general_v2 or clearing_v3:
             require(self.rpc.call("getbestblockhash") == v2_ctx["tip_hash"], "tip changed")
         require(self._chain(stmt) == height, "tip changed")
         self._check_policy()

@@ -51,6 +51,44 @@ Each signer rebuilds the public record from its local book, prevouts, Rust verdi
 
 The [public proof](../fixtures/private_signet_redemption.shzw01) and [offline checks](../fixtures/private_signet_redemption_verification.json) can be verified without a node or wallet. The [verification script](../adapters/pqsb-espresso-bridge/verify_redemption_whir.py) regenerates the VK from an all-zero input shape, checks the full public vector and invokes the stock verifier. It also checks unsatisfied constraints directly, including invalid burns and redirected payouts with recomputed downstream digests. A different locktime with its own correct digest satisfies the relation but cannot reuse the proof. Verification keys, wallet data and signing keys stay out of Git.
 
+## V2 general TradeLayer blocks, 2-of-3 Ed25519 oracles, chain inclusion and live freshness
+
+The [V2 prover binary](../adapters/pqsb-espresso-bridge/whir/tl-general-proof/main.rs) extends WHIR proving beyond the v1 singleton redemption into five witness-independent KoalaBear R1CS circuits (`<= 2^21` constraints each) paired with the unmodified EspressoVM release proof (`6` WHIR proofs total). Zero modifications were made to upstream `SatsHedgeZero` (`c6e99c5`) or `shz-whir-verifier`. Every envelope verifies under the stock pure-CPU verifier (`r1_f6_4_p16`, `JohnsonBound`, `--strict-interactive` >= 96 bits, 16/16 parser controls):
+
+| Circuit | Relation ID | Constraints | Witness-independent VK SHA-256 pin | Offline CPU verify |
+| --- | --- | ---: | --- | ---: |
+| `espresso` | `shz/espresso-release-pqgc05/v1` | — | `ee146cd80b0ec03b78ecbcbb0c86dfcfcb524f65507dbc104b7f5a4e5d9eb39a` | — |
+| `oracle-ed25519-top` | `tl/oracle-ed25519-top/v2` | 1,831,809 | `7386109450732486866a09fc0eb2da434db5e68dcb8f7282c387c168978294e6` | 29.7–148.8 ms |
+| `oracle-ed25519-bot` | `tl/oracle-ed25519-bot/v2` | 1,488,209 | `08da03051d1982edde7df1bdd61f894594fa12a7473325ad047014df1980b1b5` | 31.5–54.3 ms |
+| `chain-freshness` | `tl/chain-freshness/v2` | 1,545,477 | `7f0b94a72ade96e44afabe251752ac0df12cef496686c1ff5590923388e7fbd2` | 31.7–50.9 ms |
+| `block-inclusion` | `tl/block-inclusion/v2` | 2,030,542 | `4cc01dd95fb817c22606083958e1afbe84685bf730df96c0ff4106cde069712b` | 41.8 ms |
+| `block-state` | `tl/general-block-redemption/v2` | 2,087,395 | `384c24ccf783de48681d4368c3e4d7779955a816c8e3ff3d4f9cb287e220287d` | 62.7 ms |
+
+The live [V2 Signet report](../fixtures/private_signet_general_v2_report.json) exercises a 4-transaction mined checkpoint block (`[coinbase, non-TL BTC spend, tlS2 300,000 Alice->Bob, tlR2 400,000 partial redeem]`) with 2 freshness blocks (`delta = 2`), `590,000` remaining atoms across 2 holders backed by a `597,499`-sat residual PQSB vault, 47/47 pre-signing refusal controls across 3 independent signer processes, a [wallet-disabled `verifychain 4 0` receipt](../fixtures/private_signet_general_v2_chain_verification.json) (`txid` `ce32c30e952c8dc5651ae039dd14b8c009af188ef8a83ef7ac89e9f6bfd45835`), and [offline 5-VK + 22/22 negative R1CS verification](../fixtures/private_signet_general_v2_verification.json).
+
+## V3 Testnet4 verifier profile, multi-depositor clearing engine, winner PnL sweep and standard mempool relay
+
+The V3 extension keeps all v1 and v2 circuits, VK pins and fixtures unchanged, adds a Testnet4 verifier configuration profile (`allow_public_broadcast = false`, `genesis = 00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043`, `pow_limit = 0x1d00ffff <= 0x1e0377ae` verified directly against Bitcoin Core 31.1's BIP94 Testnet4 genesis header), and replaces the v1/v2 non-standard 1-sat `OP_RETURN OP_NOP` marker with a **209-byte mempool-standard SegWit withdrawal** carrying a `0`-sat push-only `OP_RETURN PUSH32 <redemption_event_v2>` (`6a20...`, 34 bytes, `TX_NULL_DATA`).
+
+Two new V3 circuits join the three unchanged V2 oracle and freshness circuits (plus EspressoVM release) for a complete 6-proof CPU WHIR suite:
+
+| Circuit | Relation ID | Constraints | Peak RSS | Witness-independent VK SHA-256 pin | Offline CPU verify |
+| --- | --- | ---: | ---: | --- | ---: |
+| `clearing-inclusion` | `tl/clearing-inclusion/v3` | 2,032,420 | 6.41 GiB | `701bfdba724c54f1184c73acf235e49f91eba823ed8e3a6ad378bcd246d95e46` | 29.5 ms |
+| `clearing-settlement` | `tl/clearing-settlement/v3` | 2,047,057 | 6.42 GiB | `cc48cbe938cafd7474d7c6140db9a012e0262b0058b85cdc03ffe9bfaef841f4` | 30.8 ms |
+
+The live [V3 clearing audit](../fixtures/testnet_clearing_v3_report.json) runs end-to-end on an isolated Bitcoin Core 31.1 chain (`-acceptnonstdtxn=0`, `-networkactive=0 -connect=0`, zero peers, zero public-chain broadcasts):
+
+1. **Multi-depositor deposit & receipt issuance:** Funds a `990,000`-sat PQSB SegWit P2WSH vault plus a `10,000`-sat 2-of-2 CSV=7 Guardian P2WSH output (`1,000,000` sats total), mined at height 111. At height 117 (`7` confirmations), Rust issues `990,000` Property-164 TL-BTC receipt atoms across three depositors (`Alice = 400,000`, `Bob = 400,000`, `Carol = 190,000`) under `TL-MULTI-RECEIPT-V3|signet-51|` (`deposit_receipt_id` `d2c25e49c875b35d224bcae32531773ad681b01f3c505cf4b1ca7fac73b85c12`).
+2. **Real `tradelayer_core::economic::EconomicState` clearing session:** Opens and closes two perpetual futures trades (`notional = 10`, `leverage = 20`, `ConservingV1`, `ConservingMarkBasisV1`, `tally::calculate_match_fees`, `TLEC` snapshot `1f45a60ed055b44b...`):
+   * Trade 1: `Alice` LONG `1` vs `Bob` SHORT `1`, open `10` -> close `12` (`+200,000` PnL, `5,000` clearing fee/side).
+   * Trade 2: `Carol` LONG `1` vs `Bob` SHORT `1`, open `12` -> close `13` (`+100,000` PnL, `5,000` clearing fee/side).
+   * Post-clearing token balances (`openPositionsAfterClose = 0`, `lockedMarginAfterClose = 0`, `unfundedLossAtoms = 0`, `conservationVerified = true`): **`Alice = 595,000` (`+195,000` net)**, **`Carol = 285,000` (`+95,000` net)**, **`Bob = 90,000` (`-310,000` net)**, protocol **`fee_sinks[164] = 20,000`** (`sum = 990,000`).
+3. **Mined clearing checkpoint block & live freshness:** Broadcasts three mempool-standard transactions (`tlK2 #1`, `tlK2 #2`, and Winner `Alice`'s `tlR2` redemption sweeping `595,000` TL-BTC — exceeding her `400,000` initial deposit by `+195,000` realized clearing PnL) mined at height 118 in causal fee-rate order (`[coinbase, tlK2 #1, tlK2 #2, tlR2]`), leaving `395,000` remaining supply (`Carol 285k + Bob 90k + fee_sinks 20k`), followed by 2 freshness blocks (live tip height 120, `delta = 2 <= 6`).
+4. **6-proof CPU WHIR authorization & 48/48 refusal controls:** All 3 independent signer processes (`guardian0`, `guardian1`, `pqsb`) independently replay multi-depositor issuance, the real `EconomicState` clearing session, and the mined L1 checkpoint block, verify all 6 WHIR proofs under pinned VKs via stock pure-CPU `shz-whir-verifier`, refuse all **48/48** adversarial controls with 0 signatures and 0 journal drift, and refuse replay after release.
+5. **Standard mempool relay & mining (no `generateblock` bypass):** Bitcoin Core's `testmempoolaccept` returned **`allowed: true`** (`vsize = 1,363 vB`, fee `2,500` sats) for the signed 209-byte PQSB+Guardian SegWit withdrawal (`595,000` sats to Winner `Alice`, `0`-sat push-only `OP_RETURN PUSH32`, `402,500` sats to residual PQSB P2WSH vault `>= 395,000` remaining supply). The withdrawal entered Bitcoin Core's live mempool via `sendrawtransaction` and was mined normally via `generatetoaddress` at height 121 (`txid` `df195b35cd97b387978b282b76eb1a9faac1f49df58fc1bee52eae6d13e26e26`, block `0000001bc71d09afa925434b43c8d5edc83932256322f2b94be5db2ab74d8a60`), with all 3 Espresso SQLite journals confirming `register -> reserve -> confirm`.
+6. **Independent verification receipts:** Both the [wallet-disabled `verifychain 4 0` receipt](../fixtures/testnet_clearing_v3_chain_verification.json) and the [offline 5-VK + 24/24 negative R1CS receipt](../fixtures/testnet_clearing_v3_verification.json) pass without wallets, keys or private state, alongside 30/30 Python bridge unit tests (`0` skipped).
+
 ## What each signer checks
 
 1. The test provisions separate local directories, policies, keys, Rust processes and EspressoVM SQLite databases for two Bitcoin guardians and the PQSB signer. Each checks its own node view through loopback RPC. Requests contain just an unsigned transaction, a statement, oracle votes and the required proofs. Unknown fields, including caller-selected tip heights and verifier settings, are refused.
@@ -63,7 +101,8 @@ The [public proof](../fixtures/private_signet_redemption.shzw01) and [offline ch
 ## Boundaries
 
 * This is a local, single-host test with ephemeral keys, one shared isolated node, test-limit PQSB and separately configured processes. The harness provisions the local trust anchors before proving. It does not establish host isolation, HSM custody, rollback protection or distributed atomic commit. A crash after reservation leaves the domain consumed. Refusal tests cover failures before reservation.
-* The oracle signatures, chain inclusion, confirmations, live freshness and Bitcoin witnesses are checked outside WHIR. Core enforces each input's script. It has no cross-input covenant forcing a compromised PQSB key holder to include the guardian input. The signing path enforces that policy off chain. Regtest exercises the original standard release without a receipt redemption.
+* In v1, the oracle signatures, chain inclusion, confirmations, live freshness and Bitcoin witnesses are checked outside WHIR. In v2 and v3, the 2-of-3 Ed25519 quorum signatures, 80-byte PoW header chain, live freshness (`delta <= 6`), deposit Merkle branch, complete 4-tx block parsing, multi-holder state transitions, clearing PnL/fee arithmetic (`tlK2`), and exact 209/210-byte withdrawal templates are proved inside WHIR R1CS; Bitcoin input witness script execution and cross-input covenant policy remain enforced off chain by Core and the signing quorum, and the v2/v3 circuits are bounded to 4-tx blocks, 4 active holders, and test-limit PQSB.
+* All qualification flags (`production_qualified`, `custody_authorized`, `bitvm3_onchain_verified`, `mainnet_funded_verdict_binding`, `full_economic_transition_proved`) remain `false`. The Testnet4 verifier profile keeps `allow_public_broadcast = false`; live runs execute strictly on isolated local chains with zero peers and no public-chain transactions or real funds.
 * The old bare rollover harness and historical relay parsers remain compatibility fixtures. DLC, CET, adaptor signatures, synthetic verifier verdicts and direct SegWit signing are outside the custody path. The structural V1 API cannot authorize a release.
 
 ## Reproduce
@@ -104,4 +143,16 @@ python3 adapters/pqsb-rollover-regtest/verify_private_signet.py "$(dirname "$BIT
 python3 adapters/pqsb-espresso-bridge/verify_redemption_whir.py > "$signet_parent"/proof.json && \
   cp "$signet_parent"/proof.json fixtures/private_signet_redemption_verification.json
 python3 -m unittest discover -s adapters/pqsb-espresso-bridge -v
+
+# Reproduce V2 general-block & V3 multi-depositor clearing standard-relay audits:
+cp -r adapters/pqsb-espresso-bridge/whir/tl-general-proof "$scratch/crates/shz-whir/src/bin/"
+(cd "$scratch/crates/shz-whir" && cargo +stable build --offline --release --bin tl-general-proof --target-dir "$scratch/target")
+export TL_GENERAL_PROOF_BIN="$scratch/target/release/tl-general-proof"
+"$TL_GENERAL_PROOF_BIN" self-test
+python3 adapters/pqsb-espresso-bridge/verify_general_whir_v2.py
+python3 adapters/pqsb-espresso-bridge/verify_clearing_whir_v3.py
+v3_dir=$(mktemp -d)
+python3 adapters/pqsb-rollover-regtest/testnet_clearing_v3.py --signet-dir "$v3_dir"
+python3 adapters/pqsb-rollover-regtest/verify_private_signet.py "$(dirname "$BITCOIND_BIN")" \
+  "$v3_dir"/tl-whir-signet-* fixtures/testnet_clearing_v3_report.json
 ```

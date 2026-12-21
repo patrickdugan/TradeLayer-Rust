@@ -1,0 +1,75 @@
+{
+  "status": "PASS",
+  "mode": "testnet_clearing_v3",
+  "cross_proof_public_linkage_verified": true,
+  "verified_circuits": {
+    "oracle_top": {
+      "relation_id": "tl/oracle-ed25519-top/v2",
+      "constraints": 1831809,
+      "vk_sha256": "7386109450732486866a09fc0eb2da434db5e68dcb8f7282c387c168978294e6",
+      "record_sha256": "714e399647eba876d7b9c22455b7cf3c867d0134b679930c75205a2da30fcce6",
+      "envelope_sha256": "bbbd4bb4a5b8342c655ba97e58c03d024af081109e1cbc31ece078ad94979165",
+      "verify_ms": 29.716071
+    },
+    "oracle_bot": {
+      "relation_id": "tl/oracle-ed25519-bot/v2",
+      "constraints": 1488209,
+      "vk_sha256": "08da03051d1982edde7df1bdd61f894594fa12a7473325ad047014df1980b1b5",
+      "record_sha256": "a8f0fce4038f72c1f3d8c12b13c2fd08595ecdf894873e63164e7d925bb8a573",
+      "envelope_sha256": "03963e4edc43fa4d26bc3416d0d41d07a8057e9aa31564ff91b2369ea54d2d18",
+      "verify_ms": 31.472457000000002
+    },
+    "chain_freshness": {
+      "relation_id": "tl/chain-freshness/v2",
+      "constraints": 1545477,
+      "vk_sha256": "7f0b94a72ade96e44afabe251752ac0df12cef496686c1ff5590923388e7fbd2",
+      "record_sha256": "e3c5a579beaac3d94c294619ba66616bfeac4553cd52d059f43f920a732163af",
+      "envelope_sha256": "d889b7877ae4efc8054d0a451cb7992ad12db580376d4e374c7020765e5ae232",
+      "verify_ms": 31.650781000000002
+    },
+    "clearing_inclusion": {
+      "relation_id": "tl/clearing-inclusion/v3",
+      "constraints": 2032420,
+      "vk_sha256": "701bfdba724c54f1184c73acf235e49f91eba823ed8e3a6ad378bcd246d95e46",
+      "record_sha256": "1657fd54b09e5f9d71ad1b3bfde32262c0cfdc597cf86f6a48e4811c98dc2908",
+      "envelope_sha256": "144390481704f0e856f808ee0e65ab8eb1a19aa91f6efb8a0266e35bd3638033",
+      "verify_ms": 29.503895
+    },
+    "clearing_settlement": {
+      "relation_id": "tl/clearing-settlement/v3",
+      "constraints": 2047057,
+      "vk_sha256": "cc48cbe938cafd7474d7c6140db9a012e0262b0058b85cdc03ffe9bfaef841f4",
+      "record_sha256": "fefbe459a3d7b714a202b5c2a72a315caf1b0efa66e38883a80d2e297d5d1023",
+      "envelope_sha256": "13d44bc3eb2882e1b82629f7f6284301b5c8d5a32bbc8f28876d1c620ae1d7b1",
+      "verify_ms": 30.809185
+    }
+  },
+  "unsatisfied_negative_controls": [
+    "oracle_top_tampered_statement",
+    "oracle_top_tampered_handoff",
+    "oracle_top_forged_sig0_r",
+    "oracle_top_forged_sig1_s",
+    "oracle_bot_tampered_handoff",
+    "oracle_bot_tampered_lhs_x",
+    "chain_freshness_bad_pow_nonce",
+    "chain_freshness_bad_parent_link",
+    "chain_freshness_delta_7_stale",
+    "chain_freshness_expired_tip",
+    "chain_freshness_bad_locktime",
+    "clearing_inclusion_tampered_dep_merkle",
+    "clearing_inclusion_tampered_ckpt_merkle",
+    "clearing_inclusion_wrong_dep_amount",
+    "clearing_inclusion_tampered_batch_digest",
+    "clearing_inclusion_censored_tlk2_slot1",
+    "clearing_settlement_tampered_multi_receipt",
+    "clearing_settlement_tampered_pre_root",
+    "clearing_settlement_tampered_post_root",
+    "clearing_settlement_tampered_batch_bridge",
+    "clearing_settlement_overpaid_winner_sweep",
+    "clearing_settlement_redirected_winner_payout",
+    "clearing_settlement_nonstandard_1sat_marker",
+    "clearing_settlement_unbacked_residual"
+  ],
+  "negative_control_count": 24,
+  "production_qualified": false
+}

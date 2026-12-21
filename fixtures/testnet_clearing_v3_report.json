@@ -1,0 +1,1854 @@
+{
+  "schema": "tl-espresso-whir-testnet-clearing-v3-report",
+  "mode": "testnet_clearing_v3",
+  "qualification": {
+    "fullReferenceParity": false,
+    "transitionProofComplete": false,
+    "ConsensusReady": false,
+    "custody_authorized": false,
+    "bitvm3_onchain_verified": false,
+    "mainnet_funded_verdict_binding": false,
+    "production_qualified": false,
+    "full_economic_transition_proved": false
+  },
+  "negative_controls": {
+    "missing_attestations": {
+      "refusals": {
+        "guardian0": "missing quorum",
+        "guardian1": "missing quorum",
+        "pqsb": "missing quorum"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "one_vote": {
+      "refusals": {
+        "guardian0": "missing quorum",
+        "guardian1": "missing quorum",
+        "pqsb": "missing quorum"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "duplicate_vote": {
+      "refusals": {
+        "guardian0": "invalid oracle member",
+        "guardian1": "invalid oracle member",
+        "pqsb": "invalid oracle member"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "forged_attestation": {
+      "refusals": {
+        "guardian0": "unauthenticated checkpoint",
+        "guardian1": "unauthenticated checkpoint",
+        "pqsb": "unauthenticated checkpoint"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "missing_espresso_proof": {
+      "refusals": {
+        "guardian0": "missing or oversized proof",
+        "guardian1": "missing or oversized proof",
+        "pqsb": "missing or oversized proof"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "corrupt_espresso_proof": {
+      "refusals": {
+        "guardian0": "WHIR exit 3",
+        "guardian1": "WHIR exit 3",
+        "pqsb": "WHIR exit 3"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "tampered_oracle_handoff_digest": {
+      "refusals": {
+        "guardian0": "oracle_top public inputs mismatch",
+        "guardian1": "oracle_top public inputs mismatch",
+        "pqsb": "oracle_top public inputs mismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "wrong_fraud_halted": {
+      "refusals": {
+        "guardian0": "halted or invalid profile",
+        "guardian1": "halted or invalid profile",
+        "pqsb": "halted or invalid profile"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "wrong_freshness_max_blocks": {
+      "refusals": {
+        "guardian0": "InvalidCustodyPolicy",
+        "guardian1": "InvalidCustodyPolicy",
+        "pqsb": "InvalidCustodyPolicy"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "wrong_oracle_epoch": {
+      "refusals": {
+        "guardian0": "wrong oracle context",
+        "guardian1": "wrong oracle context",
+        "pqsb": "wrong oracle context"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "wrong_attestation_root": {
+      "refusals": {
+        "guardian0": "wrong oracle context",
+        "guardian1": "wrong oracle context",
+        "pqsb": "wrong oracle context"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "wrong_state_root_prev": {
+      "refusals": {
+        "guardian0": "InvalidReceipt",
+        "guardian1": "InvalidReceipt",
+        "pqsb": "InvalidReceipt"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "wrong_state_root_next": {
+      "refusals": {
+        "guardian0": "InvalidReceipt",
+        "guardian1": "InvalidReceipt",
+        "pqsb": "InvalidReceipt"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "wrong_funding_set_root": {
+      "refusals": {
+        "guardian0": "wrong funding",
+        "guardian1": "wrong funding",
+        "pqsb": "wrong funding"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "wrong_expiry_height": {
+      "refusals": {
+        "guardian0": "expired statement",
+        "guardian1": "expired statement",
+        "pqsb": "expired statement"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "wrong_soundness_regime": {
+      "refusals": {
+        "guardian0": "unsupported profile",
+        "guardian1": "unsupported profile",
+        "pqsb": "unsupported profile"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "changed_tx_winner_payout_amount": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "changed_tx_winner_recipient": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "changed_tx_nonstandard_1sat_marker": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "changed_tx_marker_event_hash": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "changed_tx_residual_amount": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "changed_tx_locktime": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "different_proved_espresso_rejected_by_v3": {
+      "refusals": {
+        "guardian0": "oracle_top public inputs mismatch",
+        "guardian1": "oracle_top public inputs mismatch",
+        "pqsb": "oracle_top public inputs mismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "missing_v3_oracle_top": {
+      "refusals": {
+        "guardian0": "missing or oversized proof",
+        "guardian1": "missing or oversized proof",
+        "pqsb": "missing or oversized proof"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "swapped_v3_oracle_top_with_oracle_bot": {
+      "refusals": {
+        "guardian0": "oracle_top public inputs mismatch",
+        "guardian1": "oracle_top public inputs mismatch",
+        "pqsb": "oracle_top public inputs mismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "corrupt_v3_oracle_top": {
+      "refusals": {
+        "guardian0": "WHIR exit 3",
+        "guardian1": "WHIR exit 3",
+        "pqsb": "WHIR exit 3"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "missing_v3_oracle_bot": {
+      "refusals": {
+        "guardian0": "missing or oversized proof",
+        "guardian1": "missing or oversized proof",
+        "pqsb": "missing or oversized proof"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "swapped_v3_oracle_bot_with_chain_freshness": {
+      "refusals": {
+        "guardian0": "oracle_bot public inputs mismatch",
+        "guardian1": "oracle_bot public inputs mismatch",
+        "pqsb": "oracle_bot public inputs mismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "corrupt_v3_oracle_bot": {
+      "refusals": {
+        "guardian0": "WHIR exit 3",
+        "guardian1": "WHIR exit 3",
+        "pqsb": "WHIR exit 3"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "missing_v3_chain_freshness": {
+      "refusals": {
+        "guardian0": "missing or oversized proof",
+        "guardian1": "missing or oversized proof",
+        "pqsb": "missing or oversized proof"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "swapped_v3_chain_freshness_with_clearing_inclusion": {
+      "refusals": {
+        "guardian0": "chain_freshness public inputs mismatch",
+        "guardian1": "chain_freshness public inputs mismatch",
+        "pqsb": "chain_freshness public inputs mismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "corrupt_v3_chain_freshness": {
+      "refusals": {
+        "guardian0": "WHIR exit 3",
+        "guardian1": "WHIR exit 3",
+        "pqsb": "WHIR exit 3"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "missing_v3_clearing_inclusion": {
+      "refusals": {
+        "guardian0": "missing or oversized proof",
+        "guardian1": "missing or oversized proof",
+        "pqsb": "missing or oversized proof"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "swapped_v3_clearing_inclusion_with_clearing_settlement": {
+      "refusals": {
+        "guardian0": "clearing_inclusion public inputs mismatch",
+        "guardian1": "clearing_inclusion public inputs mismatch",
+        "pqsb": "clearing_inclusion public inputs mismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "corrupt_v3_clearing_inclusion": {
+      "refusals": {
+        "guardian0": "WHIR exit 3",
+        "guardian1": "WHIR exit 3",
+        "pqsb": "WHIR exit 3"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "missing_v3_clearing_settlement": {
+      "refusals": {
+        "guardian0": "missing or oversized proof",
+        "guardian1": "missing or oversized proof",
+        "pqsb": "missing or oversized proof"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "swapped_v3_clearing_settlement_with_oracle_top": {
+      "refusals": {
+        "guardian0": "clearing_settlement public inputs mismatch",
+        "guardian1": "clearing_settlement public inputs mismatch",
+        "pqsb": "clearing_settlement public inputs mismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "corrupt_v3_clearing_settlement": {
+      "refusals": {
+        "guardian0": "WHIR exit 3",
+        "guardian1": "WHIR exit 3",
+        "pqsb": "WHIR exit 3"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "independent_vk_sha256": {
+      "refusals": {
+        "guardian0": "aborted",
+        "guardian1": "untrusted verification key",
+        "pqsb": "aborted"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "independent_general_proof_bin_sha256": {
+      "refusals": {
+        "guardian0": "aborted",
+        "guardian1": "untrusted general proof binder",
+        "pqsb": "aborted"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "independent_policy_revision": {
+      "refusals": {
+        "guardian0": "aborted",
+        "guardian1": "policy registration mismatch",
+        "pqsb": "aborted"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "independent_v3_vk_pin_oracle_top": {
+      "refusals": {
+        "guardian0": "aborted",
+        "guardian1": "untrusted verification key",
+        "pqsb": "aborted"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "independent_v3_vk_pin_oracle_bot": {
+      "refusals": {
+        "guardian0": "aborted",
+        "guardian1": "untrusted verification key",
+        "pqsb": "aborted"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "independent_v3_vk_pin_chain_freshness": {
+      "refusals": {
+        "guardian0": "aborted",
+        "guardian1": "untrusted verification key",
+        "pqsb": "aborted"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "independent_v3_vk_pin_clearing_inclusion": {
+      "refusals": {
+        "guardian0": "aborted",
+        "guardian1": "untrusted verification key",
+        "pqsb": "aborted"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "independent_v3_vk_pin_clearing_settlement": {
+      "refusals": {
+        "guardian0": "aborted",
+        "guardian1": "untrusted verification key",
+        "pqsb": "aborted"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "live_tip_moved_mismatch_chain_freshness": {
+      "refusals": {
+        "guardian0": "chain_freshness public inputs mismatch",
+        "guardian1": "chain_freshness public inputs mismatch",
+        "pqsb": "chain_freshness public inputs mismatch"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    },
+    "stale_live_tip_delta_7": {
+      "refusals": {
+        "guardian0": "stale checkpoint",
+        "guardian1": "stale checkpoint",
+        "pqsb": "stale checkpoint"
+      },
+      "signatures": 0,
+      "journals_before_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008",
+      "journals_after_sha256": "b58cd905f7e678b9d92608be35ea74b632a6273bfbc066ea747be1f522ee2008"
+    }
+  },
+  "pqsb_test_limits": true,
+  "network": "signet",
+  "signet_datadir": "/tmp/tl-v3-clearing-run/tl-whir-signet-320f5vtg",
+  "bitcoind": "/Satoshi:31.1.0/",
+  "genesis_hash": "00000008819873e925422c1ff0f99f7cc9bbb232af63a077a480a3633bee1ef6",
+  "signet_challenge": "51",
+  "networkactive": false,
+  "connections": 0,
+  "acceptnonstdtxn": 0,
+  "testnet4_verifier_config": {
+    "schema": "tl-espresso-whir-testnet4-verifier-config/v1",
+    "target_network": "testnet4",
+    "testnet4_genesis_hash": "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043",
+    "testnet4_pow_limit_bits": "1d00ffff",
+    "bech32_hrp": "tb",
+    "simulation_chain": "isolated-private-signet-51",
+    "simulation_genesis_hash": "00000008819873e925422c1ff0f99f7cc9bbb232af63a077a480a3633bee1ef6",
+    "allow_public_broadcast": false,
+    "segwit_standard_relay": {
+      "acceptnonstdtxn": 0,
+      "vault_script_profile": "segwit-p2wsh-tags-v1",
+      "op_return_marker_sats": 0,
+      "op_return_marker_bytes": 34,
+      "op_return_opcode": "OP_RETURN PUSH32 <redemption_event_v2>",
+      "unsigned_withdrawal_bytes": 209,
+      "mempool_relay_method": "testmempoolaccept+sendrawtransaction+generatetoaddress"
+    },
+    "verifier": {
+      "profile_id": "r1_f6_4_p16",
+      "soundness_regime": "JohnsonBound",
+      "strict_interactive_min_bits": 96,
+      "pure_cpu_zero_cuda": true,
+      "max_cached_vks": 6,
+      "verifier_bin_sha256": "4ee7f2e67de83a0c3272ed2607f214af52c238f36c86b7df877e8e635da1c367",
+      "general_proof_bin_sha256": "10bf0dc122f28c7ed071f3d171a986a17318a76b952535a1aa7bd47dce1bd660",
+      "pinned_vks": {
+        "espresso": {
+          "relation_id": "shz/espresso-release-pqgc05/v1",
+          "vk_sha256": "ee146cd80b0ec03b78ecbcbb0c86dfcfcb524f65507dbc104b7f5a4e5d9eb39a"
+        },
+        "oracle_top": {
+          "relation_id": "tl/oracle-ed25519-top/v2",
+          "vk_sha256": "7386109450732486866a09fc0eb2da434db5e68dcb8f7282c387c168978294e6",
+          "public_bytes": 160,
+          "witness_bytes": 226
+        },
+        "oracle_bot": {
+          "relation_id": "tl/oracle-ed25519-bot/v2",
+          "vk_sha256": "08da03051d1982edde7df1bdd61f894594fa12a7473325ad047014df1980b1b5",
+          "public_bytes": 32,
+          "witness_bytes": 438
+        },
+        "chain_freshness": {
+          "relation_id": "tl/chain-freshness/v2",
+          "vk_sha256": "7f0b94a72ade96e44afabe251752ac0df12cef496686c1ff5590923388e7fbd2",
+          "public_bytes": 240,
+          "witness_bytes": 1282
+        },
+        "clearing_inclusion": {
+          "relation_id": "tl/clearing-inclusion/v3",
+          "vk_sha256": "701bfdba724c54f1184c73acf235e49f91eba823ed8e3a6ad378bcd246d95e46",
+          "public_bytes": 252,
+          "witness_bytes": 1713
+        },
+        "clearing_settlement": {
+          "relation_id": "tl/clearing-settlement/v3",
+          "vk_sha256": "cc48cbe938cafd7474d7c6140db9a012e0262b0058b85cdc03ffe9bfaef841f4",
+          "public_bytes": 677,
+          "witness_bytes": 1011
+        }
+      }
+    },
+    "production_qualified": false
+  },
+  "testnet4_genesis_header_pow_check": {
+    "block_hash": "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043",
+    "nbits_hex": "1d00ffff",
+    "target_within_testnet4_limit": true,
+    "target_within_signet_circuit_limit": true,
+    "pow_valid": true
+  },
+  "v3_proofs": {
+    "oracle_top": {
+      "cli": "oracle-ed25519-top",
+      "relation_id": "tl/oracle-ed25519-top/v2",
+      "record_sha256": "714e399647eba876d7b9c22455b7cf3c867d0134b679930c75205a2da30fcce6",
+      "envelope_sha256": "bbbd4bb4a5b8342c655ba97e58c03d024af081109e1cbc31ece078ad94979165",
+      "envelope_bytes": 1450747,
+      "vk_sha256": "7386109450732486866a09fc0eb2da434db5e68dcb8f7282c387c168978294e6",
+      "vk_bytes": 248841077,
+      "constraints": 1831809,
+      "num_vars": 1783696,
+      "max_nnz": 4157160,
+      "value_domain_size": 4194304,
+      "peak_rss_bytes": 12705640448,
+      "strict_interactive_passed": true,
+      "interactive_union_bound_bits": 100.16865032449792,
+      "rom_with_pow_union_bound_bits": 113.57386407198588,
+      "composed_classical_merkle_bits": 119.78481374835474,
+      "parser_controls_rejected": 16
+    },
+    "oracle_bot": {
+      "cli": "oracle-ed25519-bot",
+      "relation_id": "tl/oracle-ed25519-bot/v2",
+      "record_sha256": "a8f0fce4038f72c1f3d8c12b13c2fd08595ecdf894873e63164e7d925bb8a573",
+      "envelope_sha256": "03963e4edc43fa4d26bc3416d0d41d07a8057e9aa31564ff91b2369ea54d2d18",
+      "envelope_bytes": 1447163,
+      "vk_sha256": "08da03051d1982edde7df1bdd61f894594fa12a7473325ad047014df1980b1b5",
+      "vk_bytes": 219370517,
+      "constraints": 1488209,
+      "num_vars": 1446965,
+      "max_nnz": 3659452,
+      "value_domain_size": 4194304,
+      "peak_rss_bytes": 12590075904,
+      "strict_interactive_passed": true,
+      "interactive_union_bound_bits": 100.16865032449792,
+      "rom_with_pow_union_bound_bits": 113.57386407198588,
+      "composed_classical_merkle_bits": 119.78481374835474,
+      "parser_controls_rejected": 16
+    },
+    "chain_freshness": {
+      "cli": "chain-freshness",
+      "relation_id": "tl/chain-freshness/v2",
+      "record_sha256": "e3c5a579beaac3d94c294619ba66616bfeac4553cd52d059f43f920a732163af",
+      "envelope_sha256": "d889b7877ae4efc8054d0a451cb7992ad12db580376d4e374c7020765e5ae232",
+      "envelope_bytes": 1391980,
+      "vk_sha256": "7f0b94a72ade96e44afabe251752ac0df12cef496686c1ff5590923388e7fbd2",
+      "vk_bytes": 168568637,
+      "constraints": 1545477,
+      "num_vars": 1504348,
+      "max_nnz": 2818844,
+      "value_domain_size": 4194304,
+      "peak_rss_bytes": 6672093184,
+      "strict_interactive_passed": true,
+      "interactive_union_bound_bits": 100.35586770080391,
+      "rom_with_pow_union_bound_bits": 113.59876144562242,
+      "composed_classical_merkle_bits": 119.78481374835474,
+      "parser_controls_rejected": 16
+    },
+    "clearing_inclusion": {
+      "cli": "clearing-inclusion",
+      "relation_id": "tl/clearing-inclusion/v3",
+      "record_sha256": "1657fd54b09e5f9d71ad1b3bfde32262c0cfdc597cf86f6a48e4811c98dc2908",
+      "envelope_sha256": "144390481704f0e856f808ee0e65ab8eb1a19aa91f6efb8a0266e35bd3638033",
+      "envelope_bytes": 1391055,
+      "vk_sha256": "701bfdba724c54f1184c73acf235e49f91eba823ed8e3a6ad378bcd246d95e46",
+      "vk_bytes": 222965357,
+      "constraints": 2032420,
+      "num_vars": 1990029,
+      "max_nnz": 3774453,
+      "value_domain_size": 4194304,
+      "peak_rss_bytes": 6887821312,
+      "strict_interactive_passed": true,
+      "interactive_union_bound_bits": 100.35586770080391,
+      "rom_with_pow_union_bound_bits": 113.59876144562242,
+      "composed_classical_merkle_bits": 119.78481374835474,
+      "parser_controls_rejected": 16
+    },
+    "clearing_settlement": {
+      "cli": "clearing-settlement",
+      "relation_id": "tl/clearing-settlement/v3",
+      "record_sha256": "fefbe459a3d7b714a202b5c2a72a315caf1b0efa66e38883a80d2e297d5d1023",
+      "envelope_sha256": "13d44bc3eb2882e1b82629f7f6284301b5c8d5a32bbc8f28876d1c620ae1d7b1",
+      "envelope_bytes": 1395096,
+      "vk_sha256": "cc48cbe938cafd7474d7c6140db9a012e0262b0058b85cdc03ffe9bfaef841f4",
+      "vk_bytes": 225841977,
+      "constraints": 2047057,
+      "num_vars": 1996601,
+      "max_nnz": 3793082,
+      "value_domain_size": 4194304,
+      "peak_rss_bytes": 6898577408,
+      "strict_interactive_passed": true,
+      "interactive_union_bound_bits": 100.35586770080391,
+      "rom_with_pow_union_bound_bits": 113.59876144562242,
+      "composed_classical_merkle_bits": 119.78481374835474,
+      "parser_controls_rejected": 16
+    }
+  },
+  "statement": {
+    "oracle_epoch": 1,
+    "state_root_prev": "268997c7171f681609eb63a75be2259ed9a7a703eca49785539854fbad6443c8",
+    "state_root_next": "811cbd9bd7aebe3078b38a7b5527587ee810ab485c7053aa1c95fe6c80911ea2",
+    "oracle_mode": "multi-attestor-quorum",
+    "oracle_quorum_id": "tl-oracle-quorum-2of3-v1",
+    "attestation_root": "013ee990b80836c78696398f44430a3668edea8e8f8d514a29f87b8d4eb7dcbe",
+    "checkpoint_height": 118,
+    "freshness_max_blocks": 6,
+    "fraud_halted": false,
+    "funding_set_root": "0f56b7a9cd9b8a105b4012dfd00607b84bffc20c3db1e341706d45f2ff0072c1",
+    "funding_total_sats": 1000000,
+    "payouts": [
+      {
+        "amount_sats": 595000,
+        "script_pubkey_hex": "0014f40a8ea0409514736929f96bb3639dc08dac8c4a"
+      },
+      {
+        "amount_sats": 0,
+        "script_pubkey_hex": "6a2071e5d6bfbb4bd2ba81b5346d5e9cf92862716432c1bbf27d3dbc3b5a75f14548"
+      }
+    ],
+    "ordered_payout_vector_hash_v2": "64e2a91b37e27325389ad31ffa3dac260611216cea8ed63cc84fca36daee52ca",
+    "residual_vault_id": "pqsbw1_9f2b9c7a0c44363da14f3565241ca489c1d7e940d86927ab7d67acf533db1a35",
+    "residual_profile": "segwit-p2wsh-tags-v1",
+    "residual_sats": 402500,
+    "fee_sats": 2500,
+    "expiry_height": 130,
+    "timelocked_unwind": true,
+    "whir_program_id": "shz/espresso-release-pqgc05/v1",
+    "soundness_regime": "JohnsonBound"
+  },
+  "general": {
+    "deposit_height": 111,
+    "deposit_block": "000000152f713565ef42b1ea131b423773faf174c5555c84515b48f04048b72a",
+    "depositors": [
+      {
+        "account": "0014f40a8ea0409514736929f96bb3639dc08dac8c4a",
+        "amount_sats": 400000
+      },
+      {
+        "account": "00145c3a134a673cb01eb6a677cc9b7b38622da9db85",
+        "amount_sats": 400000
+      },
+      {
+        "account": "0014562692da58945ab74af3cbebeedc9d9a179e52cc",
+        "amount_sats": 190000
+      }
+    ],
+    "alice_holder": "0014f40a8ea0409514736929f96bb3639dc08dac8c4a",
+    "bob_holder": "00145c3a134a673cb01eb6a677cc9b7b38622da9db85",
+    "carol_holder": "0014562692da58945ab74af3cbebeedc9d9a179e52cc",
+    "alice_address": "tb1q7s9gagzqj528x6ffl94mxcuaczx6erz2rwjfrd",
+    "bob_address": "tb1qtsapxjn88jcpad4xwlxfk7ecvgk6nku9wh2m6x",
+    "carol_address": "tb1q2cnf9kjcj3dtwjhne047ahyangteu5kvs4ll5v",
+    "issued": {
+      "ok": true,
+      "depositReceiptId": "d2c25e49c875b35d224bcae32531773ad681b01f3c505cf4b1ca7fac73b85c12",
+      "propertyId": 164,
+      "supplyAtoms": "990000",
+      "feeSinkAtoms": "0",
+      "balances": [
+        {
+          "account": "0014562692da58945ab74af3cbebeedc9d9a179e52cc",
+          "propertyId": 164,
+          "atoms": "190000"
+        },
+        {
+          "account": "00145c3a134a673cb01eb6a677cc9b7b38622da9db85",
+          "propertyId": 164,
+          "atoms": "400000"
+        },
+        {
+          "account": "0014f40a8ea0409514736929f96bb3639dc08dac8c4a",
+          "propertyId": 164,
+          "atoms": "400000"
+        }
+      ],
+      "receipts": [
+        "d2c25e49c875b35d224bcae32531773ad681b01f3c505cf4b1ca7fac73b85c12"
+      ],
+      "stateRoot": "268997c7171f681609eb63a75be2259ed9a7a703eca49785539854fbad6443c8",
+      "balancesRoot": "405203a521feebd307b0680975bbd51c11a79b20a6cba61c3379e39eb742e4ec",
+      "channelsRoot": "56892cf76a1af7996c41e32341453ab4681a666177a2c6a791f55da8e229a222",
+      "pendingWithdrawalsRoot": "44b831c1d71ee9f2d8de998b81a28ea823e8eed836a9a427c1595cee7e45d950",
+      "depositReceiptsRoot": "f23c652ca2aaac58bf9348cf6d497182c9264afc515e700e963ad71f03b03bf5",
+      "feeSinksRoot": "ca0584b5cf5141ee75de32084bba2ca515a6266c5843554f1ff5cd1fc508513e",
+      "blockHeight": 117,
+      "blockHash": "000001603d87c052dc7c860a2628ccb4e33dc2cf4c8126849641671fd82e46b0",
+      "lastBlock": null
+    },
+    "applied": {
+      "ok": true,
+      "depositReceiptId": "d2c25e49c875b35d224bcae32531773ad681b01f3c505cf4b1ca7fac73b85c12",
+      "propertyId": 164,
+      "supplyAtoms": "395000",
+      "feeSinkAtoms": "20000",
+      "balances": [
+        {
+          "account": "0014562692da58945ab74af3cbebeedc9d9a179e52cc",
+          "propertyId": 164,
+          "atoms": "285000"
+        },
+        {
+          "account": "00145c3a134a673cb01eb6a677cc9b7b38622da9db85",
+          "propertyId": 164,
+          "atoms": "90000"
+        }
+      ],
+      "receipts": [
+        "71e5d6bfbb4bd2ba81b5346d5e9cf92862716432c1bbf27d3dbc3b5a75f14548",
+        "d2c25e49c875b35d224bcae32531773ad681b01f3c505cf4b1ca7fac73b85c12"
+      ],
+      "stateRoot": "811cbd9bd7aebe3078b38a7b5527587ee810ab485c7053aa1c95fe6c80911ea2",
+      "balancesRoot": "d04f5eb15ebc69c372acce1c7bcf906e7572baf7514b03a893b6f7836ed9a90f",
+      "channelsRoot": "56892cf76a1af7996c41e32341453ab4681a666177a2c6a791f55da8e229a222",
+      "pendingWithdrawalsRoot": "44b831c1d71ee9f2d8de998b81a28ea823e8eed836a9a427c1595cee7e45d950",
+      "depositReceiptsRoot": "b280c35304ae2fb4bb00562690f670b7f4c8c8de8d78115fd97a8ac1ff7fa1f3",
+      "feeSinksRoot": "4168fa9000b84b84bec8cdad464a8714386ab57220c493143345e32da7ab3a64",
+      "blockHeight": 118,
+      "blockHash": "000001e8f1cbac88a5307b33e0e859ecc645a950cb8f7e88d51a22724155fe2d",
+      "lastBlock": {
+        "blockTxBatchDigest": "243ebb13fbd173e6a686cfa0393d95cb577946b7af9932b7362f019b9073110b",
+        "redemptionEvent": "71e5d6bfbb4bd2ba81b5346d5e9cf92862716432c1bbf27d3dbc3b5a75f14548",
+        "withdrawalHolder": "0014f40a8ea0409514736929f96bb3639dc08dac8c4a",
+        "withdrawalAmountSats": 595000,
+        "withdrawalReceiptId": "d2c25e49c875b35d224bcae32531773ad681b01f3c505cf4b1ca7fac73b85c12"
+      }
+    },
+    "block_txs": [
+      {
+        "txid": "c7392eb6886fe5b8e102284fd975d4efd27697c3e60ebed764e7cd0e5d5d9d5c",
+        "op": "non_tl"
+      },
+      {
+        "txid": "fbc5ea90aa6bdc8913de963d87c99257ceb58d2bc54cb01e6b503792b21068bf",
+        "op": "clearing_settle",
+        "contract_id": 1,
+        "long_holder": "0014f40a8ea0409514736929f96bb3639dc08dac8c4a",
+        "short_holder": "00145c3a134a673cb01eb6a677cc9b7b38622da9db85",
+        "open_price": 10,
+        "close_price": 12,
+        "qty_contracts": 1,
+        "notional_sats": 100000
+      },
+      {
+        "txid": "20ba34a87c1b97ec4f912ffa0b1ba9fbc866bb6160808ac3952b890ab8c899f0",
+        "op": "clearing_settle",
+        "contract_id": 1,
+        "long_holder": "0014562692da58945ab74af3cbebeedc9d9a179e52cc",
+        "short_holder": "00145c3a134a673cb01eb6a677cc9b7b38622da9db85",
+        "open_price": 12,
+        "close_price": 13,
+        "qty_contracts": 1,
+        "notional_sats": 100000
+      },
+      {
+        "txid": "362e4faf5990690165c1ce66665cafad2a0e1829c0a434a118f36b070ebc8091",
+        "op": "redeem",
+        "holder": "0014f40a8ea0409514736929f96bb3639dc08dac8c4a",
+        "receipt_id": "d2c25e49c875b35d224bcae32531773ad681b01f3c505cf4b1ca7fac73b85c12",
+        "amount_sats": 595000
+      }
+    ]
+  },
+  "clearing": {
+    "trades": [
+      {
+        "contract_id": 1,
+        "long_holder": "0014f40a8ea0409514736929f96bb3639dc08dac8c4a",
+        "short_holder": "00145c3a134a673cb01eb6a677cc9b7b38622da9db85",
+        "open_price": 10,
+        "close_price": 12,
+        "qty_contracts": 1,
+        "notional_sats": 100000
+      },
+      {
+        "contract_id": 1,
+        "long_holder": "0014562692da58945ab74af3cbebeedc9d9a179e52cc",
+        "short_holder": "00145c3a134a673cb01eb6a677cc9b7b38622da9db85",
+        "open_price": 12,
+        "close_price": 13,
+        "qty_contracts": 1,
+        "notional_sats": 100000
+      }
+    ],
+    "session": {
+      "ok": true,
+      "propertyId": 164,
+      "contractId": 1,
+      "totalSupplyAtoms": 990000,
+      "protocolFeeAtoms": 20000,
+      "tlecSnapshotSha256": "1f45a60ed055b44bfb50b666ce258dcb565998ada9525da265ea6a899b70d14a",
+      "openPositionsAfterClose": 0,
+      "lockedMarginAfterClose": 0,
+      "unfundedLossAtoms": 0,
+      "conservationVerified": true,
+      "initialBalances": {
+        "0014562692da58945ab74af3cbebeedc9d9a179e52cc": 190000,
+        "00145c3a134a673cb01eb6a677cc9b7b38622da9db85": 400000,
+        "0014f40a8ea0409514736929f96bb3639dc08dac8c4a": 400000
+      },
+      "finalBalances": {
+        "0014562692da58945ab74af3cbebeedc9d9a179e52cc": 285000,
+        "00145c3a134a673cb01eb6a677cc9b7b38622da9db85": 90000,
+        "0014f40a8ea0409514736929f96bb3639dc08dac8c4a": 595000
+      },
+      "realizedPnlByAccount": {
+        "0014562692da58945ab74af3cbebeedc9d9a179e52cc": 95000,
+        "00145c3a134a673cb01eb6a677cc9b7b38622da9db85": -310000,
+        "0014f40a8ea0409514736929f96bb3639dc08dac8c4a": 195000
+      },
+      "trades": [
+        {
+          "tradeIndex": 0,
+          "openHeight": 3,
+          "closeHeight": 4,
+          "longHolder": "0014f40a8ea0409514736929f96bb3639dc08dac8c4a",
+          "shortHolder": "00145c3a134a673cb01eb6a677cc9b7b38622da9db85",
+          "openPrice": 10,
+          "closePrice": 12,
+          "qtyContracts": 1,
+          "notionalSats": 100000,
+          "realizedPnlSats": 200000,
+          "makerRebateSats": 0,
+          "protocolFeeSats": 10000,
+          "winner": "0014f40a8ea0409514736929f96bb3639dc08dac8c4a",
+          "loser": "00145c3a134a673cb01eb6a677cc9b7b38622da9db85"
+        },
+        {
+          "tradeIndex": 1,
+          "openHeight": 5,
+          "closeHeight": 6,
+          "longHolder": "0014562692da58945ab74af3cbebeedc9d9a179e52cc",
+          "shortHolder": "00145c3a134a673cb01eb6a677cc9b7b38622da9db85",
+          "openPrice": 12,
+          "closePrice": 13,
+          "qtyContracts": 1,
+          "notionalSats": 100000,
+          "realizedPnlSats": 100000,
+          "makerRebateSats": 0,
+          "protocolFeeSats": 10000,
+          "winner": "0014562692da58945ab74af3cbebeedc9d9a179e52cc",
+          "loser": "00145c3a134a673cb01eb6a677cc9b7b38622da9db85"
+        }
+      ],
+      "qualification": {
+        "fullReferenceParity": false,
+        "transitionProofComplete": false,
+        "ConsensusReady": false,
+        "custody_authorized": false,
+        "bitvm3_onchain_verified": false
+      }
+    },
+    "winner_account": "0014f40a8ea0409514736929f96bb3639dc08dac8c4a",
+    "winner_initial_deposit_sats": 400000,
+    "winner_realized_net_pnl_sats": 195000,
+    "winner_swept_sats": 595000
+  },
+  "oracle_keys": [
+    "0bbad409686c5d3e32395825dbf12ee0cfce870aa5eac0672f51fc7be7644f45",
+    "a15be3d03def5b8fc39e2bbff6cb80ae3f2120bfbc53881671b2e8c6d10ddece",
+    "ef28df8af8f33a100efa24c8b754de95277dcde121f5898d4c0481fdf89f9dbc"
+  ],
+  "attestations": [
+    {
+      "index": 0,
+      "signature": "912e21f678a7d6ac2f73325ad98005dc6f7bfd2398e0df7b1139dd43d748c86e540ba5fc7c1bd423eb3ed5353837b9dc5ef3438bb4a5d84a9c48e9f3b4945309"
+    },
+    {
+      "index": 1,
+      "signature": "a92cdb48c71b9a18cc28e7ddc5a4eae0bf8f4473d9b499d3b6478bdabe7843d697582a99959ed2fa7b8e2c8fe0280de8227450a61a996fe77ec34afa600a7e0f"
+    }
+  ],
+  "oracle_handoff_digest": "05a954fded4b0b443eb4cbc7474d9db15fb9805269eedb9e777a79392584b6ef",
+  "prevouts": [
+    {
+      "txid": "c0a0a156576152889a2ba71aa6f6281ff49bf95ae8751b86af7426df1bdfbde1",
+      "vout": 0,
+      "sats": 990000,
+      "script": "0020154de461a98d290548259301939728501bca350f09a576184b6e1c6cf8140fee"
+    },
+    {
+      "txid": "c0a0a156576152889a2ba71aa6f6281ff49bf95ae8751b86af7426df1bdfbde1",
+      "vout": 2,
+      "sats": 10000,
+      "script": "0020956360c011b83fe16497bf6727f995827dca5f261bd5c49e716d31a1ddf81412"
+    }
+  ],
+  "deposit_block": "000000152f713565ef42b1ea131b423773faf174c5555c84515b48f04048b72a",
+  "deposit_height": 111,
+  "checkpoint_block": "000001e8f1cbac88a5307b33e0e859ecc645a950cb8f7e88d51a22724155fe2d",
+  "checkpoint_height": 118,
+  "live_tip_height": 120,
+  "live_tip_hash": "000002bf986a3fe3e0a7154ab5f887b2fbdc06d711f3886554eabe8ead0a1761",
+  "live_tip_timestamp": 1797891374,
+  "freshness_delta": 2,
+  "statement_digest": "7648523a7305cec5e661be1f9f2eb628bbe94012647831a05eb5cd6489dc33e3",
+  "checkpoint_digest": "bf157803774e3e3a71a9537534486c84248b687c4bdfac025809d83af6fdc0cc",
+  "unsigned_tx": "0200000002e1bddf1bdf2674af861b75e85af99bf41f28f6a61aa72b9a8852615756a1a0c0000000000001000080e1bddf1bdf2674af861b75e85af99bf41f28f6a61aa72b9a8852615756a1a0c0020000000007000000033814090000000000160014f40a8ea0409514736929f96bb3639dc08dac8c4a0000000000000000226a2071e5d6bfbb4bd2ba81b5346d5e9cf92862716432c1bbf27d3dbc3b5a75f1454844240600000000002200209f2b9c7a0c44363da14f3565241ca489c1d7e940d86927ab7d67acf533db1a350165cd1d",
+  "guardians": [
+    "0252e1e23d397e65a209f9247231a7afc7b135dc370c10b3e5c454b1fd9c30377c",
+    "02284c5afae4f8aa8f857c4a172a5aa7e1b161f846dcb3cc6ae1720bc32d41dffe"
+  ],
+  "whir_record_sha256": "9d33e6c34451115f8b78508ccb7807dca904df40ff9b7a7ae889c9f26a7881df",
+  "verifier_sha256": "4ee7f2e67de83a0c3272ed2607f214af52c238f36c86b7df877e8e635da1c367",
+  "prover_sha256": "4d167f04719d12568fa2ddd1bae067e8ddc29f54f324da4a0f399c41610098d2",
+  "general_proof_bin_sha256": "10bf0dc122f28c7ed071f3d171a986a17318a76b952535a1aa7bd47dce1bd660",
+  "prover_backend": "cpu",
+  "search_tries": 2,
+  "worker_processes": 3,
+  "clearing_session_replayed_by": [
+    "guardian0",
+    "guardian1",
+    "pqsb"
+  ],
+  "initial_journals": {
+    "guardian0/espresso.sqlite": "b5313f9fb8558881d334e82bc85fc15f24802041d8102b71663f88a869a95fbf",
+    "guardian1/espresso.sqlite": "0c409a9eb4745316b212ab72a3ab1cb995cae79c62194bb0dc6d15512990f77b",
+    "pqsb/espresso.sqlite": "7f80162e0c8530b98aefa848dab9bfa15172fe8f7a9bd389a7d6448abeea7fa4",
+    "pqsb/ots.json": "626cdb9233912adbc8e45107162d30294b4a69ac3e8091d8d41c602e07bed280",
+    "relay.json": "626cdb9233912adbc8e45107162d30294b4a69ac3e8091d8d41c602e07bed280"
+  },
+  "stale_height_tested": 125,
+  "signers": {
+    "guardian0": {
+      "v3_record_sha256": {
+        "oracle_top": "714e399647eba876d7b9c22455b7cf3c867d0134b679930c75205a2da30fcce6",
+        "oracle_bot": "a8f0fce4038f72c1f3d8c12b13c2fd08595ecdf894873e63164e7d925bb8a573",
+        "chain_freshness": "e3c5a579beaac3d94c294619ba66616bfeac4553cd52d059f43f920a732163af",
+        "clearing_inclusion": "1657fd54b09e5f9d71ad1b3bfde32262c0cfdc597cf86f6a48e4811c98dc2908",
+        "clearing_settlement": "fefbe459a3d7b714a202b5c2a72a315caf1b0efa66e38883a80d2e297d5d1023"
+      },
+      "v3_receipts": {
+        "oracle_top": {
+          "backend": "pure-cpu-verifier",
+          "classical_security_bits": 116,
+          "envelope_bytes": 1450747,
+          "envelope_sha256": "bbbd4bb4a5b8342c655ba97e58c03d024af081109e1cbc31ece078ad94979165",
+          "honest_verdict": "accepted",
+          "honesty": {
+            "bitvm3_onchain_verified": false,
+            "custody_authorized": false,
+            "mainnet_funded_verdict_binding": false,
+            "native_statement_verified": true,
+            "offchain_whir_proof_verified": true,
+            "pure_cpu_verifier_zero_cuda": true,
+            "vk_authenticated": true
+          },
+          "negative_controls_checked": 0,
+          "negative_controls_rejected": 0,
+          "profile_id": "r1_f6_4_p16",
+          "proof_bytes": 1449972,
+          "public_inputs_bytes": 648,
+          "relation_id": "tl/oracle-ed25519-top/v2",
+          "schema": "shz-whir-proof-receipt/v1",
+          "soundness_assumption": "JohnsonBound",
+          "statement_sha256": "714e399647eba876d7b9c22455b7cf3c867d0134b679930c75205a2da30fcce6",
+          "status": "accepted",
+          "vk_sha256": "7386109450732486866a09fc0eb2da434db5e68dcb8f7282c387c168978294e6"
+        },
+        "oracle_bot": {
+          "backend": "pure-cpu-verifier",
+          "classical_security_bits": 116,
+          "envelope_bytes": 1447163,
+          "envelope_sha256": "03963e4edc43fa4d26bc3416d0d41d07a8057e9aa31564ff91b2369ea54d2d18",
+          "honest_verdict": "accepted",
+          "honesty": {
+            "bitvm3_onchain_verified": false,
+            "custody_authorized": false,
+            "mainnet_funded_verdict_binding": false,
+            "native_statement_verified": true,
+            "offchain_whir_proof_verified": true,
+            "pure_cpu_verifier_zero_cuda": true,
+            "vk_authenticated": true
+          },
+          "negative_controls_checked": 0,
+          "negative_controls_rejected": 0,
+          "profile_id": "r1_f6_4_p16",
+          "proof_bytes": 1446900,
+          "public_inputs_bytes": 136,
+          "relation_id": "tl/oracle-ed25519-bot/v2",
+          "schema": "shz-whir-proof-receipt/v1",
+          "soundness_assumption": "JohnsonBound",
+          "statement_sha256": "a8f0fce4038f72c1f3d8c12b13c2fd08595ecdf894873e63164e7d925bb8a573",
+          "status": "accepted",
+          "vk_sha256": "08da03051d1982edde7df1bdd61f894594fa12a7473325ad047014df1980b1b5"
+        },
+        "chain_freshness": {
+          "backend": "pure-cpu-verifier",
+          "classical_security_bits": 116,
+          "envelope_bytes": 1391980,
+          "envelope_sha256": "d889b7877ae4efc8054d0a451cb7992ad12db580376d4e374c7020765e5ae232",
+          "honest_verdict": "accepted",
+          "honesty": {
+            "bitvm3_onchain_verified": false,
+            "custody_authorized": false,
+            "mainnet_funded_verdict_binding": false,
+            "native_statement_verified": true,
+            "offchain_whir_proof_verified": true,
+            "pure_cpu_verifier_zero_cuda": true,
+            "vk_authenticated": true
+          },
+          "negative_controls_checked": 0,
+          "negative_controls_rejected": 0,
+          "profile_id": "r1_f6_4_p16",
+          "proof_bytes": 1390888,
+          "public_inputs_bytes": 968,
+          "relation_id": "tl/chain-freshness/v2",
+          "schema": "shz-whir-proof-receipt/v1",
+          "soundness_assumption": "JohnsonBound",
+          "statement_sha256": "e3c5a579beaac3d94c294619ba66616bfeac4553cd52d059f43f920a732163af",
+          "status": "accepted",
+          "vk_sha256": "7f0b94a72ade96e44afabe251752ac0df12cef496686c1ff5590923388e7fbd2"
+        },
+        "clearing_inclusion": {
+          "backend": "pure-cpu-verifier",
+          "classical_security_bits": 116,
+          "envelope_bytes": 1391055,
+          "envelope_sha256": "144390481704f0e856f808ee0e65ab8eb1a19aa91f6efb8a0266e35bd3638033",
+          "honest_verdict": "accepted",
+          "honesty": {
+            "bitvm3_onchain_verified": false,
+            "custody_authorized": false,
+            "mainnet_funded_verdict_binding": false,
+            "native_statement_verified": true,
+            "offchain_whir_proof_verified": true,
+            "pure_cpu_verifier_zero_cuda": true,
+            "vk_authenticated": true
+          },
+          "negative_controls_checked": 0,
+          "negative_controls_rejected": 0,
+          "profile_id": "r1_f6_4_p16",
+          "proof_bytes": 1389912,
+          "public_inputs_bytes": 1016,
+          "relation_id": "tl/clearing-inclusion/v3",
+          "schema": "shz-whir-proof-receipt/v1",
+          "soundness_assumption": "JohnsonBound",
+          "statement_sha256": "1657fd54b09e5f9d71ad1b3bfde32262c0cfdc597cf86f6a48e4811c98dc2908",
+          "status": "accepted",
+          "vk_sha256": "701bfdba724c54f1184c73acf235e49f91eba823ed8e3a6ad378bcd246d95e46"
+        },
+        "clearing_settlement": {
+          "backend": "pure-cpu-verifier",
+          "classical_security_bits": 116,
+          "envelope_bytes": 1395096,
+          "envelope_sha256": "13d44bc3eb2882e1b82629f7f6284301b5c8d5a32bbc8f28876d1c620ae1d7b1",
+          "honest_verdict": "accepted",
+          "honesty": {
+            "bitvm3_onchain_verified": false,
+            "custody_authorized": false,
+            "mainnet_funded_verdict_binding": false,
+            "native_statement_verified": true,
+            "offchain_whir_proof_verified": true,
+            "pure_cpu_verifier_zero_cuda": true,
+            "vk_authenticated": true
+          },
+          "negative_controls_checked": 0,
+          "negative_controls_rejected": 0,
+          "profile_id": "r1_f6_4_p16",
+          "proof_bytes": 1392252,
+          "public_inputs_bytes": 2716,
+          "relation_id": "tl/clearing-settlement/v3",
+          "schema": "shz-whir-proof-receipt/v1",
+          "soundness_assumption": "JohnsonBound",
+          "statement_sha256": "fefbe459a3d7b714a202b5c2a72a315caf1b0efa66e38883a80d2e297d5d1023",
+          "status": "accepted",
+          "vk_sha256": "cc48cbe938cafd7474d7c6140db9a012e0262b0058b85cdc03ffe9bfaef841f4"
+        }
+      },
+      "v3_soundness_gates": {
+        "oracle_top": {
+          "composed_classical_merkle_bits": 119.78481374835474,
+          "composed_quantum_bht_merkle_bits": 81.24651749938393,
+          "gate_passed": true,
+          "interactive_union_bound_bits": 100.16865032449792,
+          "policy": "shz-whir-production-gate/v1",
+          "regime": "JohnsonBound",
+          "rom_with_pow_union_bound_bits": 113.57386407198588,
+          "theorem_backed": true,
+          "unconditionally_sound_noninteractive": false
+        },
+        "oracle_bot": {
+          "composed_classical_merkle_bits": 119.78481374835474,
+          "composed_quantum_bht_merkle_bits": 81.24651749938393,
+          "gate_passed": true,
+          "interactive_union_bound_bits": 100.16865032449792,
+          "policy": "shz-whir-production-gate/v1",
+          "regime": "JohnsonBound",
+          "rom_with_pow_union_bound_bits": 113.57386407198588,
+          "theorem_backed": true,
+          "unconditionally_sound_noninteractive": false
+        },
+        "chain_freshness": {
+          "composed_classical_merkle_bits": 119.78481374835474,
+          "composed_quantum_bht_merkle_bits": 81.24651749938393,
+          "gate_passed": true,
+          "interactive_union_bound_bits": 100.35586770080391,
+          "policy": "shz-whir-production-gate/v1",
+          "regime": "JohnsonBound",
+          "rom_with_pow_union_bound_bits": 113.59876144562242,
+          "theorem_backed": true,
+          "unconditionally_sound_noninteractive": false
+        },
+        "clearing_inclusion": {
+          "composed_classical_merkle_bits": 119.78481374835474,
+          "composed_quantum_bht_merkle_bits": 81.24651749938393,
+          "gate_passed": true,
+          "interactive_union_bound_bits": 100.35586770080391,
+          "policy": "shz-whir-production-gate/v1",
+          "regime": "JohnsonBound",
+          "rom_with_pow_union_bound_bits": 113.59876144562242,
+          "theorem_backed": true,
+          "unconditionally_sound_noninteractive": false
+        },
+        "clearing_settlement": {
+          "composed_classical_merkle_bits": 119.78481374835474,
+          "composed_quantum_bht_merkle_bits": 81.24651749938393,
+          "gate_passed": true,
+          "interactive_union_bound_bits": 100.35586770080391,
+          "policy": "shz-whir-production-gate/v1",
+          "regime": "JohnsonBound",
+          "rom_with_pow_union_bound_bits": 113.59876144562242,
+          "theorem_backed": true,
+          "unconditionally_sound_noninteractive": false
+        }
+      },
+      "live_tip_height": 120,
+      "live_tip_hash": "000002bf986a3fe3e0a7154ab5f887b2fbdc06d711f3886554eabe8ead0a1761",
+      "live_tip_timestamp": 1797891374,
+      "role": "guardian0",
+      "policy_sha256": "f8ce92f706edd3855372d741a14d6c1d5c61a89732a2ad2441ae0f85cc956f56",
+      "fingerprint": "0fc8d161eb52c6ad872971ae9cb636fcd39795a32e49b5da8ea9ec4418085542",
+      "record_sha256": "9d33e6c34451115f8b78508ccb7807dca904df40ff9b7a7ae889c9f26a7881df",
+      "unsigned_sha256": "a9ecbeb7bf928c9f82c0931cbc574a1785be1d2b0bed715c517bedbd148064cf",
+      "bip143_all": "612e0f33441840f9b69548b4c23b9be1ff26556835a93ba395aaee4fdeb89465",
+      "receipt": {
+        "backend": "pure-cpu-verifier",
+        "classical_security_bits": 116,
+        "envelope_bytes": 1025066,
+        "envelope_sha256": "69639ccf91980da2cda40ac872d5ec8ac1ecfaae8be2190bca82e202f62162ab",
+        "honest_verdict": "accepted",
+        "honesty": {
+          "bitvm3_onchain_verified": false,
+          "custody_authorized": false,
+          "mainnet_funded_verdict_binding": false,
+          "native_statement_verified": true,
+          "offchain_whir_proof_verified": true,
+          "pure_cpu_verifier_zero_cuda": true,
+          "vk_authenticated": true
+        },
+        "negative_controls_checked": 0,
+        "negative_controls_rejected": 0,
+        "profile_id": "r1_f6_4_p16",
+        "proof_bytes": 1022621,
+        "public_inputs_bytes": 2312,
+        "relation_id": "shz/espresso-release-pqgc05/v1",
+        "schema": "shz-whir-proof-receipt/v1",
+        "soundness_assumption": "JohnsonBound",
+        "statement_sha256": "9d33e6c34451115f8b78508ccb7807dca904df40ff9b7a7ae889c9f26a7881df",
+        "status": "accepted",
+        "vk_sha256": "ee146cd80b0ec03b78ecbcbb0c86dfcfcb524f65507dbc104b7f5a4e5d9eb39a"
+      },
+      "soundness_gate": {
+        "composed_classical_merkle_bits": 120.04784815418853,
+        "composed_quantum_bht_merkle_bits": 81.33419563466187,
+        "gate_passed": true,
+        "interactive_union_bound_bits": 100.62058919664102,
+        "policy": "shz-whir-production-gate/v1",
+        "regime": "JohnsonBound",
+        "rom_with_pow_union_bound_bits": 113.91634463985923,
+        "theorem_backed": true,
+        "unconditionally_sound_noninteractive": false
+      },
+      "vk_in_memory_hit": true,
+      "verify_ms": 20.51161,
+      "releases": 1
+    },
+    "guardian1": {
+      "v3_record_sha256": {
+        "oracle_top": "714e399647eba876d7b9c22455b7cf3c867d0134b679930c75205a2da30fcce6",
+        "oracle_bot": "a8f0fce4038f72c1f3d8c12b13c2fd08595ecdf894873e63164e7d925bb8a573",
+        "chain_freshness": "e3c5a579beaac3d94c294619ba66616bfeac4553cd52d059f43f920a732163af",
+        "clearing_inclusion": "1657fd54b09e5f9d71ad1b3bfde32262c0cfdc597cf86f6a48e4811c98dc2908",
+        "clearing_settlement": "fefbe459a3d7b714a202b5c2a72a315caf1b0efa66e38883a80d2e297d5d1023"
+      },
+      "v3_receipts": {
+        "oracle_top": {
+          "backend": "pure-cpu-verifier",
+          "classical_security_bits": 116,
+          "envelope_bytes": 1450747,
+          "envelope_sha256": "bbbd4bb4a5b8342c655ba97e58c03d024af081109e1cbc31ece078ad94979165",
+          "honest_verdict": "accepted",
+          "honesty": {
+            "bitvm3_onchain_verified": false,
+            "custody_authorized": false,
+            "mainnet_funded_verdict_binding": false,
+            "native_statement_verified": true,
+            "offchain_whir_proof_verified": true,
+            "pure_cpu_verifier_zero_cuda": true,
+            "vk_authenticated": true
+          },
+          "negative_controls_checked": 0,
+          "negative_controls_rejected": 0,
+          "profile_id": "r1_f6_4_p16",
+          "proof_bytes": 1449972,
+          "public_inputs_bytes": 648,
+          "relation_id": "tl/oracle-ed25519-top/v2",
+          "schema": "shz-whir-proof-receipt/v1",
+          "soundness_assumption": "JohnsonBound",
+          "statement_sha256": "714e399647eba876d7b9c22455b7cf3c867d0134b679930c75205a2da30fcce6",
+          "status": "accepted",
+          "vk_sha256": "7386109450732486866a09fc0eb2da434db5e68dcb8f7282c387c168978294e6"
+        },
+        "oracle_bot": {
+          "backend": "pure-cpu-verifier",
+          "classical_security_bits": 116,
+          "envelope_bytes": 1447163,
+          "envelope_sha256": "03963e4edc43fa4d26bc3416d0d41d07a8057e9aa31564ff91b2369ea54d2d18",
+          "honest_verdict": "accepted",
+          "honesty": {
+            "bitvm3_onchain_verified": false,
+            "custody_authorized": false,
+            "mainnet_funded_verdict_binding": false,
+            "native_statement_verified": true,
+            "offchain_whir_proof_verified": true,
+            "pure_cpu_verifier_zero_cuda": true,
+            "vk_authenticated": true
+          },
+          "negative_controls_checked": 0,
+          "negative_controls_rejected": 0,
+          "profile_id": "r1_f6_4_p16",
+          "proof_bytes": 1446900,
+          "public_inputs_bytes": 136,
+          "relation_id": "tl/oracle-ed25519-bot/v2",
+          "schema": "shz-whir-proof-receipt/v1",
+          "soundness_assumption": "JohnsonBound",
+          "statement_sha256": "a8f0fce4038f72c1f3d8c12b13c2fd08595ecdf894873e63164e7d925bb8a573",
+          "status": "accepted",
+          "vk_sha256": "08da03051d1982edde7df1bdd61f894594fa12a7473325ad047014df1980b1b5"
+        },
+        "chain_freshness": {
+          "backend": "pure-cpu-verifier",
+          "classical_security_bits": 116,
+          "envelope_bytes": 1391980,
+          "envelope_sha256": "d889b7877ae4efc8054d0a451cb7992ad12db580376d4e374c7020765e5ae232",
+          "honest_verdict": "accepted",
+          "honesty": {
+            "bitvm3_onchain_verified": false,
+            "custody_authorized": false,
+            "mainnet_funded_verdict_binding": false,
+            "native_statement_verified": true,
+            "offchain_whir_proof_verified": true,
+            "pure_cpu_verifier_zero_cuda": true,
+            "vk_authenticated": true
+          },
+          "negative_controls_checked": 0,
+          "negative_controls_rejected": 0,
+          "profile_id": "r1_f6_4_p16",
+          "proof_bytes": 1390888,
+          "public_inputs_bytes": 968,
+          "relation_id": "tl/chain-freshness/v2",
+          "schema": "shz-whir-proof-receipt/v1",
+          "soundness_assumption": "JohnsonBound",
+          "statement_sha256": "e3c5a579beaac3d94c294619ba66616bfeac4553cd52d059f43f920a732163af",
+          "status": "accepted",
+          "vk_sha256": "7f0b94a72ade96e44afabe251752ac0df12cef496686c1ff5590923388e7fbd2"
+        },
+        "clearing_inclusion": {
+          "backend": "pure-cpu-verifier",
+          "classical_security_bits": 116,
+          "envelope_bytes": 1391055,
+          "envelope_sha256": "144390481704f0e856f808ee0e65ab8eb1a19aa91f6efb8a0266e35bd3638033",
+          "honest_verdict": "accepted",
+          "honesty": {
+            "bitvm3_onchain_verified": false,
+            "custody_authorized": false,
+            "mainnet_funded_verdict_binding": false,
+            "native_statement_verified": true,
+            "offchain_whir_proof_verified": true,
+            "pure_cpu_verifier_zero_cuda": true,
+            "vk_authenticated": true
+          },
+          "negative_controls_checked": 0,
+          "negative_controls_rejected": 0,
+          "profile_id": "r1_f6_4_p16",
+          "proof_bytes": 1389912,
+          "public_inputs_bytes": 1016,
+          "relation_id": "tl/clearing-inclusion/v3",
+          "schema": "shz-whir-proof-receipt/v1",
+          "soundness_assumption": "JohnsonBound",
+          "statement_sha256": "1657fd54b09e5f9d71ad1b3bfde32262c0cfdc597cf86f6a48e4811c98dc2908",
+          "status": "accepted",
+          "vk_sha256": "701bfdba724c54f1184c73acf235e49f91eba823ed8e3a6ad378bcd246d95e46"
+        },
+        "clearing_settlement": {
+          "backend": "pure-cpu-verifier",
+          "classical_security_bits": 116,
+          "envelope_bytes": 1395096,
+          "envelope_sha256": "13d44bc3eb2882e1b82629f7f6284301b5c8d5a32bbc8f28876d1c620ae1d7b1",
+          "honest_verdict": "accepted",
+          "honesty": {
+            "bitvm3_onchain_verified": false,
+            "custody_authorized": false,
+            "mainnet_funded_verdict_binding": false,
+            "native_statement_verified": true,
+            "offchain_whir_proof_verified": true,
+            "pure_cpu_verifier_zero_cuda": true,
+            "vk_authenticated": true
+          },
+          "negative_controls_checked": 0,
+          "negative_controls_rejected": 0,
+          "profile_id": "r1_f6_4_p16",
+          "proof_bytes": 1392252,
+          "public_inputs_bytes": 2716,
+          "relation_id": "tl/clearing-settlement/v3",
+          "schema": "shz-whir-proof-receipt/v1",
+          "soundness_assumption": "JohnsonBound",
+          "statement_sha256": "fefbe459a3d7b714a202b5c2a72a315caf1b0efa66e38883a80d2e297d5d1023",
+          "status": "accepted",
+          "vk_sha256": "cc48cbe938cafd7474d7c6140db9a012e0262b0058b85cdc03ffe9bfaef841f4"
+        }
+      },
+      "v3_soundness_gates": {
+        "oracle_top": {
+          "composed_classical_merkle_bits": 119.78481374835474,
+          "composed_quantum_bht_merkle_bits": 81.24651749938393,
+          "gate_passed": true,
+          "interactive_union_bound_bits": 100.16865032449792,
+          "policy": "shz-whir-production-gate/v1",
+          "regime": "JohnsonBound",
+          "rom_with_pow_union_bound_bits": 113.57386407198588,
+          "theorem_backed": true,
+          "unconditionally_sound_noninteractive": false
+        },
+        "oracle_bot": {
+          "composed_classical_merkle_bits": 119.78481374835474,
+          "composed_quantum_bht_merkle_bits": 81.24651749938393,
+          "gate_passed": true,
+          "interactive_union_bound_bits": 100.16865032449792,
+          "policy": "shz-whir-production-gate/v1",
+          "regime": "JohnsonBound",
+          "rom_with_pow_union_bound_bits": 113.57386407198588,
+          "theorem_backed": true,
+          "unconditionally_sound_noninteractive": false
+        },
+        "chain_freshness": {
+          "composed_classical_merkle_bits": 119.78481374835474,
+          "composed_quantum_bht_merkle_bits": 81.24651749938393,
+          "gate_passed": true,
+          "interactive_union_bound_bits": 100.35586770080391,
+          "policy": "shz-whir-production-gate/v1",
+          "regime": "JohnsonBound",
+          "rom_with_pow_union_bound_bits": 113.59876144562242,
+          "theorem_backed": true,
+          "unconditionally_sound_noninteractive": false
+        },
+        "clearing_inclusion": {
+          "composed_classical_merkle_bits": 119.78481374835474,
+          "composed_quantum_bht_merkle_bits": 81.24651749938393,
+          "gate_passed": true,
+          "interactive_union_bound_bits": 100.35586770080391,
+          "policy": "shz-whir-production-gate/v1",
+          "regime": "JohnsonBound",
+          "rom_with_pow_union_bound_bits": 113.59876144562242,
+          "theorem_backed": true,
+          "unconditionally_sound_noninteractive": false
+        },
+        "clearing_settlement": {
+          "composed_classical_merkle_bits": 119.78481374835474,
+          "composed_quantum_bht_merkle_bits": 81.24651749938393,
+          "gate_passed": true,
+          "interactive_union_bound_bits": 100.35586770080391,
+          "policy": "shz-whir-production-gate/v1",
+          "regime": "JohnsonBound",
+          "rom_with_pow_union_bound_bits": 113.59876144562242,
+          "theorem_backed": true,
+          "unconditionally_sound_noninteractive": false
+        }
+      },
+      "live_tip_height": 120,
+      "live_tip_hash": "000002bf986a3fe3e0a7154ab5f887b2fbdc06d711f3886554eabe8ead0a1761",
+      "live_tip_timestamp": 1797891374,
+      "role": "guardian1",
+      "policy_sha256": "272f8852f4d31544ea1e676b9a9d770caa618e07af2a2214061089fcc8d66f24",
+      "fingerprint": "0fc8d161eb52c6ad872971ae9cb636fcd39795a32e49b5da8ea9ec4418085542",
+      "record_sha256": "9d33e6c34451115f8b78508ccb7807dca904df40ff9b7a7ae889c9f26a7881df",
+      "unsigned_sha256": "a9ecbeb7bf928c9f82c0931cbc574a1785be1d2b0bed715c517bedbd148064cf",
+      "bip143_all": "612e0f33441840f9b69548b4c23b9be1ff26556835a93ba395aaee4fdeb89465",
+      "receipt": {
+        "backend": "pure-cpu-verifier",
+        "classical_security_bits": 116,
+        "envelope_bytes": 1025066,
+        "envelope_sha256": "69639ccf91980da2cda40ac872d5ec8ac1ecfaae8be2190bca82e202f62162ab",
+        "honest_verdict": "accepted",
+        "honesty": {
+          "bitvm3_onchain_verified": false,
+          "custody_authorized": false,
+          "mainnet_funded_verdict_binding": false,
+          "native_statement_verified": true,
+          "offchain_whir_proof_verified": true,
+          "pure_cpu_verifier_zero_cuda": true,
+          "vk_authenticated": true
+        },
+        "negative_controls_checked": 0,
+        "negative_controls_rejected": 0,
+        "profile_id": "r1_f6_4_p16",
+        "proof_bytes": 1022621,
+        "public_inputs_bytes": 2312,
+        "relation_id": "shz/espresso-release-pqgc05/v1",
+        "schema": "shz-whir-proof-receipt/v1",
+        "soundness_assumption": "JohnsonBound",
+        "statement_sha256": "9d33e6c34451115f8b78508ccb7807dca904df40ff9b7a7ae889c9f26a7881df",
+        "status": "accepted",
+        "vk_sha256": "ee146cd80b0ec03b78ecbcbb0c86dfcfcb524f65507dbc104b7f5a4e5d9eb39a"
+      },
+      "soundness_gate": {
+        "composed_classical_merkle_bits": 120.04784815418853,
+        "composed_quantum_bht_merkle_bits": 81.33419563466187,
+        "gate_passed": true,
+        "interactive_union_bound_bits": 100.62058919664102,
+        "policy": "shz-whir-production-gate/v1",
+        "regime": "JohnsonBound",
+        "rom_with_pow_union_bound_bits": 113.91634463985923,
+        "theorem_backed": true,
+        "unconditionally_sound_noninteractive": false
+      },
+      "vk_in_memory_hit": true,
+      "verify_ms": 19.577984,
+      "releases": 1
+    },
+    "pqsb": {
+      "v3_record_sha256": {
+        "oracle_top": "714e399647eba876d7b9c22455b7cf3c867d0134b679930c75205a2da30fcce6",
+        "oracle_bot": "a8f0fce4038f72c1f3d8c12b13c2fd08595ecdf894873e63164e7d925bb8a573",
+        "chain_freshness": "e3c5a579beaac3d94c294619ba66616bfeac4553cd52d059f43f920a732163af",
+        "clearing_inclusion": "1657fd54b09e5f9d71ad1b3bfde32262c0cfdc597cf86f6a48e4811c98dc2908",
+        "clearing_settlement": "fefbe459a3d7b714a202b5c2a72a315caf1b0efa66e38883a80d2e297d5d1023"
+      },
+      "v3_receipts": {
+        "oracle_top": {
+          "backend": "pure-cpu-verifier",
+          "classical_security_bits": 116,
+          "envelope_bytes": 1450747,
+          "envelope_sha256": "bbbd4bb4a5b8342c655ba97e58c03d024af081109e1cbc31ece078ad94979165",
+          "honest_verdict": "accepted",
+          "honesty": {
+            "bitvm3_onchain_verified": false,
+            "custody_authorized": false,
+            "mainnet_funded_verdict_binding": false,
+            "native_statement_verified": true,
+            "offchain_whir_proof_verified": true,
+            "pure_cpu_verifier_zero_cuda": true,
+            "vk_authenticated": true
+          },
+          "negative_controls_checked": 0,
+          "negative_controls_rejected": 0,
+          "profile_id": "r1_f6_4_p16",
+          "proof_bytes": 1449972,
+          "public_inputs_bytes": 648,
+          "relation_id": "tl/oracle-ed25519-top/v2",
+          "schema": "shz-whir-proof-receipt/v1",
+          "soundness_assumption": "JohnsonBound",
+          "statement_sha256": "714e399647eba876d7b9c22455b7cf3c867d0134b679930c75205a2da30fcce6",
+          "status": "accepted",
+          "vk_sha256": "7386109450732486866a09fc0eb2da434db5e68dcb8f7282c387c168978294e6"
+        },
+        "oracle_bot": {
+          "backend": "pure-cpu-verifier",
+          "classical_security_bits": 116,
+          "envelope_bytes": 1447163,
+          "envelope_sha256": "03963e4edc43fa4d26bc3416d0d41d07a8057e9aa31564ff91b2369ea54d2d18",
+          "honest_verdict": "accepted",
+          "honesty": {
+            "bitvm3_onchain_verified": false,
+            "custody_authorized": false,
+            "mainnet_funded_verdict_binding": false,
+            "native_statement_verified": true,
+            "offchain_whir_proof_verified": true,
+            "pure_cpu_verifier_zero_cuda": true,
+            "vk_authenticated": true
+          },
+          "negative_controls_checked": 0,
+          "negative_controls_rejected": 0,
+          "profile_id": "r1_f6_4_p16",
+          "proof_bytes": 1446900,
+          "public_inputs_bytes": 136,
+          "relation_id": "tl/oracle-ed25519-bot/v2",
+          "schema": "shz-whir-proof-receipt/v1",
+          "soundness_assumption": "JohnsonBound",
+          "statement_sha256": "a8f0fce4038f72c1f3d8c12b13c2fd08595ecdf894873e63164e7d925bb8a573",
+          "status": "accepted",
+          "vk_sha256": "08da03051d1982edde7df1bdd61f894594fa12a7473325ad047014df1980b1b5"
+        },
+        "chain_freshness": {
+          "backend": "pure-cpu-verifier",
+          "classical_security_bits": 116,
+          "envelope_bytes": 1391980,
+          "envelope_sha256": "d889b7877ae4efc8054d0a451cb7992ad12db580376d4e374c7020765e5ae232",
+          "honest_verdict": "accepted",
+          "honesty": {
+            "bitvm3_onchain_verified": false,
+            "custody_authorized": false,
+            "mainnet_funded_verdict_binding": false,
+            "native_statement_verified": true,
+            "offchain_whir_proof_verified": true,
+            "pure_cpu_verifier_zero_cuda": true,
+            "vk_authenticated": true
+          },
+          "negative_controls_checked": 0,
+          "negative_controls_rejected": 0,
+          "profile_id": "r1_f6_4_p16",
+          "proof_bytes": 1390888,
+          "public_inputs_bytes": 968,
+          "relation_id": "tl/chain-freshness/v2",
+          "schema": "shz-whir-proof-receipt/v1",
+          "soundness_assumption": "JohnsonBound",
+          "statement_sha256": "e3c5a579beaac3d94c294619ba66616bfeac4553cd52d059f43f920a732163af",
+          "status": "accepted",
+          "vk_sha256": "7f0b94a72ade96e44afabe251752ac0df12cef496686c1ff5590923388e7fbd2"
+        },
+        "clearing_inclusion": {
+          "backend": "pure-cpu-verifier",
+          "classical_security_bits": 116,
+          "envelope_bytes": 1391055,
+          "envelope_sha256": "144390481704f0e856f808ee0e65ab8eb1a19aa91f6efb8a0266e35bd3638033",
+          "honest_verdict": "accepted",
+          "honesty": {
+            "bitvm3_onchain_verified": false,
+            "custody_authorized": false,
+            "mainnet_funded_verdict_binding": false,
+            "native_statement_verified": true,
+            "offchain_whir_proof_verified": true,
+            "pure_cpu_verifier_zero_cuda": true,
+            "vk_authenticated": true
+          },
+          "negative_controls_checked": 0,
+          "negative_controls_rejected": 0,
+          "profile_id": "r1_f6_4_p16",
+          "proof_bytes": 1389912,
+          "public_inputs_bytes": 1016,
+          "relation_id": "tl/clearing-inclusion/v3",
+          "schema": "shz-whir-proof-receipt/v1",
+          "soundness_assumption": "JohnsonBound",
+          "statement_sha256": "1657fd54b09e5f9d71ad1b3bfde32262c0cfdc597cf86f6a48e4811c98dc2908",
+          "status": "accepted",
+          "vk_sha256": "701bfdba724c54f1184c73acf235e49f91eba823ed8e3a6ad378bcd246d95e46"
+        },
+        "clearing_settlement": {
+          "backend": "pure-cpu-verifier",
+          "classical_security_bits": 116,
+          "envelope_bytes": 1395096,
+          "envelope_sha256": "13d44bc3eb2882e1b82629f7f6284301b5c8d5a32bbc8f28876d1c620ae1d7b1",
+          "honest_verdict": "accepted",
+          "honesty": {
+            "bitvm3_onchain_verified": false,
+            "custody_authorized": false,
+            "mainnet_funded_verdict_binding": false,
+            "native_statement_verified": true,
+            "offchain_whir_proof_verified": true,
+            "pure_cpu_verifier_zero_cuda": true,
+            "vk_authenticated": true
+          },
+          "negative_controls_checked": 0,
+          "negative_controls_rejected": 0,
+          "profile_id": "r1_f6_4_p16",
+          "proof_bytes": 1392252,
+          "public_inputs_bytes": 2716,
+          "relation_id": "tl/clearing-settlement/v3",
+          "schema": "shz-whir-proof-receipt/v1",
+          "soundness_assumption": "JohnsonBound",
+          "statement_sha256": "fefbe459a3d7b714a202b5c2a72a315caf1b0efa66e38883a80d2e297d5d1023",
+          "status": "accepted",
+          "vk_sha256": "cc48cbe938cafd7474d7c6140db9a012e0262b0058b85cdc03ffe9bfaef841f4"
+        }
+      },
+      "v3_soundness_gates": {
+        "oracle_top": {
+          "composed_classical_merkle_bits": 119.78481374835474,
+          "composed_quantum_bht_merkle_bits": 81.24651749938393,
+          "gate_passed": true,
+          "interactive_union_bound_bits": 100.16865032449792,
+          "policy": "shz-whir-production-gate/v1",
+          "regime": "JohnsonBound",
+          "rom_with_pow_union_bound_bits": 113.57386407198588,
+          "theorem_backed": true,
+          "unconditionally_sound_noninteractive": false
+        },
+        "oracle_bot": {
+          "composed_classical_merkle_bits": 119.78481374835474,
+          "composed_quantum_bht_merkle_bits": 81.24651749938393,
+          "gate_passed": true,
+          "interactive_union_bound_bits": 100.16865032449792,
+          "policy": "shz-whir-production-gate/v1",
+          "regime": "JohnsonBound",
+          "rom_with_pow_union_bound_bits": 113.57386407198588,
+          "theorem_backed": true,
+          "unconditionally_sound_noninteractive": false
+        },
+        "chain_freshness": {
+          "composed_classical_merkle_bits": 119.78481374835474,
+          "composed_quantum_bht_merkle_bits": 81.24651749938393,
+          "gate_passed": true,
+          "interactive_union_bound_bits": 100.35586770080391,
+          "policy": "shz-whir-production-gate/v1",
+          "regime": "JohnsonBound",
+          "rom_with_pow_union_bound_bits": 113.59876144562242,
+          "theorem_backed": true,
+          "unconditionally_sound_noninteractive": false
+        },
+        "clearing_inclusion": {
+          "composed_classical_merkle_bits": 119.78481374835474,
+          "composed_quantum_bht_merkle_bits": 81.24651749938393,
+          "gate_passed": true,
+          "interactive_union_bound_bits": 100.35586770080391,
+          "policy": "shz-whir-production-gate/v1",
+          "regime": "JohnsonBound",
+          "rom_with_pow_union_bound_bits": 113.59876144562242,
+          "theorem_backed": true,
+          "unconditionally_sound_noninteractive": false
+        },
+        "clearing_settlement": {
+          "composed_classical_merkle_bits": 119.78481374835474,
+          "composed_quantum_bht_merkle_bits": 81.24651749938393,
+          "gate_passed": true,
+          "interactive_union_bound_bits": 100.35586770080391,
+          "policy": "shz-whir-production-gate/v1",
+          "regime": "JohnsonBound",
+          "rom_with_pow_union_bound_bits": 113.59876144562242,
+          "theorem_backed": true,
+          "unconditionally_sound_noninteractive": false
+        }
+      },
+      "live_tip_height": 120,
+      "live_tip_hash": "000002bf986a3fe3e0a7154ab5f887b2fbdc06d711f3886554eabe8ead0a1761",
+      "live_tip_timestamp": 1797891374,
+      "role": "pqsb",
+      "policy_sha256": "aad639c9abe088dd8980fe672a2799127245ef9afd0e9f6d2a88e901a039207f",
+      "fingerprint": "0fc8d161eb52c6ad872971ae9cb636fcd39795a32e49b5da8ea9ec4418085542",
+      "record_sha256": "9d33e6c34451115f8b78508ccb7807dca904df40ff9b7a7ae889c9f26a7881df",
+      "unsigned_sha256": "a9ecbeb7bf928c9f82c0931cbc574a1785be1d2b0bed715c517bedbd148064cf",
+      "bip143_all": "612e0f33441840f9b69548b4c23b9be1ff26556835a93ba395aaee4fdeb89465",
+      "receipt": {
+        "backend": "pure-cpu-verifier",
+        "classical_security_bits": 116,
+        "envelope_bytes": 1025066,
+        "envelope_sha256": "69639ccf91980da2cda40ac872d5ec8ac1ecfaae8be2190bca82e202f62162ab",
+        "honest_verdict": "accepted",
+        "honesty": {
+          "bitvm3_onchain_verified": false,
+          "custody_authorized": false,
+          "mainnet_funded_verdict_binding": false,
+          "native_statement_verified": true,
+          "offchain_whir_proof_verified": true,
+          "pure_cpu_verifier_zero_cuda": true,
+          "vk_authenticated": true
+        },
+        "negative_controls_checked": 0,
+        "negative_controls_rejected": 0,
+        "profile_id": "r1_f6_4_p16",
+        "proof_bytes": 1022621,
+        "public_inputs_bytes": 2312,
+        "relation_id": "shz/espresso-release-pqgc05/v1",
+        "schema": "shz-whir-proof-receipt/v1",
+        "soundness_assumption": "JohnsonBound",
+        "statement_sha256": "9d33e6c34451115f8b78508ccb7807dca904df40ff9b7a7ae889c9f26a7881df",
+        "status": "accepted",
+        "vk_sha256": "ee146cd80b0ec03b78ecbcbb0c86dfcfcb524f65507dbc104b7f5a4e5d9eb39a"
+      },
+      "soundness_gate": {
+        "composed_classical_merkle_bits": 120.04784815418853,
+        "composed_quantum_bht_merkle_bits": 81.33419563466187,
+        "gate_passed": true,
+        "interactive_union_bound_bits": 100.62058919664102,
+        "policy": "shz-whir-production-gate/v1",
+        "regime": "JohnsonBound",
+        "rom_with_pow_union_bound_bits": 113.91634463985923,
+        "theorem_backed": true,
+        "unconditionally_sound_noninteractive": false
+      },
+      "vk_in_memory_hit": true,
+      "verify_ms": 20.955555,
+      "releases": 1
+    }
+  },
+  "guardian_signatures": [
+    "304502210091f39a8beb72ef66f2e89c14b2fd7e4db8735acccd67dfaa74d5b6a345cb4b7802205696aeaaeaa9e8804408027bac4916ad0074303b7b61e395adeb8587d32aeb3801",
+    "3045022100a91fa3701947d88a379cfe5e9f8c1ab14ca9955c507a7bcbc62f5bccce14bba1022011acd1f27195b81cbb3fb64c232218fb60707a4043e8321779da483367c4691201"
+  ],
+  "signed_journals": {
+    "guardian0/espresso.sqlite": "c415f569fb6a9762a8783af9879e5a4e31a5812751473164dea62952163eba00",
+    "guardian1/espresso.sqlite": "5b7b42fd949e90e0ed9308e9187dbdaee41128be7bd524625dded493538bf329",
+    "pqsb/espresso.sqlite": "611c68aa8014405018b035c4ab773dca860bb3ebe2c90b8938f1b90493bb86e0",
+    "pqsb/ots.json": "8a63f4ba92822de3ed5f8e4d126865fdab22b981a154111da75279633a41fd1c",
+    "relay.json": "626cdb9233912adbc8e45107162d30294b4a69ac3e8091d8d41c602e07bed280"
+  },
+  "replay_refused_unchanged": true,
+  "journal_events": {
+    "guardian0": [
+      [
+        "register",
+        null,
+        "f8ce92f706edd3855372d741a14d6c1d5c61a89732a2ad2441ae0f85cc956f56"
+      ],
+      [
+        "reserve",
+        "0fc8d161eb52c6ad872971ae9cb636fcd39795a32e49b5da8ea9ec4418085542",
+        "sticky"
+      ],
+      [
+        "confirm",
+        "0fc8d161eb52c6ad872971ae9cb636fcd39795a32e49b5da8ea9ec4418085542",
+        "f10e4aadf8c9ca51adcc4596243e9cc8471f5a0765027bd462b6f691c70e0293"
+      ]
+    ],
+    "guardian1": [
+      [
+        "register",
+        null,
+        "272f8852f4d31544ea1e676b9a9d770caa618e07af2a2214061089fcc8d66f24"
+      ],
+      [
+        "reserve",
+        "0fc8d161eb52c6ad872971ae9cb636fcd39795a32e49b5da8ea9ec4418085542",
+        "sticky"
+      ],
+      [
+        "confirm",
+        "0fc8d161eb52c6ad872971ae9cb636fcd39795a32e49b5da8ea9ec4418085542",
+        "f10e4aadf8c9ca51adcc4596243e9cc8471f5a0765027bd462b6f691c70e0293"
+      ]
+    ],
+    "pqsb": [
+      [
+        "register",
+        null,
+        "aad639c9abe088dd8980fe672a2799127245ef9afd0e9f6d2a88e901a039207f"
+      ],
+      [
+        "reserve",
+        "0fc8d161eb52c6ad872971ae9cb636fcd39795a32e49b5da8ea9ec4418085542",
+        "sticky"
+      ],
+      [
+        "confirm",
+        "0fc8d161eb52c6ad872971ae9cb636fcd39795a32e49b5da8ea9ec4418085542",
+        "f10e4aadf8c9ca51adcc4596243e9cc8471f5a0765027bd462b6f691c70e0293"
+      ]
+    ]
+  },
+  "settlement": {
+    "txid": "df195b35cd97b387978b282b76eb1a9faac1f49df58fc1bee52eae6d13e26e26",
+    "wtxid": "607921cc6713c6a149023588f09e940a44bb199639bc80df9698fd344a7820f8",
+    "block": "0000001bc71d09afa925434b43c8d5edc83932256322f2b94be5db2ab74d8a60",
+    "height": 121,
+    "signed_sha256": "f10e4aadf8c9ca51adcc4596243e9cc8471f5a0765027bd462b6f691c70e0293",
+    "mempool_accepted": true,
+    "mempool_vsize": 1363,
+    "mempool_fee_sats": 2500,
+    "mining_method": "mempool_generatetoaddress",
+    "mined_exact_bytes": true,
+    "confirmed_journals": {
+      "guardian0/espresso.sqlite": "ebb4c05f1b9822b864a03eec49e37bab31f0de7e4a8b074133640e40d1fdf7ad",
+      "guardian1/espresso.sqlite": "e58e501ba60036195f7f5ea3476d2d431c7816be669122f7d80fdd554a378f35",
+      "pqsb/espresso.sqlite": "506bc358a1030e2e911d2d69f02f380ad6faeb8c13ced01711f08d532c68d10c",
+      "pqsb/ots.json": "8a63f4ba92822de3ed5f8e4d126865fdab22b981a154111da75279633a41fd1c",
+      "relay.json": "e512c37d4327e32300e2c574e899fcc26b5b33acc85e5f878979da9d72b376c9"
+    },
+    "vsize": 1363,
+    "outputs_verified_sats": [
+      595000,
+      0,
+      402500
+    ],
+    "winner_paid_sats": 595000,
+    "protocol_fee_sink_atoms": 20000,
+    "remaining_supply_atoms": 395000,
+    "residual_vault_backing_sats": 402500
+  },
+  "status": "PASS"
+}

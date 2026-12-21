@@ -75,6 +75,22 @@ const CIRCUITS: &[CircuitSpec] = &[
         witness_len: tl_block::BLOCK_STATE_WITNESS_LEN,
         synth: tl_block::synth_general_block_redemption_v2,
     },
+    CircuitSpec {
+        name: "clearing-inclusion",
+        relation_id: bitcoin_chain::CLEARING_INCLUSION_RELATION_ID,
+        cache_label: "tl_clearing_inclusion_v3",
+        public_len: bitcoin_chain::BLOCK_INCLUSION_PUBLIC_LEN,
+        witness_len: bitcoin_chain::BLOCK_INCLUSION_WITNESS_LEN,
+        synth: bitcoin_chain::synth_clearing_inclusion_v3,
+    },
+    CircuitSpec {
+        name: "clearing-settlement",
+        relation_id: tl_block::CLEARING_SETTLEMENT_RELATION_ID,
+        cache_label: "tl_clearing_settlement_v3",
+        public_len: tl_block::CLEARING_SETTLEMENT_PUBLIC_LEN,
+        witness_len: tl_block::CLEARING_SETTLEMENT_WITNESS_LEN,
+        synth: tl_block::synth_clearing_settlement_v3,
+    },
 ];
 
 fn find_circuit(name: &str) -> Result<&'static CircuitSpec, Box<dyn std::error::Error>> {
@@ -437,6 +453,7 @@ fn run_self_tests() -> Result<(), Box<dyn std::error::Error>> {
 
     run_chain_and_inclusion_self_tests()?;
     run_block_state_self_tests()?;
+    run_clearing_v3_self_tests()?;
 
     Ok(())
 }
@@ -1405,6 +1422,650 @@ fn run_block_state_self_tests() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn run_clearing_v3_self_tests() -> Result<(), Box<dyn std::error::Error>> {
+    eprintln!(
+        "[self-test] 7. V3 Multi-Depositor Clearing Inclusion & PnL Sweep R1CS (positive + short-wins + 13 negative controls)..."
+    );
+    let genesis: [u8; 32] = hex_decode(tl_block::SIGNET_GENESIS_HEX).try_into().unwrap();
+    let mut alice = [0u8; 22];
+    alice[0] = 0x00;
+    alice[1] = 0x14;
+    alice[2..].fill(0x11);
+    let mut bob = [0u8; 22];
+    bob[0] = 0x00;
+    bob[1] = 0x14;
+    bob[2..].fill(0x22);
+    let mut carol = [0u8; 22];
+    carol[0] = 0x00;
+    carol[1] = 0x14;
+    carol[2..].fill(0x33);
+
+    let mut dep_spk = [0u8; 34];
+    dep_spk[0] = 0x00;
+    dep_spk[1] = 0x20;
+    dep_spk[2..].fill(0xaa);
+    let mut guard_spk = [0u8; 34];
+    guard_spk[0] = 0x00;
+    guard_spk[1] = 0x20;
+    guard_spk[2..].fill(0xbb);
+    let mut res_spk = [0u8; 34];
+    res_spk[0] = 0x00;
+    res_spk[1] = 0x20;
+    res_spk[2..].fill(0xcc);
+
+    // Build deposit tx + parent txs for Bob and Alice
+    let dep_raw = make_raw_tx_native(
+        &[([0x55u8; 32], 0, &[], 0xffff_fffe)],
+        &[(990_000, &dep_spk), (10_000, &guard_spk), (50_000, &alice)],
+        0,
+    );
+    let dep_txid_wire = bitcoin_chain::sha256d_native(&dep_raw);
+    let dep_cb_txid = [0x12u8; 32];
+    let dep_merkle_root = bitcoin_chain::sha256d_native(&[dep_cb_txid, dep_txid_wire].concat());
+    let mut dep_sibs = [0u8; 128];
+    dep_sibs[0..32].copy_from_slice(&dep_cb_txid);
+
+    let mut dep_coin = Vec::with_capacity(78);
+    dep_coin.extend_from_slice(&dep_txid_wire);
+    dep_coin.extend_from_slice(&0u32.to_le_bytes());
+    dep_coin.extend_from_slice(&990_000u64.to_le_bytes());
+    dep_coin.extend_from_slice(&dep_spk);
+
+    let mut guard_coin = Vec::with_capacity(78);
+    guard_coin.extend_from_slice(&dep_txid_wire);
+    guard_coin.extend_from_slice(&1u32.to_le_bytes());
+    guard_coin.extend_from_slice(&10_000u64.to_le_bytes());
+    guard_coin.extend_from_slice(&guard_spk);
+
+    let mut dep_rid_pre = b"TL-MULTI-RECEIPT-V3|signet-51|".to_vec();
+    dep_rid_pre.extend_from_slice(&genesis);
+    dep_rid_pre.extend_from_slice(&dep_coin);
+    dep_rid_pre.extend_from_slice(&164u32.to_be_bytes());
+    dep_rid_pre.extend_from_slice(&3u32.to_le_bytes());
+    for &(spk, amt) in &[(alice, 400_000u64), (bob, 400_000), (carol, 190_000)] {
+        dep_rid_pre.extend_from_slice(&spk);
+        dep_rid_pre.extend_from_slice(&amt.to_le_bytes());
+    }
+    dep_rid_pre.extend_from_slice(&[0u8; 30]);
+    assert_eq!(dep_rid_pre.len(), 268);
+    let dep_rid = sha256_bytes(&dep_rid_pre);
+
+    let make_tlk2 = |long_h: &[u8; 22],
+                     short_h: &[u8; 22],
+                     cid: u32,
+                     open_p: u32,
+                     close_p: u32,
+                     qty: u32|
+     -> Vec<u8> {
+        let mut s = vec![0x6a, 70];
+        s.extend_from_slice(b"tlK2");
+        s.extend_from_slice(&164u32.to_be_bytes());
+        s.extend_from_slice(long_h);
+        s.extend_from_slice(short_h);
+        s.extend_from_slice(&cid.to_le_bytes());
+        s.extend_from_slice(&open_p.to_le_bytes());
+        s.extend_from_slice(&close_p.to_le_bytes());
+        s.extend_from_slice(&qty.to_le_bytes());
+        s.extend_from_slice(&[0u8; 2]);
+        assert_eq!(s.len(), 72);
+        s
+    };
+
+    let parent_alice = make_raw_tx_native(
+        &[([0x77u8; 32], 0, &[], 0xffff_fffe)],
+        &[(20_000, &alice)],
+        0,
+    );
+    let parent_alice_txid = bitcoin_chain::sha256d_native(&parent_alice);
+    let parent_bob = make_raw_tx_native(
+        &[([0x88u8; 32], 0, &[], 0xffff_fffe)],
+        &[(25_000, &bob), (24_000, &bob)],
+        0,
+    );
+    let parent_bob_txid = bitcoin_chain::sha256d_native(&parent_bob);
+
+    // Part A: `tl/clearing-inclusion/v3` positive + 5 negative controls
+    let mut wit_commit_spk = vec![0x6a, 0x24, 0xaa, 0x21, 0xa9, 0xed];
+    wit_commit_spk.extend_from_slice(&[0x33u8; 32]);
+    let tx0 = make_raw_tx_native(
+        &[(
+            [0u8; 32],
+            0xffff_ffff,
+            &[0x03, 0x76, 0x00, 0x00, 0x01, 0x02],
+            0xffff_ffff,
+        )],
+        &[(5_000_000_000, &bob), (0, &wit_commit_spk)],
+        0,
+    );
+    let tlk2_1 = make_tlk2(&alice, &bob, 1, 10, 12, 1);
+    let tx1 = make_raw_tx_native(
+        &[(parent_bob_txid, 0, &[], 0xffff_fffe)],
+        &[(0, &tlk2_1), (24_000, &bob)],
+        0,
+    );
+    let tlk2_2 = make_tlk2(&carol, &bob, 1, 12, 13, 1);
+    let tx2 = make_raw_tx_native(
+        &[(parent_bob_txid, 1, &[], 0xffff_fffe)],
+        &[(0, &tlk2_2), (23_000, &bob)],
+        0,
+    );
+    let mut tlr2 = vec![0x6a, 49];
+    tlr2.extend_from_slice(b"tlR2");
+    tlr2.extend_from_slice(&164u32.to_be_bytes());
+    tlr2.extend_from_slice(&dep_rid);
+    tlr2.extend_from_slice(&595_000u64.to_le_bytes());
+    tlr2.push(0);
+    let tx3 = make_raw_tx_native(
+        &[(parent_alice_txid, 0, &[], 0xffff_fffe)],
+        &[(19_000, &alice), (0, &tlr2)],
+        0,
+    );
+
+    let h0 = bitcoin_chain::sha256d_native(&tx0);
+    let h1 = bitcoin_chain::sha256d_native(&tx1);
+    let h2 = bitcoin_chain::sha256d_native(&tx2);
+    let h3 = bitcoin_chain::sha256d_native(&tx3);
+    let ckpt_l0 = bitcoin_chain::sha256d_native(&[h0, h1].concat());
+    let ckpt_l1 = bitcoin_chain::sha256d_native(&[h2, h3].concat());
+    let ckpt_merkle_root = bitcoin_chain::sha256d_native(&[ckpt_l0, ckpt_l1].concat());
+
+    let encode_clear_slot = |txid_w: [u8; 32],
+                             long_h: [u8; 22],
+                             short_h: [u8; 22],
+                             cid: u32,
+                             open_p: u32,
+                             close_p: u32,
+                             qty: u32|
+     -> [u8; 118] {
+        let mut s = [0u8; 118];
+        s[0] = 1;
+        s[1] = 5;
+        s[2..34].copy_from_slice(&rev32(txid_w));
+        s[34..56].copy_from_slice(&long_h);
+        s[56..78].copy_from_slice(&short_h);
+        s[78..82].copy_from_slice(&cid.to_le_bytes());
+        s[82..86].copy_from_slice(&open_p.to_le_bytes());
+        s[86..90].copy_from_slice(&close_p.to_le_bytes());
+        s[90..94].copy_from_slice(&qty.to_le_bytes());
+        s[94..102].copy_from_slice(&100_000u64.to_le_bytes());
+        s
+    };
+    let encode_slot = |op: u8,
+                       txid_w: [u8; 32],
+                       snd: [u8; 22],
+                       rcp: [u8; 22],
+                       rid: [u8; 32],
+                       amt: u64|
+     -> [u8; 118] {
+        let mut s = [0u8; 118];
+        s[0] = 1;
+        s[1] = op;
+        s[2..34].copy_from_slice(&rev32(txid_w));
+        s[34..56].copy_from_slice(&snd);
+        s[56..78].copy_from_slice(&rcp);
+        s[78..110].copy_from_slice(&rid);
+        s[110..118].copy_from_slice(&amt.to_le_bytes());
+        s
+    };
+
+    let s0 = encode_slot(0, h0, [0; 22], [0; 22], [0; 32], 0);
+    let s1 = encode_clear_slot(h1, alice, bob, 1, 10, 12, 1);
+    let s2 = encode_clear_slot(h2, carol, bob, 1, 12, 13, 1);
+    let s3 = encode_slot(2, h3, alice, alice, dep_rid, 595_000);
+    let mut batch_pre = b"TL-BLOCK-TX-BATCH-V2|".to_vec();
+    batch_pre.extend_from_slice(&4u32.to_le_bytes());
+    for sl in &[s0, s1, s2, s3] {
+        batch_pre.extend_from_slice(sl);
+    }
+    let batch_digest = sha256_bytes(&batch_pre);
+
+    let mut pub_ci = Vec::with_capacity(bitcoin_chain::BLOCK_INCLUSION_PUBLIC_LEN);
+    pub_ci.extend_from_slice(&dep_merkle_root);
+    pub_ci.extend_from_slice(&ckpt_merkle_root);
+    pub_ci.extend_from_slice(&dep_coin);
+    pub_ci.extend_from_slice(&guard_coin);
+    pub_ci.extend_from_slice(&batch_digest);
+    assert_eq!(pub_ci.len(), bitcoin_chain::BLOCK_INCLUSION_PUBLIC_LEN);
+
+    let mut wit_ci = Vec::with_capacity(bitcoin_chain::BLOCK_INCLUSION_WITNESS_LEN);
+    wit_ci.extend_from_slice(&bitcoin_chain::pack_dep_tx_witness_record(&dep_raw)?);
+    wit_ci.push(1);
+    wit_ci.push(2);
+    wit_ci.extend_from_slice(&dep_sibs);
+    wit_ci.push(4);
+    wit_ci.extend_from_slice(&bitcoin_chain::pack_block_tx_witness_record(&tx0)?);
+    wit_ci.extend_from_slice(&bitcoin_chain::pack_block_tx_witness_record(&tx1)?);
+    wit_ci.extend_from_slice(&bitcoin_chain::pack_block_tx_witness_record(&tx2)?);
+    wit_ci.extend_from_slice(&bitcoin_chain::pack_block_tx_witness_record(&tx3)?);
+    wit_ci.push(5);
+    wit_ci.push(0);
+    wit_ci.extend_from_slice(&bitcoin_chain::pack_block_tx_witness_record(&parent_bob)?);
+    wit_ci.push(5);
+    wit_ci.push(0);
+    wit_ci.extend_from_slice(&bitcoin_chain::pack_block_tx_witness_record(&parent_bob)?);
+    wit_ci.push(2);
+    wit_ci.push(1);
+    wit_ci.extend_from_slice(&bitcoin_chain::pack_block_tx_witness_record(&parent_alice)?);
+    assert_eq!(wit_ci.len(), bitcoin_chain::BLOCK_INCLUSION_WITNESS_LEN);
+
+    let (ci_shape, ci_w, ci_p) = bitcoin_chain::synth_clearing_inclusion_v3(&pub_ci, &wit_ci);
+    validate_satisfaction(&ci_shape, &ci_w, &ci_p)
+        .map_err(|e| format!("clearing-inclusion valid case failed: {e:?}"))?;
+    eprintln!(
+        "  Clearing Inclusion V3 R1CS stats: {}",
+        shape_stats(&ci_shape)
+    );
+
+    let dep_len = bitcoin_chain::DEP_TX_WIT_REC_LEN;
+    let blk_len = bitcoin_chain::BLOCK_TX_WIT_REC_LEN;
+    let slot1_meta_off = dep_len + 130 + 1 + 4 * blk_len;
+    let mut neg_ci: Vec<(&str, Vec<u8>, Vec<u8>)> = Vec::new();
+    // CI-N1: Tampered tlK2 close price (batch claims 13 while L1 tx1 says 12)
+    {
+        let bad_s1 = encode_clear_slot(h1, alice, bob, 1, 10, 13, 1);
+        let mut bp = b"TL-BLOCK-TX-BATCH-V2|".to_vec();
+        bp.extend_from_slice(&4u32.to_le_bytes());
+        for sl in &[s0, bad_s1, s2, s3] {
+            bp.extend_from_slice(sl);
+        }
+        let mut pb = pub_ci.clone();
+        pb[220..252].copy_from_slice(&sha256_bytes(&bp));
+        neg_ci.push(("tampered tlK2 close price", pb, wit_ci.clone()));
+    }
+    // CI-N2: Spoofed vin[0] parent (Alice's parent tx instead of short_holder Bob!)
+    {
+        let mut wb = wit_ci.clone();
+        wb[slot1_meta_off + 2..slot1_meta_off + 2 + blk_len]
+            .copy_from_slice(&bitcoin_chain::pack_block_tx_witness_record(&parent_alice)?);
+        neg_ci.push(("spoofed tlK2 short_holder parent", pub_ci.clone(), wb));
+    }
+    // CI-N3: Censorship attack (mark tlK2 slot1 as NonTl + recompute batch!)
+    {
+        let mut wb = wit_ci.clone();
+        wb[slot1_meta_off] = 0;
+        let bad_s1 = encode_slot(0, h1, [0; 22], [0; 22], [0; 32], 0);
+        let mut bp = b"TL-BLOCK-TX-BATCH-V2|".to_vec();
+        bp.extend_from_slice(&4u32.to_le_bytes());
+        for sl in &[s0, bad_s1, s2, s3] {
+            bp.extend_from_slice(sl);
+        }
+        let mut pb = pub_ci.clone();
+        pb[220..252].copy_from_slice(&sha256_bytes(&bp));
+        neg_ci.push(("censorship attack marking tlK2 as NonTl", pb, wb));
+    }
+    // CI-N4: Coinbase tlK2 smuggling
+    {
+        let bad_cb = make_raw_tx_native(
+            &[(
+                [0u8; 32],
+                0xffff_ffff,
+                &[0x03, 0x76, 0x00, 0x00, 0x01, 0x02],
+                0xffff_ffff,
+            )],
+            &[(5_000_000_000, &bob), (0, &tlk2_1)],
+            0,
+        );
+        let bh0 = bitcoin_chain::sha256d_native(&bad_cb);
+        let bl0 = bitcoin_chain::sha256d_native(&[bh0, h1].concat());
+        let bmr = bitcoin_chain::sha256d_native(&[bl0, ckpt_l1].concat());
+        let mut pb = pub_ci.clone();
+        pb[32..64].copy_from_slice(&bmr);
+        let mut wb = wit_ci.clone();
+        wb[dep_len + 130 + 1..dep_len + 130 + 1 + blk_len]
+            .copy_from_slice(&bitcoin_chain::pack_block_tx_witness_record(&bad_cb)?);
+        neg_ci.push(("coinbase tlK2 smuggling", pb, wb));
+    }
+    // CI-N5: Wrong property ID inside tlK2 (165 != 164)
+    {
+        let mut bad_k = tlk2_1.clone();
+        bad_k[9] = 165;
+        let btx1 = make_raw_tx_native(
+            &[(parent_bob_txid, 0, &[], 0xffff_fffe)],
+            &[(0, &bad_k), (24_000, &bob)],
+            0,
+        );
+        let bh1 = bitcoin_chain::sha256d_native(&btx1);
+        let bl0 = bitcoin_chain::sha256d_native(&[h0, bh1].concat());
+        let bmr = bitcoin_chain::sha256d_native(&[bl0, ckpt_l1].concat());
+        let mut pb = pub_ci.clone();
+        pb[32..64].copy_from_slice(&bmr);
+        let mut wb = wit_ci.clone();
+        let tx1_off = dep_len + 130 + 1 + blk_len;
+        wb[tx1_off..tx1_off + blk_len]
+            .copy_from_slice(&bitcoin_chain::pack_block_tx_witness_record(&btx1)?);
+        neg_ci.push(("wrong property ID in tlK2", pb, wb));
+    }
+    for (label, pr, wt) in neg_ci {
+        let (shape, w, p) = bitcoin_chain::synth_clearing_inclusion_v3(&pr, &wt);
+        if validate_satisfaction(&shape, &w, &p).is_ok() {
+            return Err(format!("CLEARING-INCLUSION NEGATIVE CONTROL PASSED: {label}").into());
+        }
+    }
+
+    // Part B: `tl/clearing-settlement/v3` positive + short-wins + 8 negative controls
+    let prev_h = 117u64;
+    let prev_blk = [0x61u8; 32];
+    let ckpt_h = 118u64;
+    let ckpt_blk = [0x62u8; 32];
+    let att_root = [0x73u8; 32];
+    let expiry = 130u64;
+    let locktime = 500_000_000u32;
+    let pre_holders_init = [(alice, 400_000u64), (bob, 400_000), (carol, 190_000)];
+    let pre_root = native_tl_state_root(
+        &genesis,
+        prev_h,
+        &prev_blk,
+        &pre_holders_init,
+        &[dep_rid],
+        0,
+    );
+
+    let build_v3_case = |slots: &[[u8; 118]],
+                         post_holders: &[([u8; 22], u64)],
+                         post_fee: u64,
+                         w_holder: [u8; 22],
+                         w_amt: u64,
+                         w_txid_disp: [u8; 32]|
+     -> (Vec<u8>, Vec<u8>) {
+        let mut ev_pre = b"TL-REDEEM-V2|signet-51|".to_vec();
+        ev_pre.extend_from_slice(&dep_rid);
+        ev_pre.extend_from_slice(&w_txid_disp);
+        ev_pre.extend_from_slice(&pre_root);
+        ev_pre.extend_from_slice(&w_amt.to_le_bytes());
+        let event = sha256_bytes(&ev_pre);
+        let mut post_rcpts = vec![dep_rid, event];
+        post_rcpts.sort();
+        let post_root = native_tl_state_root(
+            &genesis,
+            ckpt_h,
+            &ckpt_blk,
+            post_holders,
+            &post_rcpts,
+            post_fee,
+        );
+
+        let mut bp = b"TL-BLOCK-TX-BATCH-V2|".to_vec();
+        bp.extend_from_slice(&(slots.len() as u32).to_le_bytes());
+        for i in 0..4 {
+            if let Some(sl) = slots.get(i) {
+                bp.extend_from_slice(sl);
+            } else {
+                bp.extend_from_slice(&[0u8; 118]);
+            }
+        }
+        let b_digest = sha256_bytes(&bp);
+
+        let residual_sats = 1_000_000u64.saturating_sub(w_amt).saturating_sub(2500);
+        let mut marker = vec![0x6a, 32];
+        marker.extend_from_slice(&event);
+        let mut raw_tx = Vec::with_capacity(209);
+        raw_tx.extend_from_slice(&[2, 0, 0, 0, 2]);
+        raw_tx.extend_from_slice(&dep_coin[..36]);
+        raw_tx.extend_from_slice(&[0, 1, 0, 0, 128]);
+        raw_tx.extend_from_slice(&guard_coin[..36]);
+        raw_tx.extend_from_slice(&[0, 7, 0, 0, 0, 3]);
+        raw_tx.extend_from_slice(&w_amt.to_le_bytes());
+        raw_tx.push(22);
+        raw_tx.extend_from_slice(&w_holder);
+        raw_tx.extend_from_slice(&0u64.to_le_bytes());
+        raw_tx.push(34);
+        raw_tx.extend_from_slice(&marker);
+        raw_tx.extend_from_slice(&residual_sats.to_le_bytes());
+        raw_tx.push(34);
+        raw_tx.extend_from_slice(&res_spk);
+        raw_tx.extend_from_slice(&locktime.to_le_bytes());
+        assert_eq!(raw_tx.len(), 209);
+
+        let push_field = |dst: &mut Vec<u8>, x: &[u8]| {
+            dst.extend_from_slice(&(x.len() as u32).to_be_bytes());
+            dst.extend_from_slice(x);
+        };
+        let mut cp_pre = b"TL-STATE-ORACLE-CHECKPOINT-V1|".to_vec();
+        cp_pre.extend_from_slice(&1u64.to_be_bytes());
+        cp_pre.extend_from_slice(&pre_root);
+        cp_pre.extend_from_slice(&post_root);
+        push_field(&mut cp_pre, b"multi-attestor-quorum");
+        push_field(&mut cp_pre, b"tl-oracle-quorum-2of3-v1");
+        cp_pre.extend_from_slice(&att_root);
+        cp_pre.extend_from_slice(&ckpt_h.to_be_bytes());
+        cp_pre.extend_from_slice(&6u64.to_be_bytes());
+        cp_pre.push(0);
+        let cp_digest = sha256_bytes(&cp_pre);
+
+        let funding = sha256_bytes(
+            &[
+                b"TL-FUNDING-SET-V2|signet-51|".as_slice(),
+                &dep_coin,
+                &guard_coin,
+            ]
+            .concat(),
+        );
+        let mut pay_pre = b"TL-PAYOUT-VECTOR-V2|".to_vec();
+        pay_pre.extend_from_slice(&2u32.to_be_bytes());
+        pay_pre.extend_from_slice(&w_amt.to_le_bytes());
+        pay_pre.extend_from_slice(&22u32.to_be_bytes());
+        pay_pre.extend_from_slice(&w_holder);
+        pay_pre.extend_from_slice(&0u64.to_le_bytes());
+        pay_pre.extend_from_slice(&34u32.to_be_bytes());
+        pay_pre.extend_from_slice(&marker);
+        let pay_hash = sha256_bytes(&pay_pre);
+
+        let vault_id = format!("pqsbw1_{}", hex_encode(&res_spk[2..]));
+        let mut econ_pre = b"TL-WHIR-ORACLE-SETTLEMENT-V1|".to_vec();
+        econ_pre.extend_from_slice(&cp_digest);
+        econ_pre.extend_from_slice(&funding);
+        econ_pre.extend_from_slice(&1_000_000u128.to_be_bytes());
+        econ_pre.extend_from_slice(&pay_hash);
+        push_field(&mut econ_pre, vault_id.as_bytes());
+        push_field(&mut econ_pre, b"segwit-p2wsh-tags-v1");
+        econ_pre.extend_from_slice(&u128::from(residual_sats).to_be_bytes());
+        econ_pre.extend_from_slice(&2500u128.to_be_bytes());
+        econ_pre.extend_from_slice(&expiry.to_be_bytes());
+        econ_pre.push(1);
+        push_field(&mut econ_pre, b"shz/espresso-release-pqgc05/v1");
+        push_field(&mut econ_pre, b"JohnsonBound");
+        let econ = sha256_bytes(&econ_pre);
+
+        let mut stmt_pre = b"TL-WHIR-ORACLE-SETTLEMENT-V2|signet-51|r1_f6_4_p16|ALL|".to_vec();
+        stmt_pre.extend_from_slice(&econ);
+        stmt_pre.extend_from_slice(&ckpt_blk);
+        stmt_pre.extend_from_slice(&sha256_bytes(&raw_tx));
+        let stmt_digest = sha256_bytes(&stmt_pre);
+
+        let mut pub_cs = Vec::with_capacity(tl_block::CLEARING_SETTLEMENT_PUBLIC_LEN);
+        pub_cs.extend_from_slice(&dep_coin);
+        pub_cs.extend_from_slice(&guard_coin);
+        pub_cs.extend_from_slice(&dep_rid);
+        pub_cs.extend_from_slice(&prev_h.to_le_bytes());
+        pub_cs.extend_from_slice(&prev_blk);
+        pub_cs.extend_from_slice(&pre_root);
+        pub_cs.extend_from_slice(&ckpt_h.to_le_bytes());
+        pub_cs.extend_from_slice(&ckpt_blk);
+        pub_cs.extend_from_slice(&post_root);
+        pub_cs.extend_from_slice(&b_digest);
+        pub_cs.extend_from_slice(&att_root);
+        pub_cs.extend_from_slice(&expiry.to_le_bytes());
+        pub_cs.extend_from_slice(&cp_digest);
+        pub_cs.extend_from_slice(&stmt_digest);
+        pub_cs.extend_from_slice(&raw_tx);
+        assert_eq!(pub_cs.len(), tl_block::CLEARING_SETTLEMENT_PUBLIC_LEN);
+
+        let mut wit_cs = Vec::with_capacity(tl_block::CLEARING_SETTLEMENT_WITNESS_LEN);
+        wit_cs.extend_from_slice(&[0u8; 22]);
+        wit_cs.push(pre_holders_init.len() as u8);
+        for i in 0..4 {
+            if let Some(&(spk, bal)) = pre_holders_init.get(i) {
+                wit_cs.extend_from_slice(&spk);
+                wit_cs.extend_from_slice(&bal.to_le_bytes());
+            } else {
+                wit_cs.extend_from_slice(&[0u8; 30]);
+            }
+        }
+        wit_cs.push(1);
+        wit_cs.extend_from_slice(&dep_rid);
+        wit_cs.extend_from_slice(&[0u8; 3 * 32]);
+        wit_cs.extend_from_slice(&0u64.to_le_bytes());
+        wit_cs.push(slots.len() as u8);
+        for i in 0..4 {
+            if let Some(sl) = slots.get(i) {
+                wit_cs.extend_from_slice(sl);
+            } else {
+                wit_cs.extend_from_slice(&[0u8; 118]);
+            }
+        }
+        wit_cs.push(post_holders.len() as u8);
+        for i in 0..4 {
+            if let Some(&(spk, bal)) = post_holders.get(i) {
+                wit_cs.extend_from_slice(&spk);
+                wit_cs.extend_from_slice(&bal.to_le_bytes());
+            } else {
+                wit_cs.extend_from_slice(&[0u8; 30]);
+            }
+        }
+        wit_cs.push(post_rcpts.len() as u8);
+        for i in 0..4 {
+            if let Some(r) = post_rcpts.get(i) {
+                wit_cs.extend_from_slice(r);
+            } else {
+                wit_cs.extend_from_slice(&[0u8; 32]);
+            }
+        }
+        wit_cs.extend_from_slice(&post_fee.to_le_bytes());
+        assert_eq!(wit_cs.len(), tl_block::CLEARING_SETTLEMENT_WITNESS_LEN);
+        (pub_cs, wit_cs)
+    };
+
+    // Positive 1 (Longs win): Alice=595k swept, Bob=90k, Carol=285k, fee_sinks=20k, residual=402,500 >= 395,000!
+    let (pub_cs, wit_cs) = build_v3_case(
+        &[s0, s1, s2, s3],
+        &[(bob, 90_000), (carol, 285_000)],
+        20_000,
+        alice,
+        595_000,
+        rev32(h3),
+    );
+    let (cs_shape, cs_w, cs_p) = tl_block::synth_clearing_settlement_v3(&pub_cs, &wit_cs);
+    validate_satisfaction(&cs_shape, &cs_w, &cs_p)
+        .map_err(|e| format!("clearing-settlement valid long-wins case failed: {e:?}"))?;
+    eprintln!(
+        "  Clearing Settlement V3 R1CS stats: {}",
+        shape_stats(&cs_shape)
+    );
+
+    // Positive 2 (Short wins symmetry): open=13, close=11, qty=1 -> Bob wins +195k (595k), Alice -205k (195k), fee=10k!
+    let s1_short = encode_clear_slot([0x91; 32], alice, bob, 1, 13, 11, 1);
+    let s2_short = encode_slot(2, [0x92; 32], bob, bob, dep_rid, 595_000);
+    let (pub_sw, wit_sw) = build_v3_case(
+        &[s0, s1_short, s2_short],
+        &[(alice, 195_000), (carol, 190_000)],
+        10_000,
+        bob,
+        595_000,
+        rev32([0x92; 32]),
+    );
+    let (sw_shape, sw_w, sw_p) = tl_block::synth_clearing_settlement_v3(&pub_sw, &wit_sw);
+    validate_satisfaction(&sw_shape, &sw_w, &sw_p)
+        .map_err(|e| format!("clearing-settlement valid short-wins case failed: {e:?}"))?;
+
+    // 8 adversarial negative controls for `tl/clearing-settlement/v3`:
+    let mut neg_cs: Vec<(&str, Vec<u8>, Vec<u8>)> = Vec::new();
+    // CS-N1: Forged winner PnL (+1 sat inflation in Bob's post balance)
+    {
+        let (pb, wb) = build_v3_case(
+            &[s0, s1, s2, s3],
+            &[(bob, 90_001), (carol, 285_000)],
+            20_000,
+            alice,
+            595_000,
+            rev32(h3),
+        );
+        neg_cs.push(("forged PnL +1 sat inflation", pb, wb));
+    }
+    // CS-N2: Winner over-sweep (Alice tries 595,001 > 595,000!)
+    {
+        let bad_s3 = encode_slot(2, h3, alice, alice, dep_rid, 595_001);
+        let (pb, wb) = build_v3_case(
+            &[s0, s1, s2, bad_s3],
+            &[(bob, 90_000), (carol, 285_000)],
+            20_000,
+            alice,
+            595_001,
+            rev32(h3),
+        );
+        neg_cs.push(("winner over-sweep exceeding post-clearing balance", pb, wb));
+    }
+    // CS-N3: Loser overdraft (open=10 -> close=15 -> Bob owes 505k > 400k!)
+    {
+        let bad_s1 = encode_clear_slot(h1, alice, bob, 1, 10, 15, 1);
+        let bad_s3 = encode_slot(2, h3, alice, alice, dep_rid, 595_000);
+        let (pb, wb) = build_v3_case(
+            &[s0, bad_s1, bad_s3],
+            &[(carol, 190_000)],
+            10_000,
+            alice,
+            595_000,
+            rev32(h3),
+        );
+        neg_cs.push(("loser overdraft exceeding Bob balance", pb, wb));
+    }
+    // CS-N4: Unbacked residual (guardian shrunk to 1,000 -> residual 393,500 < 395,000!)
+    {
+        let mut pb = pub_cs.clone();
+        pb[78 + 36..78 + 44].copy_from_slice(&1_000u64.to_le_bytes());
+        pb[468 + 162..468 + 170].copy_from_slice(&393_500u64.to_le_bytes());
+        neg_cs.push((
+            "unbacked residual < 395,000 post supply",
+            pb,
+            wit_cs.clone(),
+        ));
+    }
+    // CS-N5: Non-standard 1-sat marker output rejected (vout[1].sats = 1 instead of 0!)
+    {
+        let mut pb = pub_cs.clone();
+        pb[468 + 119..468 + 127].copy_from_slice(&1u64.to_le_bytes());
+        neg_cs.push(("non-standard 1-sat OP_RETURN output", pb, wit_cs.clone()));
+    }
+    // CS-N6: Omitted protocol fee sink (`post_fee = 0` instead of `20,000`)
+    {
+        let (pb, wb) = build_v3_case(
+            &[s0, s1, s2, s3],
+            &[(bob, 90_000), (carol, 285_000)],
+            0,
+            alice,
+            595_000,
+            rev32(h3),
+        );
+        neg_cs.push(("omitted clearing protocol fee sink", pb, wb));
+    }
+    // CS-N7: Tampered multi-depositor receipt ID
+    {
+        let mut pb = pub_cs.clone();
+        pb[156] ^= 0x01;
+        neg_cs.push(("tampered multi-depositor receipt_id", pb, wit_cs.clone()));
+    }
+    // CS-N8: Redirected L1 payout (Carol receives Alice's 595k sweep!)
+    {
+        let (pb, wb) = build_v3_case(
+            &[s0, s1, s2, s3],
+            &[(bob, 90_000), (carol, 285_000)],
+            20_000,
+            carol,
+            595_000,
+            rev32(h3),
+        );
+        neg_cs.push(("redirected L1 winner payout destination", pb, wb));
+    }
+
+    for (label, pr, wt) in neg_cs {
+        let (shape, w, p) = tl_block::synth_clearing_settlement_v3(&pr, &wt);
+        if validate_satisfaction(&shape, &w, &p).is_ok() {
+            return Err(format!("CLEARING-SETTLEMENT NEGATIVE CONTROL PASSED: {label}").into());
+        }
+    }
+    eprintln!("  All 13 adversarial V3 Clearing negative controls REJECTED cleanly!");
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -1421,6 +2082,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.as_slice() == ["self-test", "block"] {
         run_block_state_self_tests()?;
         println!("{{\"self_test\":\"block_ok\"}}");
+        return Ok(());
+    }
+    if args.as_slice() == ["self-test", "clearing"] {
+        run_clearing_v3_self_tests()?;
+        println!("{{\"self_test\":\"clearing_ok\"}}");
         return Ok(());
     }
     if let [

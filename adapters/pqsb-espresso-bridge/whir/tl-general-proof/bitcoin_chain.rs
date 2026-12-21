@@ -25,6 +25,7 @@ pub const MAX_CHAIN_HEADERS: usize = 16;
 pub const CHAIN_FRESHNESS_WITNESS_LEN: usize = MAX_CHAIN_HEADERS * 80 + 2; // 1282
 
 pub const BLOCK_INCLUSION_RELATION_ID: &str = "tl/block-inclusion/v2";
+pub const CLEARING_INCLUSION_RELATION_ID: &str = "tl/clearing-inclusion/v3";
 pub const BLOCK_INCLUSION_PUBLIC_LEN: usize = 252;
 pub const MAX_DEP_TX_BYTES: usize = 247; // 247 + 9 = 256 -> exact 4 SHA-256 inner blocks!
 pub const MAX_BLOCK_TX_BYTES: usize = 183; // 183 + 9 = 192 -> exact 3 SHA-256 inner blocks!
@@ -922,6 +923,32 @@ pub fn synth_block_inclusion_v2(
     spartan_whir::R1csWitness<F>,
     Vec<F>,
 ) {
+    synth_block_inclusion_inner(public_record, witness_bytes, false)
+}
+
+/// V3 Bitcoin L1 block inclusion circuit extending `tl/block-inclusion/v2` with exact
+/// on-chain `tlK2` clearing-settlement OP_RETURN parsing (`op_code = 5`) and `vin[0]`
+/// parent-tx counterparty authentication while preserving all anti-censorship & Merkle proofs.
+pub fn synth_clearing_inclusion_v3(
+    public_record: &[u8],
+    witness_bytes: &[u8],
+) -> (
+    spartan_whir::R1csShape<F>,
+    spartan_whir::R1csWitness<F>,
+    Vec<F>,
+) {
+    synth_block_inclusion_inner(public_record, witness_bytes, true)
+}
+
+fn synth_block_inclusion_inner(
+    public_record: &[u8],
+    witness_bytes: &[u8],
+    allow_clearing_v3: bool,
+) -> (
+    spartan_whir::R1csShape<F>,
+    spartan_whir::R1csWitness<F>,
+    Vec<F>,
+) {
     assert_eq!(public_record.len(), BLOCK_INCLUSION_PUBLIC_LEN);
     assert_eq!(witness_bytes.len(), BLOCK_INCLUSION_WITNESS_LEN);
 
@@ -1128,7 +1155,17 @@ pub fn synth_block_inclusion_v2(
         let op01 = b.bit_or(op0, op1);
         let op23 = b.bit_or(op2, op3);
         let op0123 = b.bit_or(op01, op23);
-        let op_ok = b.bit_or(op0123, op4);
+        let op01234 = b.bit_or(op0123, op4);
+        let op5 = if allow_clearing_v3 {
+            b.bytes_eq_bit(&[op_b], &R1csBuilder::constant_bytes(&[5]))
+        } else {
+            Bit::constant(false)
+        };
+        let op_ok = if allow_clearing_v3 {
+            b.bit_or(op01234, op5)
+        } else {
+            op01234
+        };
         b.conditional_assert_true(act, op_ok);
 
         let not_op0 = b.bit_not(op0);
@@ -1138,6 +1175,11 @@ pub fn synth_block_inclusion_v2(
         let is_redeem = b.bit_and(act, op2);
         let is_fee = b.bit_and(act, op3);
         let is_issue = b.bit_and(act, op4);
+        let is_clear = if allow_clearing_v3 {
+            b.bit_and(act, op5)
+        } else {
+            Bit::constant(false)
+        };
 
         // Count TL OP_RETURN outputs in `txs[s]`:
         // - If `NonTl`: MUST be 0 (anti-censorship!)
@@ -1212,10 +1254,26 @@ pub fn synth_block_inclusion_v2(
         cond_assert_fwire_const(&mut b, is_issue, tl_spk[1], 70);
         cond_assert_fwire_const(&mut b, is_issue, tl_spk[4], b'I');
 
-        // Parent transaction sender authentication for `Send`, `Redeem`, `FeeSink`!
+        // - ClearingSettle (`tlK2`, V3 only): spk_len=72, push=0x46 (70), tag='K',
+        //   long=spk[10..32], short=spk[32..54], contract_id=spk[54..58], open=spk[58..62],
+        //   close=spk[62..66], qty=spk[66..70], flags=spk[70..72]==0.
+        if allow_clearing_v3 {
+            cond_assert_fwire_const(&mut b, is_clear, tl_slen, 72);
+            cond_assert_fwire_const(&mut b, is_clear, tl_spk[1], 70);
+            cond_assert_fwire_const(&mut b, is_clear, tl_spk[4], b'K');
+            cond_assert_fwire_const(&mut b, is_clear, tl_spk[70], 0);
+            cond_assert_fwire_const(&mut b, is_clear, tl_spk[71], 0);
+        }
+
+        // Parent transaction sender authentication for `Send`, `Redeem`, `FeeSink` (and `ClearingSettle` in V3)!
         let needs_parent = {
             let sr = b.bit_or(is_send, is_redeem);
-            b.bit_or(sr, is_fee)
+            let srf = b.bit_or(sr, is_fee);
+            if allow_clearing_v3 {
+                b.bit_or(srf, is_clear)
+            } else {
+                srf
+            }
         };
         let parent_tx = parse_nonwitness_tx_r1cs(
             &mut b,
@@ -1256,21 +1314,54 @@ pub fn synth_block_inclusion_v2(
 
         // Assemble canonical 118-byte `TxSlotSummary` matching `encode_general_tx_slot`:
         // [0]=1, [1]=op, [2..34]=txid_display, [34..56]=sender, [56..78]=recipient, [78..110]=receipt_id, [110..118]=amount
-        let slot_sender = b.select_bytes(needs_parent, &parent_sender_bytes, &zero22);
-        let slot_rcpt = {
-            let t1 = b.select_bytes(is_send, send_rcpt, &zero22);
-            let t2 = b.select_bytes(is_redeem, &parent_sender_bytes, &t1);
-            b.select_bytes(is_issue, issue_rcpt, &t2)
-        };
-        let slot_rid = {
-            let t1 = b.select_bytes(is_redeem, redeem_rid, &zero32);
-            b.select_bytes(is_issue, issue_rid, &t1)
-        };
-        let slot_amt = {
-            let t1 = b.select_bytes(is_send, send_amt, &zero8);
-            let t2 = b.select_bytes(is_redeem, redeem_amt, &t1);
-            let t3 = b.select_bytes(is_fee, fee_amt, &t2);
-            b.select_bytes(is_issue, issue_amt, &t3)
+        let (slot_sender, slot_rcpt, slot_rid, slot_amt) = if allow_clearing_v3 {
+            let clear_long = &tl_spk_bytes[0..22]; // spk[10..32]
+            let clear_short = &tl_spk_bytes[22..44]; // spk[32..54]
+            let clear_params16 = &tl_spk_bytes[44..60]; // spk[54..70]
+            // Authenticate that `vin[0]` spent `short_holder`'s L1 P2WPKH UTXO for `tlK2`!
+            b.conditional_eq_bytes(is_clear, &parent_sender_bytes, clear_short);
+            let mut clear_rid32 = clear_params16.to_vec();
+            clear_rid32.extend(R1csBuilder::constant_bytes(&100_000u64.to_le_bytes()));
+            clear_rid32.extend(R1csBuilder::constant_bytes(&[0u8; 8]));
+
+            let base_sender = b.select_bytes(needs_parent, &parent_sender_bytes, &zero22);
+            let s_sender = b.select_bytes(is_clear, clear_long, &base_sender);
+            let s_rcpt = {
+                let t1 = b.select_bytes(is_send, send_rcpt, &zero22);
+                let t2 = b.select_bytes(is_redeem, &parent_sender_bytes, &t1);
+                let t3 = b.select_bytes(is_issue, issue_rcpt, &t2);
+                b.select_bytes(is_clear, clear_short, &t3)
+            };
+            let s_rid = {
+                let t1 = b.select_bytes(is_redeem, redeem_rid, &zero32);
+                let t2 = b.select_bytes(is_issue, issue_rid, &t1);
+                b.select_bytes(is_clear, &clear_rid32, &t2)
+            };
+            let s_amt = {
+                let t1 = b.select_bytes(is_send, send_amt, &zero8);
+                let t2 = b.select_bytes(is_redeem, redeem_amt, &t1);
+                let t3 = b.select_bytes(is_fee, fee_amt, &t2);
+                b.select_bytes(is_issue, issue_amt, &t3)
+            };
+            (s_sender, s_rcpt, s_rid, s_amt)
+        } else {
+            let s_sender = b.select_bytes(needs_parent, &parent_sender_bytes, &zero22);
+            let s_rcpt = {
+                let t1 = b.select_bytes(is_send, send_rcpt, &zero22);
+                let t2 = b.select_bytes(is_redeem, &parent_sender_bytes, &t1);
+                b.select_bytes(is_issue, issue_rcpt, &t2)
+            };
+            let s_rid = {
+                let t1 = b.select_bytes(is_redeem, redeem_rid, &zero32);
+                b.select_bytes(is_issue, issue_rid, &t1)
+            };
+            let s_amt = {
+                let t1 = b.select_bytes(is_send, send_amt, &zero8);
+                let t2 = b.select_bytes(is_redeem, redeem_amt, &t1);
+                let t3 = b.select_bytes(is_fee, fee_amt, &t2);
+                b.select_bytes(is_issue, issue_amt, &t3)
+            };
+            (s_sender, s_rcpt, s_rid, s_amt)
         };
 
         let mut active_slot = Vec::with_capacity(118);

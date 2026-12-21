@@ -46,7 +46,8 @@ def verify(bin_dir, datadir, receipt):
             assert cli("getblockhash", "0") == proof["genesis_hash"]
             assert cli("verifychain", "4", "0") == "true"
             general_v2 = proof.get("mode") == "signet_general_v2"
-            if general_v2:
+            clearing_v3 = proof.get("mode") == "testnet_clearing_v3"
+            if general_v2 or clearing_v3:
                 gen = proof["general"]
                 assert cli("getblockhash", str(gen["deposit_height"])) == gen["deposit_block"]
                 assert cli("getblockhash", str(gen["issued"]["blockHeight"])) == gen["issued"]["blockHash"]
@@ -64,14 +65,22 @@ def verify(bin_dir, datadir, receipt):
             assert tx["confirmations"] > 0 and tx["hash"] == spend["wtxid"]
             signed = bytes.fromhex(tx["hex"])
             assert hashlib.sha256(signed).hexdigest() == spend["signed_sha256"]
-            # This fixed-shape vector has 210 non-witness bytes, including
-            # the four-byte locktime following both input witness stacks.
+            # V1/V2 fixed-shape vectors have 210 non-witness bytes (35B OP_RETURN OP_NOP marker);
+            # V3 standard-relay vectors have 209 non-witness bytes (34B 0-sat push-only OP_RETURN PUSH32).
             assert signed[4:6] == b"\x00\x01" and all(not v["scriptSig"]["hex"] for v in tx["vin"])
-            unsigned = signed[:4] + signed[6:208] + signed[-4:]
+            body_end = 207 if clearing_v3 else 208
+            unsigned = signed[:4] + signed[6:body_end] + signed[-4:]
+            assert len(unsigned) == (209 if clearing_v3 else 210)
             assert unsigned.hex() == proof["unsigned_tx"]
             unsigned_hash = hashlib.sha256(unsigned).hexdigest()
             assert set(proof["signers"]) == {"guardian0", "guardian1", "pqsb"}
-            if general_v2:
+            if clearing_v3:
+                for signer in proof["signers"].values():
+                    assert signer["unsigned_sha256"] == unsigned_hash
+                    for k, meta in proof["v3_proofs"].items():
+                        assert signer["v3_receipts"][k]["statement_sha256"] == meta["record_sha256"]
+                        assert signer["v3_receipts"][k]["vk_sha256"] == meta["vk_sha256"]
+            elif general_v2:
                 for signer in proof["signers"].values():
                     assert signer["unsigned_sha256"] == unsigned_hash
                     for k, meta in proof["v2_proofs"].items():
@@ -96,6 +105,28 @@ def verify(bin_dir, datadir, receipt):
             assert sum(values) + proof["statement"]["fee_sats"] == sum(p["sats"] for p in proof["prevouts"])
             assert tx["vin"][1]["txinwitness"][1:3] == proof["guardian_signatures"]
             assert residual["scriptPubKey"]["hex"] == "0020" + proof["statement"]["residual_vault_id"][7:]
+            if clearing_v3:
+                last_blk = proof["general"]["applied"]["lastBlock"]
+                expected_paid = int(last_blk["withdrawalAmountSats"])
+                event_id = last_blk["redemptionEvent"]
+                assert payout["scriptPubKey"]["hex"] == last_blk["withdrawalHolder"]
+                assert marker["scriptPubKey"]["hex"] == "6a20" + event_id
+                assert values == [expected_paid, 0, proof["statement"]["residual_sats"]]
+                rem_supply = int(proof["general"]["applied"]["supplyAtoms"])
+                fee_sink_atoms = int(proof["general"]["applied"]["feeSinkAtoms"])
+                assert values[2] >= rem_supply and expected_paid + rem_supply == proof["prevouts"][0]["sats"]
+                assert spend.get("mempool_accepted") is True
+                assert spend.get("mining_method") == "mempool_generatetoaddress"
+                return dict(status="PASS", mode="testnet_clearing_v3", chain="signet", signet_challenge="51",
+                            peers=0, networkactive=False, wallet_enabled=False, verifychain_level=4,
+                            mempool_standard_relay=True, tip=info["blocks"],
+                            deposit_receipt_id=proof["general"]["applied"]["depositReceiptId"],
+                            redemption_event_v2=event_id, paid_sats=values[0], marker_sats=0,
+                            fee_sink_atoms=fee_sink_atoms, remaining_supply_atoms=rem_supply,
+                            residual_vault_sats=values[2], unsigned_sha256=unsigned_hash,
+                            v3_proofs_checked=sorted(proof["v3_proofs"]), txid=tx["txid"],
+                            block=spend["block"], signed_sha256=spend["signed_sha256"],
+                            production_qualified=False)
             if general_v2:
                 last_blk = proof["general"]["applied"]["lastBlock"]
                 expected_paid = int(last_blk["withdrawalAmountSats"])
