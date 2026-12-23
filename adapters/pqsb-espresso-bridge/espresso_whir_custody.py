@@ -5,13 +5,15 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import queue
 import select
 import sqlite3
 import struct
 import subprocess
 import tempfile
+import threading
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from decimal import Decimal
 from typing import Any, Dict, Optional, Sequence, Tuple
@@ -326,6 +328,55 @@ PROFILE = "r1_f6_4_p16"
 FLAGS = ("fullReferenceParity", "transitionProofComplete", "ConsensusReady",
          "custody_authorized", "bitvm3_onchain_verified")
 SIGHASH = ec.ECDSA(utils.Prehashed(hashes.SHA256()))
+LOCKTIME_THRESHOLD = 500_000_000
+
+
+def verify_locktime_finality(rpc, tip_hash, tip_height, locktime):
+    """Enforce Bitcoin Core BIP-113 IsFinalTx consensus finality before signing."""
+    tip_hdr = rpc.call("getblockheader", tip_hash, True)
+    tip_mediantime = int(tip_hdr["mediantime"])
+    if locktime >= LOCKTIME_THRESHOLD:
+        require(locktime < tip_mediantime, "non-final locktime (BIP-113 MTP)")
+    elif locktime > 0:
+        require(locktime <= tip_height, "non-final height locktime")
+    return tip_mediantime
+
+
+@contextmanager
+def _exclusive_journal_lock(journal_path: Path):
+    """Serialize read-modify-write across workers without blocking (fail-closed)."""
+    if os.name != "nt":
+        import fcntl
+
+        with journal_path.open("rb") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                raise WhirCustodyError("journal locked") from exc
+            yield
+    else:
+        import msvcrt
+
+        key = hashlib.sha256(str(journal_path.resolve()).encode("utf-8")).hexdigest()
+        lock_path = Path(tempfile.gettempdir()) / f"tl-espresso-journal-{key}.lock"
+        with lock_path.open("a+b") as lock:
+            lock.seek(0, os.SEEK_END)
+            if lock.tell() == 0:
+                lock.write(b"\x00")
+                lock.flush()
+            lock.seek(0)
+            try:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                raise WhirCustodyError("journal locked") from exc
+            try:
+                yield
+            finally:
+                lock.seek(0)
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+                except OSError:
+                    pass
 
 
 def digest(data):
@@ -436,6 +487,7 @@ def live_general_v2_context(rpc, policy):
     tip_height = int(rpc.call("getblockcount"))
     tip_hdr = rpc.call("getblockheader", tip_hash, True)
     tip_time = int(tip_hdr["time"])
+    tip_mediantime = int(tip_hdr["mediantime"])
 
     gen = policy["general"]
     dep_height = int(gen["deposit_height"])
@@ -479,6 +531,7 @@ def live_general_v2_context(rpc, policy):
         "tip_height": tip_height,
         "tip_hash": tip_hash,
         "tip_time": tip_time,
+        "tip_mediantime": tip_mediantime,
         "dep_height": dep_height,
         "dep_hash": dep_hash,
         "dep_merkle_wire": bytes.fromhex(dep_hdr["merkleroot"])[::-1],
@@ -669,9 +722,31 @@ class CpuVerifier:
         data = bytearray()
         while len(data) < 65536:
             remaining = deadline - time.monotonic()
-            if remaining <= 0 or not select.select([self.proc.stdout], [], [], remaining)[0]:
+            if remaining <= 0:
                 raise WhirProofRejectedError("verifier timeout", exit_code=-1)
-            chunk = os.read(self.proc.stdout.fileno(), 65536)
+            if os.name != "nt":
+                if not select.select([self.proc.stdout], [], [], remaining)[0]:
+                    raise WhirProofRejectedError("verifier timeout", exit_code=-1)
+                chunk = os.read(self.proc.stdout.fileno(), 65536)
+            else:
+                result_q: queue.Queue = queue.Queue(maxsize=1)
+                fd = self.proc.stdout.fileno()
+
+                def _read_chunk():
+                    try:
+                        result_q.put((True, os.read(fd, 65536)))
+                    except BaseException as exc:
+                        result_q.put((False, exc))
+
+                reader = threading.Thread(target=_read_chunk, daemon=True)
+                reader.start()
+                try:
+                    ok, payload = result_q.get(timeout=remaining)
+                except queue.Empty:
+                    raise WhirProofRejectedError("verifier timeout", exit_code=-1)
+                if not ok:
+                    raise payload
+                chunk = payload
             require(chunk and self.proc.poll() is None, "verifier stopped")
             data.extend(chunk)
             if b"\n" in data:
@@ -872,12 +947,23 @@ def signing_hash(tx, policy):
 
 
 def verify_guardians(policy, tx, signatures):
-    require(len(signatures) == 2, "both guardians required")
+    from qsb2.ecc import N
+
+    require(isinstance(signatures, (list, tuple)) and len(signatures) == 2, "both guardians required")
     sighash = signing_hash(tx, policy)
     for public, sig in zip(policy["guardians"], signatures):
-        require(sig[-1:] == b"\x01", "SIGHASH_ALL required")
+        require(isinstance(sig, (bytes, bytearray)) and len(sig) >= 9 and sig[-1:] == b"\x01",
+                "SIGHASH_ALL required")
+        der = bytes(sig[:-1])
+        try:
+            r, s = utils.decode_dss_signature(der)
+        except ValueError as exc:
+            raise WhirCustodyError("non-canonical DER signature") from exc
+        require(utils.encode_dss_signature(r, s) == der, "non-canonical DER signature")
+        require(1 <= r < N, "invalid signature r")
+        require(1 <= s <= N // 2, "non-canonical High-S signature")
         key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256K1(), bytes.fromhex(public))
-        key.verify(sig[:-1], sighash, SIGHASH)
+        key.verify(der, sighash, SIGHASH)
 
 
 def public_key(key):
@@ -905,20 +991,31 @@ class EspressoWhirCustodyController:
         self.journal = directory / "espresso.sqlite"
         self.releases = 0
 
-    def _chain(self, stmt):
+    def _chain(self, stmt, locktime=None):
+        tip = self.rpc.call("getbestblockhash")
         height = live_height(self.rpc, self.policy)
         require(0 <= height - stmt["checkpoint_height"] <= 6, "stale checkpoint")
         require(height <= stmt["expiry_height"], "expired statement")
-        return height
+        if locktime is not None:
+            verify_locktime_finality(self.rpc, tip, height, locktime)
+        require(self.rpc.call("getbestblockhash") == tip, "tip changed")
+        return height, tip
 
     def _registration(self):
         # DisclosureRecord does not expose the two registration commitments.
-        # Read them without creating a database or registering an absent domain.
-        with closing(sqlite3.connect(self.journal.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-            row = db.execute("SELECT script_sha256, policy_digest, state, reserved_fingerprint, "
-                             "confirmed_bytes_sha256, quarantine_reason FROM domains WHERE domain_id = ?",
-                             (self.domain,)).fetchone()
+        # Read them without creating a database, creating spurious -wal files,
+        # or registering an absent domain.
+        wal_exists = self.journal.with_name(self.journal.name + "-wal").exists()
+        uri = self.journal.resolve().as_uri() + ("?mode=ro" if wal_exists else "?mode=ro&immutable=1")
+        try:
+            with closing(sqlite3.connect(uri, uri=True)) as db:
+                row = db.execute("SELECT script_sha256, policy_digest, state, reserved_fingerprint, "
+                                 "confirmed_bytes_sha256, quarantine_reason FROM domains WHERE domain_id = ?",
+                                 (self.domain,)).fetchone()
+        except sqlite3.Error as exc:
+            raise WhirCustodyError("corrupt disclosure journal") from exc
         require(row and row[0] == digest(bytes.fromhex(self.policy["vault_script"])), "unregistered vault")
+        require(row[2] != DomainState.QUARANTINED.value, "quarantined vault")
         require(row[2:] == (DomainState.UNRESERVED.value, None, None, None), "already reserved")
         return row[1]
 
@@ -934,17 +1031,15 @@ class EspressoWhirCustodyController:
     def authorize_and_sign_settlement(
         self, request, envelope, barrier, *, transition=b"", v2_proofs=None, v3_proofs=None
     ):
-        import fcntl
-
         # The existing ledger's read/modify/write must be serialized across workers.
         require(self.journal.is_file(), "missing disclosure journal")
-        with self.journal.open("rb") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with _exclusive_journal_lock(self.journal):
             self._check_policy()
+            # Inspect read-only BEFORE opening DurableSQLiteLedger (which runs CREATE TABLE IF NOT EXISTS).
+            registered = self._registration()
             ledger = DurableSQLiteLedger(self.journal)
             try:
                 require(ledger.get_record(self.domain).state == DomainState.UNRESERVED, "already reserved")
-                registered = self._registration()
                 return self._authorize(
                     request, envelope, transition, v2_proofs, v3_proofs, barrier, ledger, registered
                 )
@@ -970,13 +1065,18 @@ class EspressoWhirCustodyController:
         if general_v2 or clearing_v3:
             v2_ctx = live_general_v2_context(self.rpc, p)
             height = v2_ctx["tip_height"]
+            expected_tip = v2_ctx["tip_hash"]
             require(height <= stmt["expiry_height"], "expired statement")
         else:
-            height = self._chain(stmt)
+            height, expected_tip = self._chain(stmt)
         result, record = reconstruct(p, stmt, raw, height, self.rust)
         authenticate(p["oracle_keys"], data["attestations"], result, p["genesis"])
         tx = bitcoin.parse_tx(raw)
         require(tx.serialize(False) == raw, "noncanonical or witnessed proposal")
+        if general_v2 or clearing_v3:
+            require(tx.locktime < v2_ctx["tip_mediantime"], "non-final locktime (BIP-113 MTP)")
+        else:
+            verify_locktime_finality(self.rpc, expected_tip, height, tx.locktime)
         verdict = self.verifier.verify(p, record, envelope)
         evidence = {}
         if clearing_v3:
@@ -1156,13 +1256,21 @@ class EspressoWhirCustodyController:
                             "vk_in_memory_hit": verdict["vk_in_memory_hit"], "verify_ms": verdict["verify_ms"]})
         require(decision.get("release") == fingerprint, "aborted")
         if role == "pqsb":
-            signatures = [bytes.fromhex(s) for s in decision["signatures"]]
+            raw_sigs = decision.get("signatures")
+            require(type(raw_sigs) is list and len(raw_sigs) == 2 and all(type(s) is str for s in raw_sigs),
+                    "both guardians required")
+            signatures = []
+            for s in raw_sigs:
+                b = bytes.fromhex(s)
+                require(b.hex() == s, "invalid hex field")
+                signatures.append(b)
             verify_guardians(p, tx, signatures)
             tx.inputs[1].witness = [b"", *signatures, guardian_script(p["guardians"])]
         # Never reserve on a refusal, including a tip change during a slow verifier.
         if general_v2 or clearing_v3:
             require(self.rpc.call("getbestblockhash") == v2_ctx["tip_hash"], "tip changed")
-        require(self._chain(stmt) == height, "tip changed")
+        barrier_height, barrier_tip = self._chain(stmt, tx.locktime)
+        require(barrier_height == height and barrier_tip == expected_tip, "tip changed")
         self._check_policy()
         require(self._registration() == self.policy_digest, "policy registration mismatch")
         if role == "pqsb":

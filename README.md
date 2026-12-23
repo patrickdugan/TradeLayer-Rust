@@ -4,7 +4,7 @@ A staged Rust rebuild of the [TradeLayer protocol](https://github.com/patrickdug
 
 **Status:** draft wire format and deterministic local ledger prototype with opt-in disk recovery. This repository cannot process real funds, accept network transactions, validate chain consensus, or handle wallet keys.
 
-The only supported custody experiment uses [EspressoVM, CPU WHIR and the authenticated State Oracle](docs/ESPRESSOVM_WHIR_ORACLE_CUSTODY_EVAL.md) on isolated regtest and private challenge-51 Signet. On [private Signet](fixtures/private_signet_whir_redemption.json), each signer also verifies a [WHIR proof](fixtures/private_signet_redemption.shzw01) of the full burn of one TradeLayer receipt and the exact unsigned PQSB withdrawal. Production qualification is off. Historical rollover and oracle relay fixtures do not authorize custody.
+The only supported custody experiment uses [EspressoVM, CPU WHIR and the authenticated State Oracle](docs/ESPRESSOVM_WHIR_ORACLE_CUSTODY_EVAL.md) on isolated regtest and private challenge-51 Signet (off-chain proof-gated custody, not Bitcoin L1 script-enforced proof verification, and not public Testnet4). On [private Signet](fixtures/private_signet_whir_redemption.json), each signer also verifies a [WHIR proof](fixtures/private_signet_redemption.shzw01) of the full burn of one TradeLayer receipt and the exact unsigned PQSB withdrawal. See [PROOF_BOUND_CUSTODY_QUALIFICATION_AUDIT.md](docs/PROOF_BOUND_CUSTODY_QUALIFICATION_AUDIT.md) for the independent review, Lean-vs-Rust invariant audit, and disposable regtest defensive receipts. Production qualification is off. Historical rollover and oracle relay fixtures do not authorize custody.
 
 ## Quick start
 
