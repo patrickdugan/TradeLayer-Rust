@@ -19,10 +19,11 @@ use tradelayer_core::pqsb_vault::{
     PqsbSegwitVaultId, PqsbVaultId, PqsbVaultProfile,
 };
 use tradelayer_core::whir_state_oracle_settlement::{
-    run_tradelayer_clearing_session, CanonicalTradeLayerStateRootV1, ClearingTradeSpec,
-    CustodyInput, GeneralBlockTx, GeneralSignetTxOp, PrivateSignetGeneralBook,
-    PrivateSignetReceipt, RegtestSpendV2, SettlementPayoutOutputV1, StateOracleCheckpointV1,
-    StateOracleMode, WhirOracleSettlementStatementV1, WhirSoundnessRegime,
+    run_thousand_block_clearing_campaign, run_tradelayer_clearing_session,
+    CanonicalTradeLayerStateRootV1, ClearingTradeSpec, CustodyInput, GeneralBlockTx,
+    GeneralSignetTxOp, PrivateSignetGeneralBook, PrivateSignetReceipt, RegtestSpendV2,
+    SettlementPayoutOutputV1, StateOracleCheckpointV1, StateOracleMode,
+    ThousandBlockCampaignConfig, WhirOracleSettlementStatementV1, WhirSoundnessRegime,
     QUALIFICATION_BITVM3_ONCHAIN_VERIFIED, QUALIFICATION_CONSENSUS_READY,
     QUALIFICATION_CUSTODY_AUTHORIZED, QUALIFICATION_FULL_REFERENCE_PARITY,
     QUALIFICATION_TRANSITION_PROOF_COMPLETE, SIGNET_GENESIS,
@@ -525,6 +526,103 @@ fn handle_cmd(
                 fmt_u64_map(&rep.final_balances),
                 fmt_i64_map(&rep.realized_pnl_by_account),
                 trade_rows.join(","),
+                QUALIFICATION_FULL_REFERENCE_PARITY,
+                QUALIFICATION_TRANSITION_PROOF_COMPLETE,
+                QUALIFICATION_CONSENSUS_READY,
+                QUALIFICATION_CUSTODY_AUTHORIZED,
+                QUALIFICATION_BITVM3_ONCHAIN_VERIFIED
+            ))
+        }
+        "run_thousand_block_clearing_campaign" => {
+            let mut cfg = ThousandBlockCampaignConfig::default();
+            if let Ok(seed) = field_u64(&req, "seed") {
+                cfg.seed = seed;
+            }
+            if let Ok(blocks) = field_u64(&req, "oracle_blocks") {
+                cfg.oracle_blocks = blocks;
+            }
+            if let Ok(a) = field_u64(&req, "cohort_a_trades") {
+                cfg.cohort_a_trades = a as usize;
+            }
+            if let Ok(b) = field_u64(&req, "cohort_b_trades") {
+                cfg.cohort_b_trades = b as usize;
+            }
+            let rep = run_thousand_block_clearing_campaign(&cfg).map_err(|e| e.to_string())?;
+            let liq_rows: Vec<String> = rep
+                .liquidation_events
+                .iter()
+                .map(|ev| {
+                    format!(
+                        "{{\"height\":{},\"owner\":{},\"status\":{},\"quantityBefore\":{},\"marginBeforeAtoms\":{},\"requiredBeforeAtoms\":{},\"topUpAtoms\":{},\"fillCount\":{},\"chargedFeeAtoms\":{},\"makerRebateAtoms\":{},\"collectedLossAtoms\":{},\"paidClaimAtoms\":{},\"unfundedLossAtoms\":{}}}",
+                        ev.height,
+                        json_escape(&ev.owner),
+                        json_escape(&ev.status),
+                        json_escape(&ev.quantity_before),
+                        ev.margin_before_atoms,
+                        ev.required_before_atoms,
+                        ev.top_up_atoms,
+                        ev.fill_count,
+                        ev.charged_fee_atoms,
+                        ev.maker_rebate_atoms,
+                        ev.collected_loss_atoms,
+                        ev.paid_claim_atoms,
+                        ev.unfunded_loss_atoms
+                    )
+                })
+                .collect();
+            let bal_rows: Vec<String> = rep
+                .final_balances
+                .iter()
+                .map(|(k, v)| format!("{}:{}", json_escape(k), v))
+                .collect();
+            let sample_rows: Vec<String> = rep
+                .oracle_sample_prices_1e4
+                .iter()
+                .map(|(s, p)| format!("[{s},{p}]"))
+                .collect();
+            Ok(format!(
+                "{{\"ok\":true,\"seed\":{},\"propertyId\":{},\"contractId\":{},\"totalSupplyAtoms\":{},\"oracleBlocks\":{},\"startPrice1e4\":{},\"minPrice1e4\":{},\"maxPrice1e4\":{},\"endPrice1e4\":{},\"minStepBpsX100\":{},\"maxStepBpsX100\":{},\"upSteps\":{},\"downSteps\":{},\"cohortATradeCount\":{},\"cohortBTradeCount\":{},\"totalMatchedTradeReceipts\":{},\"fundingEpochsSettled\":{},\"fundingPaidEpochs\":{},\"markEpochsSettled\":{},\"liquidationEvents\":[{}],\"openPositionsFinal\":{},\"lockedMarginFinal\":{},\"restingOrdersFinal\":{},\"feeCustodyAtoms\":{},\"insuranceCustodyAtoms\":{},\"insuranceReserveAtoms\":{},\"lossPoolAtoms\":{},\"unfundedLossAtoms\":{},\"oracleSeriesSha256\":{},\"tlecMidpointSha256\":{},\"tlecFinalSha256\":{},\"tlecFinalBytes\":{},\"finalBalances\":{{{}}},\"oracleSamplePrices1e4\":[{}],\"resiliency\":{{\"duplicateTxidRejectedAtomically\":{},\"insufficientMarginRejectedAtomically\":{},\"outOfGuardLiquidationHalted\":{},\"insuranceBackstopCoveredAtoms\":{},\"midpointTlecRoundtripVerified\":{},\"finalTlecRoundtripVerified\":{},\"conservationCheckedBlocks\":{}}},\"qualification\":{{\"fullReferenceParity\":{},\"transitionProofComplete\":{},\"ConsensusReady\":{},\"custody_authorized\":{},\"bitvm3_onchain_verified\":{}}}}}",
+                rep.seed,
+                rep.property_id,
+                rep.contract_id,
+                rep.total_supply_atoms,
+                rep.oracle_blocks,
+                rep.start_price_1e4,
+                rep.min_price_1e4,
+                rep.max_price_1e4,
+                rep.end_price_1e4,
+                rep.min_step_bps_x100,
+                rep.max_step_bps_x100,
+                rep.up_steps,
+                rep.down_steps,
+                rep.cohort_a_trade_count,
+                rep.cohort_b_trade_count,
+                rep.total_matched_trade_receipts,
+                rep.funding_epochs_settled,
+                rep.funding_paid_epochs,
+                rep.mark_epochs_settled,
+                liq_rows.join(","),
+                rep.open_positions_final,
+                rep.locked_margin_final,
+                rep.resting_orders_final,
+                rep.fee_custody_atoms,
+                rep.insurance_custody_atoms,
+                rep.insurance_reserve_atoms,
+                rep.loss_pool_atoms,
+                rep.unfunded_loss_atoms,
+                json_escape(&hex_lower(&rep.oracle_series_sha256)),
+                json_escape(&hex_lower(&rep.tlec_midpoint_sha256)),
+                json_escape(&hex_lower(&rep.tlec_final_sha256)),
+                rep.tlec_final_bytes,
+                bal_rows.join(","),
+                sample_rows.join(","),
+                rep.resiliency.duplicate_txid_rejected_atomically,
+                rep.resiliency.insufficient_margin_rejected_atomically,
+                rep.resiliency.out_of_guard_liquidation_halted,
+                rep.resiliency.insurance_backstop_covered_atoms,
+                rep.resiliency.midpoint_tlec_roundtrip_verified,
+                rep.resiliency.final_tlec_roundtrip_verified,
+                rep.resiliency.conservation_checked_blocks,
                 QUALIFICATION_FULL_REFERENCE_PARITY,
                 QUALIFICATION_TRANSITION_PROOF_COMPLETE,
                 QUALIFICATION_CONSENSUS_READY,

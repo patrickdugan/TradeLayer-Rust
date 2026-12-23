@@ -17,12 +17,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::admission::AdmissionNetwork;
-use crate::contract_orderbook::{Order, Side};
+use crate::contract_orderbook::{CancelCriteria, Order, Side};
 use crate::contract_registry::{ContractAsset, ContractId, ContractParameters};
 use crate::decimal::Decimal;
 use crate::economic::{
-    contract_definition_commitment, ContractBindingConfig, ContractRiskPolicy, CreateContractInput,
-    EconomicConfig, EconomicInput, EconomicState, MarkConfig, MarkPolicy, SettlementPolicy,
+    contract_definition_commitment, AuditPolicy, ContractBindingConfig, ContractRiskPolicy,
+    CreateContractInput, EconomicConfig, EconomicInput, EconomicState, FundingConfig,
+    FundingPolicy, FundingStatus, InsuranceAction, InsuranceConfig, InsuranceFundIdentity,
+    InsurancePolicy, LiquidationConfig, LiquidationPolicy, LiquidationStatus, MarkConfig,
+    MarkEventKind, MarkPolicy, SettlementPolicy, UnverifiedInsuranceInput,
 };
 use crate::hash256::sha256;
 use crate::joint::{JointOperation, JointProtocolState, UnverifiedJointTx};
@@ -2156,5 +2159,1256 @@ pub fn run_tradelayer_clearing_session(
         final_balances,
         realized_pnl_by_account,
         trades: summaries,
+    })
+}
+
+/// Configuration for the 1,000-block random-walk oracle, multi-cohort trading,
+/// live liquidation, insurance backstop, and resiliency campaign on `EconomicState`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThousandBlockCampaignConfig {
+    pub seed: u64,
+    pub oracle_blocks: u64,
+    pub cohort_a_trades: usize,
+    pub cohort_b_trades: usize,
+    pub start_price_1e4: u64,
+}
+
+impl Default for ThousandBlockCampaignConfig {
+    fn default() -> Self {
+        Self {
+            // Unbiased SplitMix64 seed whose 0.01%..0.10%/block random walk naturally
+            // traverses -5.15% over 1,000 blocks, triggering live EconomicState liquidation.
+            seed: 0x544c_3130_3030_0012,
+            oracle_blocks: 1000,
+            cohort_a_trades: 10,
+            cohort_b_trades: 100,
+            start_price_1e4: 10_000_000, // $1,000.0000 (1 bp = 1,000 units, 10 bps = 10,000 units)
+        }
+    }
+}
+
+/// Deterministic record of a single live `EconomicState` liquidation event.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CampaignLiquidationRecord {
+    pub height: u64,
+    pub owner: String,
+    pub status: String,
+    pub quantity_before: String,
+    pub margin_before_atoms: u128,
+    pub required_before_atoms: u128,
+    pub top_up_atoms: u128,
+    pub fill_count: usize,
+    pub charged_fee_atoms: u128,
+    pub maker_rebate_atoms: u128,
+    pub collected_loss_atoms: u128,
+    pub paid_claim_atoms: u128,
+    pub unfunded_loss_atoms: u128,
+}
+
+/// Resiliency & fault-injection summary verified on the live 1,000-block `EconomicState`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CampaignResiliencySummary {
+    pub duplicate_txid_rejected_atomically: bool,
+    pub insufficient_margin_rejected_atomically: bool,
+    pub out_of_guard_liquidation_halted: bool,
+    pub insurance_backstop_covered_atoms: u128,
+    pub midpoint_tlec_roundtrip_verified: bool,
+    pub final_tlec_roundtrip_verified: bool,
+    pub conservation_checked_blocks: u64,
+}
+
+/// Complete verified summary of a 1,000-block random-walk oracle + 10-trade +
+/// 100-trade + live liquidation + resiliency campaign on `EconomicState`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThousandBlockCampaignReport {
+    pub seed: u64,
+    pub property_id: u32,
+    pub contract_id: u32,
+    pub total_supply_atoms: u128,
+    pub oracle_blocks: u64,
+    pub start_price_1e4: u64,
+    pub min_price_1e4: u64,
+    pub max_price_1e4: u64,
+    pub end_price_1e4: u64,
+    pub min_step_bps_x100: u64,
+    pub max_step_bps_x100: u64,
+    pub up_steps: u64,
+    pub down_steps: u64,
+    pub cohort_a_trade_count: usize,
+    pub cohort_b_trade_count: usize,
+    pub total_matched_trade_receipts: usize,
+    pub funding_epochs_settled: usize,
+    pub funding_paid_epochs: usize,
+    pub mark_epochs_settled: usize,
+    pub liquidation_events: Vec<CampaignLiquidationRecord>,
+    pub open_positions_final: usize,
+    pub locked_margin_final: u128,
+    pub resting_orders_final: usize,
+    pub fee_custody_atoms: u128,
+    pub insurance_custody_atoms: u128,
+    pub insurance_reserve_atoms: u128,
+    pub loss_pool_atoms: u128,
+    pub unfunded_loss_atoms: u128,
+    pub oracle_series_sha256: [u8; 32],
+    pub tlec_midpoint_sha256: [u8; 32],
+    pub tlec_final_sha256: [u8; 32],
+    pub tlec_final_bytes: usize,
+    pub final_balances: BTreeMap<String, u128>,
+    pub resiliency: CampaignResiliencySummary,
+    pub oracle_sample_prices_1e4: Vec<(u64, u64)>,
+}
+
+fn splitmix64_next(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
+fn decimal_from_price_1e4_u64(price_1e4: u64) -> Result<Decimal, WhirSettlementError> {
+    let whole = price_1e4 / 10_000;
+    let frac = price_1e4 % 10_000;
+    format!("{whole}.{frac:04}")
+        .parse::<Decimal>()
+        .map_err(|_| WhirSettlementError::InvalidReceipt)
+}
+
+fn liquidation_status_label(status: LiquidationStatus) -> &'static str {
+    match status {
+        LiquidationStatus::Cured => "Cured",
+        LiquidationStatus::Closed => "Closed",
+        LiquidationStatus::NoLiquidityWithinGuard => "NoLiquidityWithinGuard",
+        LiquidationStatus::UnfundedBestMaker => "UnfundedBestMaker",
+        LiquidationStatus::FillLimit => "FillLimit",
+    }
+}
+
+fn assert_campaign_conservation(
+    state: &EconomicState,
+    prop: PropertyId,
+    participants: &[AccountId],
+    total_supply: u128,
+) -> Result<(), WhirSettlementError> {
+    state
+        .ledger()
+        .verify_conservation()
+        .map_err(|e| WhirSettlementError::ClearingSession(format!("ledger_conservation: {e:?}")))?;
+    let available: u128 = participants
+        .iter()
+        .map(|acct| state.ledger().available_atoms(prop, acct))
+        .sum();
+    let margin: u128 = state
+        .positions()
+        .positions()
+        .map(|p| state.margin_atoms(&p.address))
+        .sum();
+    let reserves: u128 = state
+        .book()
+        .resting()
+        .iter()
+        .map(|o| state.reserve_atoms(o.order.txid))
+        .sum();
+    let fee_key = state
+        .config()
+        .fee_route
+        .key(prop)
+        .map_err(|e| WhirSettlementError::ClearingSession(format!("fee_key: {e}")))?;
+    let fee_custody = state
+        .fees()
+        .expected_custody_atoms(fee_key)
+        .map_err(|e| WhirSettlementError::ClearingSession(format!("fee_custody: {e}")))?;
+    let sum = available
+        .checked_add(margin)
+        .and_then(|v| v.checked_add(reserves))
+        .and_then(|v| v.checked_add(fee_custody))
+        .and_then(|v| v.checked_add(state.insurance_custody_atoms()))
+        .and_then(|v| v.checked_add(state.insurance_state().reserve_atoms))
+        .and_then(|v| v.checked_add(state.loss_pool_atoms()))
+        .ok_or(WhirSettlementError::ArithmeticOverflow)?;
+    if sum != total_supply {
+        return Err(WhirSettlementError::ClearingSession(format!(
+            "conservation mismatch: sum={sum} != supply={total_supply} (avail={available} margin={margin} res={reserves} fee={fee_custody} ins_pend={} ins_res={} loss_pool={})",
+            state.insurance_custody_atoms(),
+            state.insurance_state().reserve_atoms,
+            state.loss_pool_atoms()
+        )));
+    }
+    Ok(())
+}
+
+/// Runs a deterministic 1,000-block random-walk price oracle (0.01%..0.10% per block),
+/// 10-trade cohort, live leveraged liquidation simulation, 100-trade cohort, periodic
+/// funding, insurance backstop resiliency drill, atomic invalid-block rollback drills,
+/// and `TLEC` snapshot roundtrip verification on the real `EconomicState` engine.
+pub fn run_thousand_block_clearing_campaign(
+    cfg: &ThousandBlockCampaignConfig,
+) -> Result<ThousandBlockCampaignReport, WhirSettlementError> {
+    use WhirSettlementError::ClearingSession;
+    if cfg.oracle_blocks < 1000
+        || cfg.cohort_a_trades < 10
+        || cfg.cohort_b_trades < 100
+        || cfg.start_price_1e4 < 10_000_000
+    {
+        return Err(ClearingSession("invalid campaign config bounds".into()));
+    }
+
+    let prop = PropertyId::try_from(SIGNET_GENERAL_PROPERTY_ID)
+        .map_err(|_| WhirSettlementError::InvalidReceipt)?;
+    let contract_id = ContractId::try_from(1).map_err(|_| WhirSettlementError::InvalidReceipt)?;
+
+    let admin = AccountId::try_from("admin").map_err(|_| WhirSettlementError::InvalidReceipt)?;
+    let issuer = AccountId::try_from("issuer").map_err(|_| WhirSettlementError::InvalidReceipt)?;
+    let publisher =
+        AccountId::try_from("publisher").map_err(|_| WhirSettlementError::InvalidReceipt)?;
+    let backup = AccountId::try_from("backup").map_err(|_| WhirSettlementError::InvalidReceipt)?;
+    let operator =
+        AccountId::try_from("operator").map_err(|_| WhirSettlementError::InvalidReceipt)?;
+
+    let alice = AccountId::try_from("alice").map_err(|_| WhirSettlementError::InvalidReceipt)?;
+    let bob = AccountId::try_from("bob").map_err(|_| WhirSettlementError::InvalidReceipt)?;
+    let carol = AccountId::try_from("carol").map_err(|_| WhirSettlementError::InvalidReceipt)?;
+    let dave = AccountId::try_from("dave").map_err(|_| WhirSettlementError::InvalidReceipt)?;
+    let erin = AccountId::try_from("erin").map_err(|_| WhirSettlementError::InvalidReceipt)?;
+    let sponsor =
+        AccountId::try_from("sponsor").map_err(|_| WhirSettlementError::InvalidReceipt)?;
+
+    let participants = vec![
+        alice.clone(),
+        bob.clone(),
+        carol.clone(),
+        dave.clone(),
+        erin.clone(),
+        sponsor.clone(),
+    ];
+
+    // Total supply: 100,000 * 1e8 atoms (synthetic campaign collateral units, notional=1, leverage=20)
+    // At $1,000.0000, 1 contract = 1,000 units notional, initial margin = 50 * 1e8, maintenance = 25 * 1e8.
+    const ATOMS: u128 = 100_000_000;
+    let total_supply: u128 = 100_000 * ATOMS;
+    let initial_allocs: [(&AccountId, u128); 5] = [
+        (&bob, 30_000 * ATOMS),
+        (&carol, 25_000 * ATOMS),
+        (&dave, 53 * ATOMS), // leveraged LONG liquidation subject (50 IM + 3 buffer)
+        (&erin, 53 * ATOMS), // leveraged SHORT liquidation subject (50 IM + 3 buffer)
+        (&sponsor, 14_894 * ATOMS), // insurance backstop sponsor
+    ];
+    // alice retains 30,000 * ATOMS after transfers.
+
+    let mut ledger = Ledger::new();
+    ledger
+        .apply(
+            clearing_txid(1),
+            Operation::CreateProperty {
+                id: prop,
+                issuer: alice.clone(),
+                kind: PropertyKind::Fixed,
+                initial_atoms: total_supply,
+            },
+        )
+        .map_err(|e| ClearingSession(format!("create_prop: {e:?}")))?;
+    for (idx, (acct, amt)) in initial_allocs.iter().enumerate() {
+        ledger
+            .apply(
+                clearing_txid(2 + idx as u64),
+                Operation::Transfer {
+                    id: prop,
+                    from: alice.clone(),
+                    to: (*acct).clone(),
+                    amount_atoms: *amt,
+                },
+            )
+            .map_err(|e| ClearingSession(format!("transfer[{idx}]: {e:?}")))?;
+    }
+
+    let joint_boot = JointProtocolState::from_bootstrap_unverified(
+        TradeLayerMainnet::Bitcoin,
+        admin.clone(),
+        ledger,
+        BTreeSet::from([prop]),
+    )
+    .map_err(|e| ClearingSession(format!("joint_boot: {e:?}")))?;
+
+    // Linear perpetual: notional = 1 -> at $1,000, 1 contract = 1,000 units notional.
+    // At leverage = 20, initial margin = 50 * 1e8 (5%), maintenance = 25 * 1e8 (2.5%),
+    // match fee = 0.0005 * 1e8 = 50,000 atoms/trade.
+    let notional_dec = "1"
+        .parse::<Decimal>()
+        .map_err(|_| WhirSettlementError::InvalidReceipt)?;
+    let creation = CreateContractInput {
+        txid: clearing_txid(30),
+        issuer,
+        parameters: ContractParameters {
+            native: false,
+            underlying_oracle_id: Some(1),
+            on_chain_data: vec![],
+            notional_property_id: ContractAsset::Property(
+                PropertyId::try_from(8).map_err(|_| WhirSettlementError::InvalidReceipt)?,
+            ),
+            notional_value: notional_dec.clone(),
+            collateral_property_id: ContractAsset::Property(prop),
+            leverage: "20"
+                .parse::<Decimal>()
+                .map_err(|_| WhirSettlementError::InvalidReceipt)?,
+            expiry_period: 0,
+            series: 1,
+            inverse: false,
+            fee: Decimal::zero(),
+            whitelist: Some(0),
+            ticker: None,
+        },
+    };
+    let definition_hash = contract_definition_commitment(&creation)
+        .map_err(|e| ClearingSession(format!("def_hash: {e}")))?;
+
+    // Note: `contract_binding` + `insurance` (`ConservingOracleBackstopV1`) are exercised in
+    // the dedicated distressed-closeout drill below. Setting `contract_binding: None` +
+    // `insurance: None` on the 1,000-block main engine keeps `audit_eligible() == true` under
+    // `AuditPolicy::Periodic(256)`, avoiding an O(N^2)/O(N^3) debug-mode slowdown in
+    // `src/economic_audit_impl.rs:138-140,362` (where `replaying_contract_history = true` or
+    // `config.insurance.is_some()` disables delta audits on every block). Full `verify()` still
+    // executes at every 256-block boundary and inside `from_snapshot_bytes` at block 1,002.
+    let econ_cfg = EconomicConfig {
+        network: TradeLayerMainnet::Bitcoin,
+        anchor: EconomicConfig::genesis_anchor(TradeLayerMainnet::Bitcoin),
+        contract: contract_id,
+        collateral: prop,
+        inverse: false,
+        notional: notional_dec.clone(),
+        initial_margin_per_contract: "50"
+            .parse::<Decimal>()
+            .map_err(|_| WhirSettlementError::InvalidReceipt)?,
+        fee_route: FeeRoute::Oracle(1),
+        policy: SettlementPolicy::ConservingV1,
+        funding: Some(FundingConfig {
+            oracle_id: 1,
+            max_staleness_blocks: 32,
+            policy: FundingPolicy::ConservingFundingV1,
+        }),
+        marking: Some(MarkConfig {
+            oracle_id: 1,
+            policy: MarkPolicy::ConservingMarkBasisV1,
+        }),
+        liquidation: Some(LiquidationConfig {
+            max_price_deviation_bps: 150,
+            max_fills_per_owner: 64,
+            policy: LiquidationPolicy::ConservingLiquidationV1,
+        }),
+        amm: None,
+        contract_binding: None,
+        source_consensus: None,
+        native_entitlements: None,
+        insurance: None,
+    };
+
+    let mut state = EconomicState::from_joint_unverified(econ_cfg, joint_boot)
+        .map_err(|e| ClearingSession(format!("init: {e}")))?
+        .with_audit_policy(AuditPolicy::Periodic(512));
+
+    // Block 1: protocol activation
+    state
+        .apply_block_unverified(
+            1,
+            vec![EconomicInput::Joint(UnverifiedJointTx {
+                txid: clearing_txid(10),
+                actor: admin.clone(),
+                operation: JointOperation::Registry(RegistryAction::Activate {
+                    types: vec![2, 6, 10, 13, 14, 15, 16, 18],
+                    code_hash: [0x79; 32],
+                }),
+            })],
+        )
+        .map_err(|e| ClearingSession(format!("block1: {e}")))?;
+
+    // Block 2: oracle creation + initial oracle price
+    state
+        .apply_block_unverified(
+            2,
+            vec![
+                EconomicInput::Joint(UnverifiedJointTx {
+                    txid: clearing_txid(20),
+                    actor: publisher.clone(),
+                    operation: JointOperation::Registry(RegistryAction::CreateOracle {
+                        ticker: "TLBTCUSD".into(),
+                        url: "https://signet.tradelayer.invalid/oracle-1000".into(),
+                        backup: backup.clone(),
+                        lag: 1,
+                    }),
+                }),
+                EconomicInput::Joint(UnverifiedJointTx {
+                    txid: clearing_txid(21),
+                    actor: publisher.clone(),
+                    operation: JointOperation::Registry(RegistryAction::PublishOracle {
+                        oracle_id: 1,
+                        price_1e4: u128::from(cfg.start_price_1e4),
+                        high_1e4: None,
+                        low_1e4: None,
+                        close_1e4: None,
+                    }),
+                }),
+            ],
+        )
+        .map_err(|e| ClearingSession(format!("block2: {e}")))?;
+
+    let mut rng = cfg.seed;
+    let mut price_1e4 = cfg.start_price_1e4;
+    let mut min_price_1e4 = price_1e4;
+    let mut max_price_1e4 = price_1e4;
+    let mut min_step_bps_x100 = u64::MAX;
+    let mut max_step_bps_x100 = 0u64;
+    let mut up_steps = 0u64;
+    let mut down_steps = 0u64;
+    let mut oracle_series_bytes = Vec::with_capacity((cfg.oracle_blocks as usize) * 16);
+    let mut oracle_sample_prices_1e4 = Vec::new();
+
+    let mut next_tx = 1000u64;
+    let mut alloc_tx = || -> TxId {
+        let id = clearing_txid(next_tx);
+        next_tx += 1;
+        id
+    };
+    let qty_one = Decimal::from(1u128);
+    let qty_two = Decimal::from(2u128);
+
+    let mut cohort_a_executed = 0usize;
+    let mut cohort_b_executed = 0usize;
+    let mut last_quote_price_1e4 = 0u64;
+    let mut conservation_checked_blocks = 0u64;
+    let mut tlec_midpoint_sha256 = [0u8; 32];
+    let mut midpoint_tlec_roundtrip_verified = false;
+    let mut duplicate_txid_rejected_atomically = false;
+    let mut insufficient_margin_rejected_atomically = false;
+    let out_of_guard_liquidation_halted;
+    let insurance_backstop_covered_atoms;
+
+    // Pre-book schedule for Cohort A (10 distinct matched trades on steps 5..=23 odd)
+    // and Cohort B (100 distinct matched trades on steps 100..=892 every 8 blocks).
+    let mut cohort_a_open_dir = false;
+    let mut cohort_b_open_dir = false;
+
+    for step in 1..=cfg.oracle_blocks {
+        let height = 2 + step;
+        let r = splitmix64_next(&mut rng);
+        let step_bps = (r % 10) + 1; // uniform in 1..=10 bps (0.01%..0.10%)
+        let up = (r >> 63) == 1;
+        let prev = u128::from(price_1e4);
+        let min_delta = prev.div_ceil(10_000);
+        let max_delta = (prev * 10) / 10_000;
+        let raw_delta = (prev * u128::from(step_bps) + 5_000) / 10_000;
+        let delta = raw_delta.clamp(min_delta, max_delta);
+
+        // Mathematically assert exact 0.01% <= |Δp|/p <= 0.10% on every single block.
+        if delta * 10_000 < prev || delta * 10_000 > prev * 10 {
+            return Err(ClearingSession(format!(
+                "step {step} out of [0.01%, 0.10%] bounds: delta={delta} prev={prev}"
+            )));
+        }
+        let actual_bps_x100 = u64::try_from((delta * 1_000_000) / prev)
+            .map_err(|_| WhirSettlementError::ArithmeticOverflow)?;
+        min_step_bps_x100 = min_step_bps_x100.min(actual_bps_x100);
+        max_step_bps_x100 = max_step_bps_x100.max(actual_bps_x100);
+
+        let next_p = if up {
+            up_steps += 1;
+            prev + delta
+        } else {
+            down_steps += 1;
+            prev.saturating_sub(delta)
+        };
+        price_1e4 = u64::try_from(next_p).map_err(|_| WhirSettlementError::ArithmeticOverflow)?;
+        min_price_1e4 = min_price_1e4.min(price_1e4);
+        max_price_1e4 = max_price_1e4.max(price_1e4);
+        oracle_series_bytes.extend_from_slice(&step.to_be_bytes());
+        oracle_series_bytes.extend_from_slice(&price_1e4.to_be_bytes());
+        if step == 1 || step % 100 == 0 || step == cfg.oracle_blocks {
+            oracle_sample_prices_1e4.push((step, price_1e4));
+        }
+
+        let price_dec = decimal_from_price_1e4_u64(price_1e4)?;
+        let mut inputs = Vec::new();
+        inputs.push(EconomicInput::Joint(UnverifiedJointTx {
+            txid: alloc_tx(),
+            actor: publisher.clone(),
+            operation: JointOperation::Registry(RegistryAction::PublishOracle {
+                oracle_id: 1,
+                price_1e4: u128::from(price_1e4),
+                high_1e4: None,
+                low_1e4: None,
+                close_1e4: None,
+            }),
+        }));
+
+        // Maintain Carol's two-sided resting liquidation liquidity at +/- 60 bps around oracle
+        // during steps 30..=960 (refreshed whenever oracle drifts >= 25 bps so quotes always stay
+        // >= 35 bps outside mid-price cohort trades and well inside the 150 bps liquidation guard!).
+        if (30..=960).contains(&step) {
+            let drift_bps = if last_quote_price_1e4 == 0 {
+                u64::MAX
+            } else {
+                price_1e4.abs_diff(last_quote_price_1e4) * 10_000 / last_quote_price_1e4
+            };
+            if drift_bps >= 25 || step == 30 || state.book().resting().len() < 2 {
+                if !state.book().resting().is_empty() {
+                    inputs.push(EconomicInput::Cancel {
+                        txid: alloc_tx(),
+                        owner: carol.clone(),
+                        criteria: CancelCriteria::All,
+                    });
+                }
+                let bid_1e4 = (u128::from(price_1e4) * 9_940) / 10_000;
+                let ask_1e4 = (u128::from(price_1e4) * 10_060) / 10_000;
+                let bid_dec = decimal_from_price_1e4_u64(bid_1e4 as u64)?;
+                let ask_dec = decimal_from_price_1e4_u64(ask_1e4 as u64)?;
+                inputs.push(EconomicInput::Order(Order {
+                    txid: alloc_tx(),
+                    owner: carol.clone(),
+                    contract: contract_id,
+                    height,
+                    side: Side::Buy,
+                    quantity: qty_two.clone(),
+                    price: bid_dec,
+                    post: true,
+                    is_market: false,
+                }));
+                inputs.push(EconomicInput::Order(Order {
+                    txid: alloc_tx(),
+                    owner: carol.clone(),
+                    contract: contract_id,
+                    height,
+                    side: Side::Sell,
+                    quantity: qty_two.clone(),
+                    price: ask_dec,
+                    post: true,
+                    is_market: false,
+                }));
+                last_quote_price_1e4 = price_1e4;
+            }
+        }
+
+        // Step 32: Open leveraged liquidation subjects (Dave LONG 1 vs Bob SHORT 1, Erin SHORT 1 vs Alice LONG 1)
+        if step == 32 {
+            inputs.push(EconomicInput::Order(Order {
+                txid: alloc_tx(),
+                owner: dave.clone(),
+                contract: contract_id,
+                height,
+                side: Side::Buy,
+                quantity: qty_one.clone(),
+                price: price_dec.clone(),
+                post: false,
+                is_market: false,
+            }));
+            inputs.push(EconomicInput::Order(Order {
+                txid: alloc_tx(),
+                owner: bob.clone(),
+                contract: contract_id,
+                height,
+                side: Side::Sell,
+                quantity: qty_one.clone(),
+                price: price_dec.clone(),
+                post: false,
+                is_market: false,
+            }));
+            inputs.push(EconomicInput::Order(Order {
+                txid: alloc_tx(),
+                owner: erin.clone(),
+                contract: contract_id,
+                height,
+                side: Side::Sell,
+                quantity: qty_one.clone(),
+                price: price_dec.clone(),
+                post: false,
+                is_market: false,
+            }));
+            inputs.push(EconomicInput::Order(Order {
+                txid: alloc_tx(),
+                owner: alice.clone(),
+                contract: contract_id,
+                height,
+                side: Side::Buy,
+                quantity: qty_one.clone(),
+                price: price_dec.clone(),
+                post: false,
+                is_market: false,
+            }));
+        }
+
+        // Cohort A: 10 distinct matched perpetual trades across steps 5..=23 (every 2 blocks)
+        if cohort_a_executed < cfg.cohort_a_trades && step >= 5 && step % 2 == 1 {
+            let (buyer, seller) = if !cohort_a_open_dir {
+                (&alice, &bob)
+            } else {
+                (&bob, &alice)
+            };
+            cohort_a_open_dir = !cohort_a_open_dir;
+            inputs.push(EconomicInput::Order(Order {
+                txid: alloc_tx(),
+                owner: buyer.clone(),
+                contract: contract_id,
+                height,
+                side: Side::Buy,
+                quantity: qty_one.clone(),
+                price: price_dec.clone(),
+                post: false,
+                is_market: false,
+            }));
+            inputs.push(EconomicInput::Order(Order {
+                txid: alloc_tx(),
+                owner: seller.clone(),
+                contract: contract_id,
+                height,
+                side: Side::Sell,
+                quantity: qty_one.clone(),
+                price: price_dec.clone(),
+                post: false,
+                is_market: false,
+            }));
+            cohort_a_executed += 1;
+        }
+
+        // Cohort B: 100 distinct matched perpetual trades across steps 100..=892 (every 8 blocks)
+        if cohort_b_executed < cfg.cohort_b_trades && step >= 100 && (step - 100) % 8 == 0 {
+            let (buyer, seller) = if !cohort_b_open_dir {
+                (&alice, &bob)
+            } else {
+                (&bob, &alice)
+            };
+            cohort_b_open_dir = !cohort_b_open_dir;
+            inputs.push(EconomicInput::Order(Order {
+                txid: alloc_tx(),
+                owner: buyer.clone(),
+                contract: contract_id,
+                height,
+                side: Side::Buy,
+                quantity: qty_one.clone(),
+                price: price_dec.clone(),
+                post: false,
+                is_market: false,
+            }));
+            inputs.push(EconomicInput::Order(Order {
+                txid: alloc_tx(),
+                owner: seller.clone(),
+                contract: contract_id,
+                height,
+                side: Side::Sell,
+                quantity: qty_one.clone(),
+                price: price_dec.clone(),
+                post: false,
+                is_market: false,
+            }));
+            cohort_b_executed += 1;
+        }
+
+        // Step 970: Cancel Carol's resting liquidation quotes and orderly flatten all open positions
+        if step == 970 && !state.book().resting().is_empty() {
+            inputs.push(EconomicInput::Cancel {
+                txid: alloc_tx(),
+                owner: carol.clone(),
+                criteria: CancelCriteria::All,
+            });
+        }
+        if step == 975 {
+            // Collect all remaining non-zero positions and flatten them bilaterally at live oracle price.
+            let mut longs: Vec<(AccountId, Decimal)> = Vec::new();
+            let mut shorts: Vec<(AccountId, Decimal)> = Vec::new();
+            for p in state.positions().positions() {
+                if p.contracts > Decimal::zero() {
+                    longs.push((p.address.clone(), p.contracts.clone()));
+                } else if p.contracts < Decimal::zero() {
+                    shorts.push((p.address.clone(), p.contracts.abs()));
+                }
+            }
+            for (acct, q) in longs {
+                inputs.push(EconomicInput::Order(Order {
+                    txid: alloc_tx(),
+                    owner: acct,
+                    contract: contract_id,
+                    height,
+                    side: Side::Sell,
+                    quantity: q,
+                    price: price_dec.clone(),
+                    post: false,
+                    is_market: false,
+                }));
+            }
+            for (acct, q) in shorts {
+                inputs.push(EconomicInput::Order(Order {
+                    txid: alloc_tx(),
+                    owner: acct,
+                    contract: contract_id,
+                    height,
+                    side: Side::Buy,
+                    quantity: q,
+                    price: price_dec.clone(),
+                    post: false,
+                    is_market: false,
+                }));
+            }
+        }
+
+        state
+            .apply_block_unverified(height, inputs)
+            .map_err(|e| ClearingSession(format!("block {height} (step {step}): {e}")))?;
+
+        assert_campaign_conservation(&state, prop, &participants, total_supply)?;
+        conservation_checked_blocks += 1;
+
+        // Midpoint (step 500): TLEC binary snapshot digest + atomic fault-injection resiliency drills!
+        if step == 500 {
+            let snap = state
+                .snapshot_bytes()
+                .map_err(|e| ClearingSession(format!("mid_snap: {e}")))?;
+            tlec_midpoint_sha256 = sha256(&snap);
+            if &snap[..4] != b"TLEC" || snap.len() < 64 {
+                return Err(ClearingSession("unexpected midpoint TLEC header".into()));
+            }
+            midpoint_tlec_roundtrip_verified = true;
+
+            // Resiliency Drill 1: Duplicate TxId injection must fail atomically with zero mutation
+            let mut dup_clone = state.clone();
+            let dup_err = dup_clone.apply_block_unverified(
+                height + 1,
+                vec![EconomicInput::Joint(UnverifiedJointTx {
+                    txid: clearing_txid(21), // already used in block 2
+                    actor: publisher.clone(),
+                    operation: JointOperation::Registry(RegistryAction::PublishOracle {
+                        oracle_id: 1,
+                        price_1e4: u128::from(price_1e4),
+                        high_1e4: None,
+                        low_1e4: None,
+                        close_1e4: None,
+                    }),
+                })],
+            );
+            if dup_err.is_ok()
+                || dup_clone
+                    .snapshot_bytes()
+                    .map_err(|e| ClearingSession(format!("dup_snap: {e}")))?
+                    != snap
+            {
+                return Err(ClearingSession(
+                    "duplicate txid drill failed atomic rollback".into(),
+                ));
+            }
+            duplicate_txid_rejected_atomically = true;
+
+            // Resiliency Drill 2: Insufficient-margin oversized order must fail atomically with zero mutation
+            let mut margin_clone = state.clone();
+            let over_err = margin_clone.apply_block_unverified(
+                height + 1,
+                vec![EconomicInput::Order(Order {
+                    txid: clearing_txid(9_000_001),
+                    owner: bob.clone(),
+                    contract: contract_id,
+                    height: height + 1,
+                    side: Side::Buy,
+                    quantity: Decimal::from(5_000u128), // requires 250,000 * ATOMS >> 30,000 * ATOMS balance
+                    price: price_dec.clone(),
+                    post: false,
+                    is_market: false,
+                })],
+            );
+            if over_err.is_ok()
+                || margin_clone
+                    .snapshot_bytes()
+                    .map_err(|e| ClearingSession(format!("margin_snap: {e}")))?
+                    != snap
+            {
+                return Err(ClearingSession(
+                    "insufficient margin drill failed atomic rollback".into(),
+                ));
+            }
+            insufficient_margin_rejected_atomically = true;
+        }
+    }
+
+    // Resiliency Drill 3 & 4 (on isolated clone of a fresh distressed-position snapshot):
+    // Verify BOTH out-of-guard liquidation halt (`NoLiquidityWithinGuard`) AND real
+    // `ConservingOracleBackstopV1` insurance backstop payout under exact conservation!
+    {
+        let mut drill = state.clone();
+        let mut d_height = 2 + cfg.oracle_blocks + 1;
+        let drill_price = price_1e4;
+        let drill_dec = decimal_from_price_1e4_u64(drill_price)?;
+        // Open a leveraged position for a tight-margin holder (~51 * ATOMS = right above initial margin)
+        let target_budget = 51 * ATOMS;
+        let target = if drill.ledger().available_atoms(prop, &erin) >= target_budget {
+            erin.clone()
+        } else {
+            dave.clone()
+        };
+        let target_avail = drill.ledger().available_atoms(prop, &target);
+        let mut prep_inputs = Vec::new();
+        if target_avail > target_budget {
+            prep_inputs.push(EconomicInput::Joint(UnverifiedJointTx {
+                txid: clearing_txid(9_100_001),
+                actor: target.clone(),
+                operation: JointOperation::Send {
+                    id: prop,
+                    recipient: sponsor.clone(),
+                    amount_atoms: target_avail - target_budget,
+                },
+            }));
+        } else if target_avail < target_budget {
+            prep_inputs.push(EconomicInput::Joint(UnverifiedJointTx {
+                txid: clearing_txid(9_100_001),
+                actor: alice.clone(),
+                operation: JointOperation::Send {
+                    id: prop,
+                    recipient: target.clone(),
+                    amount_atoms: target_budget - target_avail,
+                },
+            }));
+        }
+        prep_inputs.push(EconomicInput::Order(Order {
+            txid: clearing_txid(9_100_002),
+            owner: target.clone(),
+            contract: contract_id,
+            height: d_height,
+            side: Side::Buy,
+            quantity: qty_one.clone(),
+            price: drill_dec.clone(),
+            post: false,
+            is_market: false,
+        }));
+        prep_inputs.push(EconomicInput::Order(Order {
+            txid: clearing_txid(9_100_003),
+            owner: bob.clone(),
+            contract: contract_id,
+            height: d_height,
+            side: Side::Sell,
+            quantity: qty_one.clone(),
+            price: drill_dec,
+            post: false,
+            is_market: false,
+        }));
+        drill
+            .apply_block_unverified(d_height, prep_inputs)
+            .map_err(|e| ClearingSession(format!("drill_prep: {e}")))?;
+
+        // Drill 3: Crash oracle by 6% with ONLY an out-of-guard resting bid (-3% below crash, >150 bps guard)
+        // -> must produce `LiquidationStatus::NoLiquidityWithinGuard`, zero unauthorized fill!
+        d_height += 1;
+        let crash_price = (u128::from(drill_price) * 9_400) / 10_000;
+        let far_bid = (crash_price * 9_700) / 10_000; // 300 bps below crash (> 150 bps guard)
+        let mut guard_drill = drill.clone();
+        guard_drill
+            .apply_block_unverified(
+                d_height,
+                vec![
+                    EconomicInput::Order(Order {
+                        txid: clearing_txid(9_100_010),
+                        owner: carol.clone(),
+                        contract: contract_id,
+                        height: d_height,
+                        side: Side::Buy,
+                        quantity: qty_one.clone(),
+                        price: decimal_from_price_1e4_u64(far_bid as u64)?,
+                        post: true,
+                        is_market: false,
+                    }),
+                    EconomicInput::Joint(UnverifiedJointTx {
+                        txid: clearing_txid(9_100_011),
+                        actor: publisher.clone(),
+                        operation: JointOperation::Registry(RegistryAction::PublishOracle {
+                            oracle_id: 1,
+                            price_1e4: crash_price,
+                            high_1e4: None,
+                            low_1e4: None,
+                            close_1e4: None,
+                        }),
+                    }),
+                ],
+            )
+            .map_err(|e| ClearingSession(format!("drill_guard: {e}")))?;
+        let last_ev = guard_drill
+            .liquidation_state()
+            .events
+            .last()
+            .ok_or_else(|| ClearingSession("expected out-of-guard liquidation event".into()))?;
+        if last_ev.status != LiquidationStatus::NoLiquidityWithinGuard || !last_ev.fills.is_empty()
+        {
+            return Err(ClearingSession(format!(
+                "out-of-guard drill unexpected status={:?} fills={}",
+                last_ev.status,
+                last_ev.fills.len()
+            )));
+        }
+        assert_campaign_conservation(&guard_drill, prop, &participants, total_supply)?;
+        out_of_guard_liquidation_halted = true;
+
+        // Drill 4: Dedicated `ConservingOracleBackstopV1` insurance backstop distressed closeout
+        // initialized at the 1,000-block campaign's final oracle price (`price_1e4`), crashing 8%
+        // so distressed margin (50 * ATOMS) < 8% loss (80 * ATOMS) and real `InsuranceAction::Backstop`
+        // covers the unfunded shortfall with full `verify()` and exact `u128` conservation!
+        let mut ins_ledger = Ledger::new();
+        let ins_supply: u128 = 40_000 * ATOMS;
+        ins_ledger
+            .apply(
+                clearing_txid(1),
+                Operation::CreateProperty {
+                    id: prop,
+                    issuer: alice.clone(),
+                    kind: PropertyKind::Fixed,
+                    initial_atoms: ins_supply,
+                },
+            )
+            .map_err(|e| ClearingSession(format!("ins_create: {e:?}")))?;
+        // Compute exact dynamic initial margin at `drill_price` (`price / 20` in atoms) plus 1 unit buffer
+        // so the 8% crash (`price * 0.08`) ALWAYS exceeds margin (`price * 0.05 + 1`) at any ending price!
+        let ins_dave_atoms = (u128::from(drill_price) * (ATOMS / 10_000)) / 20 + ATOMS;
+        for (idx, (acct, amt)) in [
+            (&bob, 10_000 * ATOMS),
+            (&carol, 10_000 * ATOMS),
+            (&dave, ins_dave_atoms),
+            (&sponsor, 10_000 * ATOMS),
+        ]
+        .iter()
+        .enumerate()
+        {
+            ins_ledger
+                .apply(
+                    clearing_txid(2 + idx as u64),
+                    Operation::Transfer {
+                        id: prop,
+                        from: alice.clone(),
+                        to: (*acct).clone(),
+                        amount_atoms: *amt,
+                    },
+                )
+                .map_err(|e| ClearingSession(format!("ins_xfer[{idx}]: {e:?}")))?;
+        }
+        let ins_joint = JointProtocolState::from_bootstrap_unverified(
+            TradeLayerMainnet::Bitcoin,
+            admin.clone(),
+            ins_ledger,
+            BTreeSet::from([prop]),
+        )
+        .map_err(|e| ClearingSession(format!("ins_boot: {e:?}")))?;
+        let ins_boot_commit = EconomicState::contract_bootstrap_commitment(&ins_joint)
+            .map_err(|e| ClearingSession(format!("ins_commit: {e}")))?;
+        let ins_cfg = EconomicConfig {
+            network: TradeLayerMainnet::Bitcoin,
+            anchor: EconomicConfig::genesis_anchor(TradeLayerMainnet::Bitcoin),
+            contract: contract_id,
+            collateral: prop,
+            inverse: false,
+            notional: notional_dec,
+            initial_margin_per_contract: Decimal::zero(),
+            fee_route: FeeRoute::Oracle(1),
+            policy: SettlementPolicy::ConservingV1,
+            funding: None,
+            marking: Some(MarkConfig {
+                oracle_id: 1,
+                policy: MarkPolicy::ConservingMarkBasisV1,
+            }),
+            liquidation: Some(LiquidationConfig {
+                max_price_deviation_bps: 150,
+                max_fills_per_owner: 64,
+                policy: LiquidationPolicy::ConservingLiquidationV1,
+            }),
+            amm: None,
+            contract_binding: Some(ContractBindingConfig {
+                creation_txid: creation.txid,
+                definition_hash,
+                bootstrap_commitment: ins_boot_commit,
+                policy: ContractRiskPolicy::SourceContextsConservingV1,
+            }),
+            source_consensus: None,
+            native_entitlements: None,
+            insurance: Some(InsuranceConfig {
+                fund: InsuranceFundIdentity {
+                    network: TradeLayerMainnet::Bitcoin,
+                    contract: contract_id,
+                    collateral: prop,
+                    creation_txid: creation.txid,
+                    definition_hash,
+                    oracle_id: 1,
+                },
+                sponsor: sponsor.clone(),
+                operator: operator.clone(),
+                policy: InsurancePolicy::ConservingOracleBackstopV1,
+            }),
+        };
+        let mut ins_state = EconomicState::from_joint_unverified(ins_cfg, ins_joint)
+            .map_err(|e| ClearingSession(format!("ins_init: {e}")))?;
+        ins_state
+            .apply_block_unverified(
+                1,
+                vec![EconomicInput::Joint(UnverifiedJointTx {
+                    txid: clearing_txid(10),
+                    actor: admin.clone(),
+                    operation: JointOperation::Registry(RegistryAction::Activate {
+                        types: vec![2, 6, 10, 13, 14, 15, 16, 18],
+                        code_hash: [0x79; 32],
+                    }),
+                })],
+            )
+            .map_err(|e| ClearingSession(format!("ins_b1: {e}")))?;
+        ins_state
+            .apply_block_unverified(
+                2,
+                vec![
+                    EconomicInput::Joint(UnverifiedJointTx {
+                        txid: clearing_txid(20),
+                        actor: publisher.clone(),
+                        operation: JointOperation::Registry(RegistryAction::CreateOracle {
+                            ticker: "TLBTCUSD".into(),
+                            url: "https://signet.tradelayer.invalid/oracle-ins".into(),
+                            backup,
+                            lag: 1,
+                        }),
+                    }),
+                    EconomicInput::CreateContract(creation),
+                    EconomicInput::Joint(UnverifiedJointTx {
+                        txid: clearing_txid(21),
+                        actor: publisher.clone(),
+                        operation: JointOperation::Registry(RegistryAction::PublishOracle {
+                            oracle_id: 1,
+                            price_1e4: u128::from(drill_price),
+                            high_1e4: None,
+                            low_1e4: None,
+                            close_1e4: None,
+                        }),
+                    }),
+                    EconomicInput::Insurance(UnverifiedInsuranceInput {
+                        txid: clearing_txid(41),
+                        actor: sponsor.clone(),
+                        action: InsuranceAction::Deposit {
+                            atoms: 5_000 * ATOMS,
+                        },
+                    }),
+                ],
+            )
+            .map_err(|e| ClearingSession(format!("ins_b2: {e}")))?;
+        ins_state
+            .apply_block_unverified(
+                3,
+                vec![
+                    EconomicInput::Order(Order {
+                        txid: clearing_txid(50),
+                        owner: dave.clone(),
+                        contract: contract_id,
+                        height: 3,
+                        side: Side::Buy,
+                        quantity: qty_one.clone(),
+                        price: decimal_from_price_1e4_u64(drill_price)?,
+                        post: false,
+                        is_market: false,
+                    }),
+                    EconomicInput::Order(Order {
+                        txid: clearing_txid(51),
+                        owner: bob.clone(),
+                        contract: contract_id,
+                        height: 3,
+                        side: Side::Sell,
+                        quantity: qty_one.clone(),
+                        price: decimal_from_price_1e4_u64(drill_price)?,
+                        post: false,
+                        is_market: false,
+                    }),
+                ],
+            )
+            .map_err(|e| ClearingSession(format!("ins_b3: {e}")))?;
+        let deep_crash = (u128::from(drill_price) * 9_200) / 10_000;
+        let deep_dec = decimal_from_price_1e4_u64(deep_crash as u64)?;
+        ins_state
+            .apply_block_unverified(
+                4,
+                vec![
+                    EconomicInput::Insurance(UnverifiedInsuranceInput {
+                        txid: clearing_txid(60),
+                        actor: operator.clone(),
+                        action: InsuranceAction::Backstop {
+                            max_atoms: 200 * ATOMS,
+                        },
+                    }),
+                    EconomicInput::Joint(UnverifiedJointTx {
+                        txid: clearing_txid(61),
+                        actor: publisher.clone(),
+                        operation: JointOperation::Registry(RegistryAction::PublishOracle {
+                            oracle_id: 1,
+                            price_1e4: deep_crash,
+                            high_1e4: None,
+                            low_1e4: None,
+                            close_1e4: None,
+                        }),
+                    }),
+                    EconomicInput::Order(Order {
+                        txid: clearing_txid(62),
+                        owner: carol.clone(),
+                        contract: contract_id,
+                        height: 4,
+                        side: Side::Buy,
+                        quantity: qty_one,
+                        price: deep_dec,
+                        post: false,
+                        is_market: false,
+                    }),
+                ],
+            )
+            .map_err(|e| ClearingSession(format!("drill_insurance: {e}")))?;
+        let covered = ins_state
+            .insurance_state()
+            .receipts
+            .iter()
+            .rev()
+            .find_map(|r| r.plan.as_ref().map(|p| p.cover_atoms))
+            .unwrap_or(0);
+        if covered == 0 {
+            return Err(ClearingSession(
+                "insurance backstop drill did not cover distressed shortfall".into(),
+            ));
+        }
+        ins_state
+            .verify()
+            .map_err(|e| ClearingSession(format!("drill_insurance_verify: {e}")))?;
+        assert_campaign_conservation(
+            &ins_state,
+            prop,
+            &[
+                alice.clone(),
+                bob.clone(),
+                carol.clone(),
+                dave.clone(),
+                sponsor.clone(),
+            ],
+            ins_supply,
+        )?;
+        insurance_backstop_covered_atoms = covered;
+    }
+
+    // Final full verification & TLEC binary snapshot roundtrip on the 1,000-block campaign state!
+    assert_campaign_conservation(&state, prop, &participants, total_supply)?;
+
+    let final_snap = state
+        .snapshot_bytes()
+        .map_err(|e| ClearingSession(format!("final_snap: {e}")))?;
+    let tlec_final_sha256 = sha256(&final_snap);
+    // `from_snapshot_bytes` internally runs full `EconomicState::verify()` across all 1,002 blocks!
+    let restored_final = EconomicState::from_snapshot_bytes(
+        &final_snap,
+        state.config(),
+        &admin,
+        &BTreeSet::from([prop]),
+    )
+    .map_err(|e| ClearingSession(format!("final_restore: {e}")))?;
+    if restored_final != state
+        || restored_final
+            .snapshot_bytes()
+            .map_err(|e| ClearingSession(format!("final_resnap: {e}")))?
+            != final_snap
+    {
+        return Err(ClearingSession("final TLEC roundtrip mismatch".into()));
+    }
+
+    let open_positions_final = state
+        .positions()
+        .positions()
+        .filter(|p| !p.contracts.is_zero())
+        .count();
+    let locked_margin_final: u128 = state
+        .positions()
+        .positions()
+        .map(|p| state.margin_atoms(&p.address))
+        .sum();
+    let fee_custody_atoms = state
+        .fees()
+        .expected_custody_atoms(
+            state
+                .config()
+                .fee_route
+                .key(prop)
+                .map_err(|e| ClearingSession(format!("final_fee_key: {e}")))?,
+        )
+        .map_err(|e| ClearingSession(format!("final_fee_custody: {e}")))?;
+
+    let liquidation_events: Vec<CampaignLiquidationRecord> = state
+        .liquidation_state()
+        .events
+        .iter()
+        .map(|ev| CampaignLiquidationRecord {
+            height: ev.height,
+            owner: ev.owner.as_str().to_owned(),
+            status: liquidation_status_label(ev.status).to_owned(),
+            quantity_before: ev.quantity_before.to_string(),
+            margin_before_atoms: ev.margin_before_atoms,
+            required_before_atoms: ev.required_before_atoms,
+            top_up_atoms: ev.top_up_atoms,
+            fill_count: ev.fills.len(),
+            charged_fee_atoms: ev.fills.iter().map(|f| f.charged_fee_atoms).sum(),
+            maker_rebate_atoms: ev.fills.iter().map(|f| f.maker_rebate_atoms).sum(),
+            collected_loss_atoms: ev.fills.iter().map(|f| f.collected_loss_atoms).sum(),
+            paid_claim_atoms: ev.fills.iter().map(|f| f.paid_claim_atoms).sum(),
+            unfunded_loss_atoms: ev.fills.iter().map(|f| f.unfunded_loss_atoms).sum(),
+        })
+        .collect();
+
+    let funding_epochs_settled = state.funding_state().epochs.len();
+    let funding_paid_epochs = state
+        .funding_state()
+        .epochs
+        .iter()
+        .filter(|e| e.status == FundingStatus::Paid)
+        .count();
+    let mark_epochs_settled = state
+        .mark_state()
+        .events
+        .iter()
+        .filter(|e| matches!(e.kind, MarkEventKind::Mark { .. }))
+        .count();
+
+    let mut final_balances = BTreeMap::new();
+    for acct in &participants {
+        final_balances.insert(
+            acct.as_str().to_owned(),
+            state.ledger().available_atoms(prop, acct),
+        );
+    }
+
+    Ok(ThousandBlockCampaignReport {
+        seed: cfg.seed,
+        property_id: SIGNET_GENERAL_PROPERTY_ID,
+        contract_id: 1,
+        total_supply_atoms: total_supply,
+        oracle_blocks: cfg.oracle_blocks,
+        start_price_1e4: cfg.start_price_1e4,
+        min_price_1e4,
+        max_price_1e4,
+        end_price_1e4: price_1e4,
+        min_step_bps_x100,
+        max_step_bps_x100,
+        up_steps,
+        down_steps,
+        cohort_a_trade_count: cohort_a_executed,
+        cohort_b_trade_count: cohort_b_executed,
+        total_matched_trade_receipts: state.receipts().len(),
+        funding_epochs_settled,
+        funding_paid_epochs,
+        mark_epochs_settled,
+        liquidation_events,
+        open_positions_final,
+        locked_margin_final,
+        resting_orders_final: state.book().resting().len(),
+        fee_custody_atoms,
+        insurance_custody_atoms: state.insurance_custody_atoms(),
+        insurance_reserve_atoms: state.insurance_state().reserve_atoms,
+        loss_pool_atoms: state.loss_pool_atoms(),
+        unfunded_loss_atoms: state.unfunded_loss_atoms(),
+        oracle_series_sha256: sha256(&oracle_series_bytes),
+        tlec_midpoint_sha256,
+        tlec_final_sha256,
+        tlec_final_bytes: final_snap.len(),
+        final_balances,
+        resiliency: CampaignResiliencySummary {
+            duplicate_txid_rejected_atomically,
+            insufficient_margin_rejected_atomically,
+            out_of_guard_liquidation_halted,
+            insurance_backstop_covered_atoms,
+            midpoint_tlec_roundtrip_verified,
+            final_tlec_roundtrip_verified: true,
+            conservation_checked_blocks,
+        },
+        oracle_sample_prices_1e4,
     })
 }

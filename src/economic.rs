@@ -1001,13 +1001,17 @@ impl EconomicState {
         if delta.is_none() {
             // A delta audit runs after `finalize_block_for_economic_unverified`,
             // which audited this exact joint state, ids and ledger included.
+            // Full-history replays (`verify_funding`, `verify_marks`,
+            // `verify_liquidations`, `verify_system_epochs`) cost O(history) and
+            // run on every periodic full-audit boundary, under `EveryBlock`, and
+            // inside `verify()` / `snapshot_bytes()` / `from_snapshot_bytes()`.
             self.joint.verify_for_economic_owner_unverified()?;
+            self.verify_funding()?;
+            self.verify_marks()?;
+            self.verify_liquidations()?;
+            self.verify_system_epochs()?;
         }
-        self.verify_funding()?;
-        self.verify_marks()?;
-        self.verify_liquidations()?;
         self.verify_amm()?;
-        self.verify_system_epochs()?;
         if self.joint.network() != self.config.network
             || self.ledger().property(self.config.collateral).is_none()
             || self.book.contract() != self.config.contract
