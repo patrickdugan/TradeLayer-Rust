@@ -1,5 +1,7 @@
 # TradeLayer PQSB-Legacy, UTXORef DLC Unwind Latency, Pure EspressoVM + ZK WHIR Custody, and State-Oracle Evolution Report
 
+> Historical research. See the [current regtest custody path](ESPRESSOVM_WHIR_ORACLE_CUSTODY_EVAL.md) for signing requirements.
+
 **Date**: 2026-12-20  
 **Scope**: Architectural analysis for `TradeLayer-Rust`, `UTXO-Ref`, `EspressoVM`, and `zk-rusto-no-bitcoino` (WHIR backend).
 

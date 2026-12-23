@@ -16,14 +16,17 @@ use tradelayer_core::pqsb_channel_rollover::{
 };
 use tradelayer_core::pqsb_vault::{
     hex_lower, inspect_bare_pqsb_legacy_script, inspect_segwit_pqsb_tags_witness_script,
-    PqsbVaultId, PqsbVaultProfile,
+    PqsbSegwitVaultId, PqsbVaultId, PqsbVaultProfile,
 };
 use tradelayer_core::whir_state_oracle_settlement::{
-    compute_ordered_payout_vector_hash_v2, CanonicalTradeLayerStateRootV1,
+    run_thousand_block_clearing_campaign, run_tradelayer_clearing_session,
+    CanonicalTradeLayerStateRootV1, ClearingTradeSpec, CustodyInput, GeneralBlockTx,
+    GeneralSignetTxOp, PrivateSignetGeneralBook, PrivateSignetReceipt, RegtestSpendV2,
     SettlementPayoutOutputV1, StateOracleCheckpointV1, StateOracleMode,
-    WhirOracleSettlementStatementV1, WhirSoundnessRegime, QUALIFICATION_BITVM3_ONCHAIN_VERIFIED,
-    QUALIFICATION_CONSENSUS_READY, QUALIFICATION_CUSTODY_AUTHORIZED,
-    QUALIFICATION_FULL_REFERENCE_PARITY, QUALIFICATION_TRANSITION_PROOF_COMPLETE,
+    ThousandBlockCampaignConfig, WhirOracleSettlementStatementV1, WhirSoundnessRegime,
+    QUALIFICATION_BITVM3_ONCHAIN_VERIFIED, QUALIFICATION_CONSENSUS_READY,
+    QUALIFICATION_CUSTODY_AUTHORIZED, QUALIFICATION_FULL_REFERENCE_PARITY,
+    QUALIFICATION_TRANSITION_PROOF_COMPLETE, SIGNET_GENESIS,
 };
 
 fn decode_hex(raw: &str) -> Result<Vec<u8>, String> {
@@ -156,7 +159,117 @@ fn parse_network(s: &str) -> AdmissionNetwork {
     }
 }
 
-fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> {
+fn custody_input(req: &RpcValue, name: &str) -> Result<CustodyInput, String> {
+    let item = req
+        .field(name)
+        .map_err(|e| format!("{e:?}"))?
+        .ok_or("missing prevout")?;
+    Ok(CustodyInput {
+        txid: decode_hex32(&field_string(&item, "txid")?, "txid")?,
+        vout: field_u64(&item, "vout")?
+            .try_into()
+            .map_err(|_| "invalid vout")?,
+        sats: field_u64(&item, "sats")?,
+        script_pubkey: decode_hex(&field_string(&item, "script")?)?
+            .try_into()
+            .map_err(|_| "invalid prevout script")?,
+    })
+}
+
+fn require_private_signet(req: &RpcValue) -> Result<(), String> {
+    if field_string(req, "network")? != "signet"
+        || field_string(req, "signet_challenge")? != "51"
+        || field_string(req, "genesis_hash")? != hex_lower(&SIGNET_GENESIS)
+    {
+        return Err("isolated challenge-51 signet required".into());
+    }
+    Ok(())
+}
+
+fn receipt_snapshot(receipt: &PrivateSignetReceipt) -> String {
+    let state = receipt.state();
+    format!(
+        r#"{{"ok":true,"receiptId":"{}","propertyId":164,"availableAtoms":"{}","supplyAtoms":"{}","stateRoot":"{}","balancesRoot":"{}","depositReceiptsRoot":"{}","blockHeight":{},"blockHash":"{}"}}"#,
+        hex_lower(&receipt.id()),
+        receipt.available(),
+        receipt.supply(),
+        hex_lower(&state.state_root()),
+        hex_lower(&state.balances_root),
+        hex_lower(&state.deposit_receipts_root),
+        state.block_height,
+        hex_lower(&state.block_hash)
+    )
+}
+
+fn general_book_snapshot(general: &PrivateSignetGeneralBook) -> String {
+    let state = general.state();
+    let balances: Vec<String> = general
+        .book()
+        .available_balances()
+        .iter()
+        .map(|((acct, prop), atoms)| {
+            format!(
+                r#"{{"account":{},"propertyId":{},"atoms":"{}"}}"#,
+                json_escape(acct.as_str()),
+                prop.get(),
+                atoms
+            )
+        })
+        .collect();
+    let receipts: Vec<String> = general
+        .receipts()
+        .iter()
+        .map(|r| json_escape(&hex_lower(r)))
+        .collect();
+    let last_block = match general.last_block() {
+        Some(applied) => format!(
+            r#"{{"blockTxBatchDigest":{},"redemptionEvent":{},"withdrawalHolder":{},"withdrawalAmountSats":{},"withdrawalReceiptId":{}}}"#,
+            json_escape(&hex_lower(&applied.block_tx_batch_digest)),
+            applied
+                .redemption_event
+                .map_or_else(|| "null".to_owned(), |e| json_escape(&hex_lower(&e))),
+            applied
+                .withdrawal_holder
+                .map_or_else(|| "null".to_owned(), |h| json_escape(&hex_lower(&h))),
+            applied.withdrawal_amount_sats,
+            applied
+                .withdrawal_receipt_id
+                .map_or_else(|| "null".to_owned(), |id| json_escape(&hex_lower(&id))),
+        ),
+        None => "null".to_owned(),
+    };
+    format!(
+        r#"{{"ok":true,"depositReceiptId":"{}","propertyId":164,"supplyAtoms":"{}","feeSinkAtoms":"{}","balances":[{}],"receipts":[{}],"stateRoot":"{}","balancesRoot":"{}","channelsRoot":"{}","pendingWithdrawalsRoot":"{}","depositReceiptsRoot":"{}","feeSinksRoot":"{}","blockHeight":{},"blockHash":"{}","lastBlock":{}}}"#,
+        hex_lower(&general.deposit_receipt_id()),
+        general.supply(),
+        general.fee_sink(),
+        balances.join(","),
+        receipts.join(","),
+        hex_lower(&state.state_root()),
+        hex_lower(&state.balances_root),
+        hex_lower(&state.channels_root),
+        hex_lower(&state.pending_withdrawals_root),
+        hex_lower(&state.deposit_receipts_root),
+        hex_lower(&state.fee_sinks_root),
+        state.block_height,
+        hex_lower(&state.block_hash),
+        last_block
+    )
+}
+
+fn decode_hex22(raw: &str, label: &str) -> Result<[u8; 22], String> {
+    let bytes = decode_hex(raw).map_err(|e| format!("bad {label}: {e}"))?;
+    bytes
+        .try_into()
+        .map_err(|v: Vec<u8>| format!("{label} must be 22 bytes, got {}", v.len()))
+}
+
+fn handle_cmd(
+    book: &mut PqsbChannelBook,
+    receipt: &mut Option<PrivateSignetReceipt>,
+    general: &mut Option<PrivateSignetGeneralBook>,
+    line: &str,
+) -> Result<String, String> {
     let req = RpcValue::parse(line).map_err(|e| format!("invalid json: {e:?}"))?;
     let cmd = field_string(&req, "cmd")?;
     match cmd.as_str() {
@@ -245,17 +358,387 @@ fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> 
                 json_escape(&hex_lower(&root.fee_sinks_root))
             ))
         }
-        "validate_whir_settlement_statement" => {
+        "issue_private_signet_receipt" => {
+            require_private_signet(&req)?;
+            if receipt.is_some() {
+                return Err("deposit already issued".into());
+            }
+            let issued = PrivateSignetReceipt::issue(
+                custody_input(&req, "vault_prevout")?,
+                decode_hex(&field_string(&req, "destination")?)?
+                    .try_into()
+                    .map_err(|_| "invalid destination")?,
+                field_u64(&req, "block_height")?,
+                decode_hex32(&field_string(&req, "block_hash")?, "block_hash")?,
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(receipt_snapshot(receipt.insert(issued)))
+        }
+        "redeem_private_signet_receipt" => {
+            require_private_signet(&req)?;
+            let issued = receipt.as_mut().ok_or("unissued deposit")?;
+            issued
+                .redeem(
+                    decode_hex32(&field_string(&req, "receipt_id")?, "receipt_id")?,
+                    field_u64(&req, "block_height")?,
+                    decode_hex32(&field_string(&req, "block_hash")?, "block_hash")?,
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(receipt_snapshot(issued))
+        }
+        "general_issue_deposit" => {
+            require_private_signet(&req)?;
+            if general.is_some() {
+                return Err("general deposit already issued".into());
+            }
+            let issued = PrivateSignetGeneralBook::issue_deposit(
+                custody_input(&req, "vault_prevout")?,
+                decode_hex22(&field_string(&req, "destination")?, "destination")?,
+                field_u64(&req, "block_height")?,
+                decode_hex32(&field_string(&req, "block_hash")?, "block_hash")?,
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(general_book_snapshot(general.insert(issued)))
+        }
+        "general_issue_multi_depositor" => {
+            require_private_signet(&req)?;
+            if general.is_some() {
+                return Err("general deposit already issued".into());
+            }
+            let deps_val = req
+                .field("depositors")
+                .map_err(|e| format!("bad depositors: {e:?}"))?
+                .ok_or_else(|| "missing depositors array".to_owned())?;
+            let mut depositors = Vec::new();
+            for item in deps_val
+                .as_array()
+                .map_err(|e| format!("depositors array: {e:?}"))?
+            {
+                depositors.push((
+                    decode_hex22(&field_string(&item, "account")?, "account")?,
+                    field_u64(&item, "amount_sats")?,
+                ));
+            }
+            let issued = PrivateSignetGeneralBook::issue_multi_depositor(
+                custody_input(&req, "vault_prevout")?,
+                &depositors,
+                field_u64(&req, "block_height")?,
+                decode_hex32(&field_string(&req, "block_hash")?, "block_hash")?,
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(general_book_snapshot(general.insert(issued)))
+        }
+        "run_clearing_session" => {
+            let deps_val = req
+                .field("depositors")
+                .map_err(|e| format!("bad depositors: {e:?}"))?
+                .ok_or_else(|| "missing depositors array".to_owned())?;
+            let mut depositors = Vec::new();
+            for item in deps_val
+                .as_array()
+                .map_err(|e| format!("depositors array: {e:?}"))?
+            {
+                depositors.push((
+                    decode_hex22(&field_string(&item, "account")?, "account")?,
+                    field_u64(&item, "amount_sats")?,
+                ));
+            }
+            let trades_val = req
+                .field("trades")
+                .map_err(|e| format!("bad trades: {e:?}"))?
+                .ok_or_else(|| "missing trades array".to_owned())?;
+            let mut trades = Vec::new();
+            for item in trades_val
+                .as_array()
+                .map_err(|e| format!("trades array: {e:?}"))?
+            {
+                trades.push(ClearingTradeSpec {
+                    contract_id: field_u64(&item, "contract_id")?
+                        .try_into()
+                        .map_err(|_| "invalid contract_id")?,
+                    long_holder: decode_hex22(&field_string(&item, "long_holder")?, "long_holder")?,
+                    short_holder: decode_hex22(
+                        &field_string(&item, "short_holder")?,
+                        "short_holder",
+                    )?,
+                    open_price: field_u64(&item, "open_price")?
+                        .try_into()
+                        .map_err(|_| "invalid open_price")?,
+                    close_price: field_u64(&item, "close_price")?
+                        .try_into()
+                        .map_err(|_| "invalid close_price")?,
+                    qty_contracts: field_u64(&item, "qty_contracts")?
+                        .try_into()
+                        .map_err(|_| "invalid qty_contracts")?,
+                    notional_sats: field_u64(&item, "notional_sats")?,
+                });
+            }
+            let rep =
+                run_tradelayer_clearing_session(&depositors, &trades).map_err(|e| e.to_string())?;
+            let fmt_u64_map = |m: &std::collections::BTreeMap<[u8; 22], u64>| -> String {
+                let items: Vec<String> = m
+                    .iter()
+                    .map(|(k, v)| format!("{}:{}", json_escape(&hex_lower(k)), v))
+                    .collect();
+                format!("{{{}}}", items.join(","))
+            };
+            let fmt_i64_map = |m: &std::collections::BTreeMap<[u8; 22], i64>| -> String {
+                let items: Vec<String> = m
+                    .iter()
+                    .map(|(k, v)| format!("{}:{}", json_escape(&hex_lower(k)), v))
+                    .collect();
+                format!("{{{}}}", items.join(","))
+            };
+            let trade_rows: Vec<String> = rep
+                .trades
+                .iter()
+                .map(|t| {
+                    format!(
+                        "{{\"tradeIndex\":{},\"openHeight\":{},\"closeHeight\":{},\"longHolder\":{},\"shortHolder\":{},\"openPrice\":{},\"closePrice\":{},\"qtyContracts\":{},\"notionalSats\":{},\"realizedPnlSats\":{},\"makerRebateSats\":{},\"protocolFeeSats\":{},\"winner\":{},\"loser\":{}}}",
+                        t.trade_index,
+                        t.open_height,
+                        t.close_height,
+                        json_escape(&hex_lower(&t.long_holder)),
+                        json_escape(&hex_lower(&t.short_holder)),
+                        t.open_price,
+                        t.close_price,
+                        t.qty_contracts,
+                        t.notional_sats,
+                        t.realized_pnl_sats,
+                        t.maker_rebate_sats,
+                        t.protocol_fee_sats,
+                        json_escape(&hex_lower(&t.winner)),
+                        json_escape(&hex_lower(&t.loser))
+                    )
+                })
+                .collect();
+            Ok(format!(
+                "{{\"ok\":true,\"propertyId\":{},\"contractId\":{},\"totalSupplyAtoms\":{},\"protocolFeeAtoms\":{},\"tlecSnapshotSha256\":{},\"openPositionsAfterClose\":{},\"lockedMarginAfterClose\":{},\"unfundedLossAtoms\":{},\"conservationVerified\":true,\"initialBalances\":{},\"finalBalances\":{},\"realizedPnlByAccount\":{},\"trades\":[{}],\"qualification\":{{\"fullReferenceParity\":{},\"transitionProofComplete\":{},\"ConsensusReady\":{},\"custody_authorized\":{},\"bitvm3_onchain_verified\":{}}}}}",
+                rep.property_id,
+                rep.contract_id,
+                rep.total_supply_atoms,
+                rep.protocol_fee_atoms,
+                json_escape(&hex_lower(&rep.tlec_snapshot_sha256)),
+                rep.open_positions_after_close,
+                rep.locked_margin_after_close,
+                rep.unfunded_loss_atoms,
+                fmt_u64_map(&rep.initial_balances),
+                fmt_u64_map(&rep.final_balances),
+                fmt_i64_map(&rep.realized_pnl_by_account),
+                trade_rows.join(","),
+                QUALIFICATION_FULL_REFERENCE_PARITY,
+                QUALIFICATION_TRANSITION_PROOF_COMPLETE,
+                QUALIFICATION_CONSENSUS_READY,
+                QUALIFICATION_CUSTODY_AUTHORIZED,
+                QUALIFICATION_BITVM3_ONCHAIN_VERIFIED
+            ))
+        }
+        "run_thousand_block_clearing_campaign" => {
+            let mut cfg = ThousandBlockCampaignConfig::default();
+            if let Ok(seed) = field_u64(&req, "seed") {
+                cfg.seed = seed;
+            }
+            if let Ok(blocks) = field_u64(&req, "oracle_blocks") {
+                cfg.oracle_blocks = blocks;
+            }
+            if let Ok(a) = field_u64(&req, "cohort_a_trades") {
+                cfg.cohort_a_trades = a as usize;
+            }
+            if let Ok(b) = field_u64(&req, "cohort_b_trades") {
+                cfg.cohort_b_trades = b as usize;
+            }
+            let rep = run_thousand_block_clearing_campaign(&cfg).map_err(|e| e.to_string())?;
+            let liq_rows: Vec<String> = rep
+                .liquidation_events
+                .iter()
+                .map(|ev| {
+                    format!(
+                        "{{\"height\":{},\"owner\":{},\"status\":{},\"quantityBefore\":{},\"marginBeforeAtoms\":{},\"requiredBeforeAtoms\":{},\"topUpAtoms\":{},\"fillCount\":{},\"chargedFeeAtoms\":{},\"makerRebateAtoms\":{},\"collectedLossAtoms\":{},\"paidClaimAtoms\":{},\"unfundedLossAtoms\":{}}}",
+                        ev.height,
+                        json_escape(&ev.owner),
+                        json_escape(&ev.status),
+                        json_escape(&ev.quantity_before),
+                        ev.margin_before_atoms,
+                        ev.required_before_atoms,
+                        ev.top_up_atoms,
+                        ev.fill_count,
+                        ev.charged_fee_atoms,
+                        ev.maker_rebate_atoms,
+                        ev.collected_loss_atoms,
+                        ev.paid_claim_atoms,
+                        ev.unfunded_loss_atoms
+                    )
+                })
+                .collect();
+            let bal_rows: Vec<String> = rep
+                .final_balances
+                .iter()
+                .map(|(k, v)| format!("{}:{}", json_escape(k), v))
+                .collect();
+            let sample_rows: Vec<String> = rep
+                .oracle_sample_prices_1e4
+                .iter()
+                .map(|(s, p)| format!("[{s},{p}]"))
+                .collect();
+            Ok(format!(
+                "{{\"ok\":true,\"seed\":{},\"propertyId\":{},\"contractId\":{},\"totalSupplyAtoms\":{},\"oracleBlocks\":{},\"startPrice1e4\":{},\"minPrice1e4\":{},\"maxPrice1e4\":{},\"endPrice1e4\":{},\"minStepBpsX100\":{},\"maxStepBpsX100\":{},\"upSteps\":{},\"downSteps\":{},\"cohortATradeCount\":{},\"cohortBTradeCount\":{},\"totalMatchedTradeReceipts\":{},\"fundingEpochsSettled\":{},\"fundingPaidEpochs\":{},\"markEpochsSettled\":{},\"liquidationEvents\":[{}],\"openPositionsFinal\":{},\"lockedMarginFinal\":{},\"restingOrdersFinal\":{},\"feeCustodyAtoms\":{},\"insuranceCustodyAtoms\":{},\"insuranceReserveAtoms\":{},\"lossPoolAtoms\":{},\"unfundedLossAtoms\":{},\"oracleSeriesSha256\":{},\"tlecMidpointSha256\":{},\"tlecFinalSha256\":{},\"tlecFinalBytes\":{},\"finalBalances\":{{{}}},\"oracleSamplePrices1e4\":[{}],\"resiliency\":{{\"duplicateTxidRejectedAtomically\":{},\"insufficientMarginRejectedAtomically\":{},\"outOfGuardLiquidationHalted\":{},\"insuranceBackstopCoveredAtoms\":{},\"midpointTlecRoundtripVerified\":{},\"finalTlecRoundtripVerified\":{},\"conservationCheckedBlocks\":{}}},\"qualification\":{{\"fullReferenceParity\":{},\"transitionProofComplete\":{},\"ConsensusReady\":{},\"custody_authorized\":{},\"bitvm3_onchain_verified\":{}}}}}",
+                rep.seed,
+                rep.property_id,
+                rep.contract_id,
+                rep.total_supply_atoms,
+                rep.oracle_blocks,
+                rep.start_price_1e4,
+                rep.min_price_1e4,
+                rep.max_price_1e4,
+                rep.end_price_1e4,
+                rep.min_step_bps_x100,
+                rep.max_step_bps_x100,
+                rep.up_steps,
+                rep.down_steps,
+                rep.cohort_a_trade_count,
+                rep.cohort_b_trade_count,
+                rep.total_matched_trade_receipts,
+                rep.funding_epochs_settled,
+                rep.funding_paid_epochs,
+                rep.mark_epochs_settled,
+                liq_rows.join(","),
+                rep.open_positions_final,
+                rep.locked_margin_final,
+                rep.resting_orders_final,
+                rep.fee_custody_atoms,
+                rep.insurance_custody_atoms,
+                rep.insurance_reserve_atoms,
+                rep.loss_pool_atoms,
+                rep.unfunded_loss_atoms,
+                json_escape(&hex_lower(&rep.oracle_series_sha256)),
+                json_escape(&hex_lower(&rep.tlec_midpoint_sha256)),
+                json_escape(&hex_lower(&rep.tlec_final_sha256)),
+                rep.tlec_final_bytes,
+                bal_rows.join(","),
+                sample_rows.join(","),
+                rep.resiliency.duplicate_txid_rejected_atomically,
+                rep.resiliency.insufficient_margin_rejected_atomically,
+                rep.resiliency.out_of_guard_liquidation_halted,
+                rep.resiliency.insurance_backstop_covered_atoms,
+                rep.resiliency.midpoint_tlec_roundtrip_verified,
+                rep.resiliency.final_tlec_roundtrip_verified,
+                rep.resiliency.conservation_checked_blocks,
+                QUALIFICATION_FULL_REFERENCE_PARITY,
+                QUALIFICATION_TRANSITION_PROOF_COMPLETE,
+                QUALIFICATION_CONSENSUS_READY,
+                QUALIFICATION_CUSTODY_AUTHORIZED,
+                QUALIFICATION_BITVM3_ONCHAIN_VERIFIED
+            ))
+        }
+        "general_apply_block" => {
+            require_private_signet(&req)?;
+            let state = general.as_mut().ok_or("unissued general deposit")?;
+            let block_height = field_u64(&req, "block_height")?;
+            let block_hash = decode_hex32(&field_string(&req, "block_hash")?, "block_hash")?;
+            let txs_val = req
+                .field("txs")
+                .map_err(|e| format!("bad txs: {e:?}"))?
+                .ok_or_else(|| "missing txs array".to_owned())?;
+            let mut txs = Vec::new();
+            for item in txs_val
+                .as_array()
+                .map_err(|e| format!("txs array: {e:?}"))?
+            {
+                let txid_display = decode_hex32(&field_string(&item, "txid")?, "txid")?;
+                let op_str = field_string(&item, "op")?;
+                let op = match op_str.as_str() {
+                    "non_tl" => GeneralSignetTxOp::NonTl,
+                    "send" => GeneralSignetTxOp::Send {
+                        sender: decode_hex22(&field_string(&item, "sender")?, "sender")?,
+                        recipient: decode_hex22(&field_string(&item, "recipient")?, "recipient")?,
+                        amount_sats: field_u64(&item, "amount_sats")?,
+                    },
+                    "redeem" => GeneralSignetTxOp::Redeem {
+                        holder: decode_hex22(&field_string(&item, "holder")?, "holder")?,
+                        receipt_id: decode_hex32(
+                            &field_string(&item, "receipt_id")?,
+                            "receipt_id",
+                        )?,
+                        amount_sats: field_u64(&item, "amount_sats")?,
+                    },
+                    "fee_sink" => GeneralSignetTxOp::FeeSink {
+                        sender: decode_hex22(&field_string(&item, "sender")?, "sender")?,
+                        amount_sats: field_u64(&item, "amount_sats")?,
+                    },
+                    "issue" => GeneralSignetTxOp::Issue {
+                        receipt_id: decode_hex32(
+                            &field_string(&item, "receipt_id")?,
+                            "receipt_id",
+                        )?,
+                        recipient: decode_hex22(&field_string(&item, "recipient")?, "recipient")?,
+                        amount_sats: field_u64(&item, "amount_sats")?,
+                    },
+                    "clearing_settle" => GeneralSignetTxOp::ClearingSettle {
+                        contract_id: field_u64(&item, "contract_id")?
+                            .try_into()
+                            .map_err(|_| "invalid contract_id")?,
+                        long_holder: decode_hex22(
+                            &field_string(&item, "long_holder")?,
+                            "long_holder",
+                        )?,
+                        short_holder: decode_hex22(
+                            &field_string(&item, "short_holder")?,
+                            "short_holder",
+                        )?,
+                        open_price: field_u64(&item, "open_price")?
+                            .try_into()
+                            .map_err(|_| "invalid open_price")?,
+                        close_price: field_u64(&item, "close_price")?
+                            .try_into()
+                            .map_err(|_| "invalid close_price")?,
+                        qty_contracts: field_u64(&item, "qty_contracts")?
+                            .try_into()
+                            .map_err(|_| "invalid qty_contracts")?,
+                        notional_sats: field_u64(&item, "notional_sats")?,
+                    },
+                    other => return Err(format!("unknown general tx op: {other}")),
+                };
+                txs.push(GeneralBlockTx { txid_display, op });
+            }
+            state
+                .apply_general_block(block_height, block_hash, &txs)
+                .map_err(|e| e.to_string())?;
+            Ok(general_book_snapshot(state))
+        }
+        "validate_whir_settlement_statement"
+        | "validate_private_signet_redemption"
+        | "validate_general_signet_withdrawal"
+        | "validate_testnet_clearing_withdrawal" => {
             let current_height = field_u64(&req, "current_height")?;
-            let expected_prev = match field_opt_string(&req, "expected_prev_state_root")? {
-                Some(h) if !h.is_empty() => Some(decode_hex32(&h, "expected_prev_state_root")?),
-                _ => None,
+            let signet = cmd == "validate_private_signet_redemption"
+                || cmd == "validate_general_signet_withdrawal"
+                || cmd == "validate_testnet_clearing_withdrawal";
+            let general_mode = cmd == "validate_general_signet_withdrawal";
+            let clearing_std_mode = cmd == "validate_testnet_clearing_withdrawal";
+            if signet {
+                require_private_signet(&req)?;
+            } else if field_string(&req, "network")? != "regtest" {
+                return Err("regtest only".into());
+            }
+            let hash = |key: &str| decode_hex32(&field_string(&req, key)?, key);
+            let expected_prev = hash("expected_prev_state_root")?;
+            let expected_next = hash("expected_next_state_root")?;
+            let spend = RegtestSpendV2 {
+                inputs: [
+                    custody_input(&req, "vault_prevout")?,
+                    custody_input(&req, "guardian_prevout")?,
+                ],
+                residual: PqsbSegwitVaultId::from_witness_script(&decode_hex(&field_string(
+                    &req,
+                    "residual_witness_script",
+                )?)?)
+                .map_err(|e| e.to_string())?,
+                lock_time: field_u64(&req, "lock_time")?
+                    .try_into()
+                    .map_err(|_| "invalid lock time")?,
+                checkpoint_block: hash("checkpoint_block")?,
             };
-            let expected_next = match field_opt_string(&req, "expected_next_state_root")? {
-                Some(h) if !h.is_empty() => Some(decode_hex32(&h, "expected_next_state_root")?),
-                _ => None,
-            };
-
+            let proposed = decode_hex(&field_string(&req, "unsigned_tx")?)?;
             let oracle_mode_str = field_string(&req, "oracle_mode")?;
             let oracle_mode = StateOracleMode::parse(&oracle_mode_str)
                 .ok_or_else(|| format!("unsupported oracle_mode: {oracle_mode_str}"))?;
@@ -277,7 +760,7 @@ fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> 
                 )?,
                 checkpoint_height: field_u64(&req, "checkpoint_height")?,
                 freshness_max_blocks: field_u64(&req, "freshness_max_blocks")?,
-                fraud_halted: field_bool(&req, "fraud_halted", Some(false))?,
+                fraud_halted: field_bool(&req, "fraud_halted", None)?,
             };
 
             let profile_str = field_string(&req, "residual_profile")?;
@@ -303,11 +786,7 @@ fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> 
                     script_pubkey,
                 });
             }
-            let ordered_hash = match field_opt_string(&req, "ordered_payout_vector_hash_v2")? {
-                Some(h) if !h.is_empty() => decode_hex32(&h, "ordered_payout_vector_hash_v2")?,
-                _ => compute_ordered_payout_vector_hash_v2(&payouts),
-            };
-
+            let ordered_hash = hash("ordered_payout_vector_hash_v2")?;
             let stmt = WhirOracleSettlementStatementV1 {
                 state_oracle_checkpoint: checkpoint,
                 funding_set_root: decode_hex32(
@@ -322,13 +801,50 @@ fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> 
                 residual_sats: field_u128(&req, "residual_sats")?,
                 fee_sats: field_u128(&req, "fee_sats")?,
                 expiry_height: field_u64(&req, "expiry_height")?,
-                timelocked_unwind: field_bool(&req, "timelocked_unwind", Some(true))?,
+                timelocked_unwind: field_bool(&req, "timelocked_unwind", None)?,
                 whir_program_id: field_string(&req, "whir_program_id")?,
                 soundness_regime,
             };
-            let digest = stmt
-                .validate(current_height, expected_prev, expected_next)
-                .map_err(|e| e.to_string())?;
+            let digest = if clearing_std_mode {
+                general
+                    .as_ref()
+                    .ok_or("unissued general deposit")?
+                    .bind_standard_relay_withdrawal(
+                        &spend,
+                        &stmt,
+                        current_height,
+                        (expected_prev, expected_next),
+                        &proposed,
+                    )
+            } else if general_mode {
+                general
+                    .as_ref()
+                    .ok_or("unissued general deposit")?
+                    .bind_general_withdrawal(
+                        &spend,
+                        &stmt,
+                        current_height,
+                        (expected_prev, expected_next),
+                        &proposed,
+                    )
+            } else if signet {
+                receipt.as_ref().ok_or("unissued deposit")?.bind_withdrawal(
+                    &spend,
+                    &stmt,
+                    current_height,
+                    (expected_prev, expected_next),
+                    &proposed,
+                )
+            } else {
+                spend.bind(
+                    &stmt,
+                    current_height,
+                    expected_prev,
+                    expected_next,
+                    &proposed,
+                )
+            }
+            .map_err(|e| e.to_string())?;
             let checkpoint_digest = stmt.state_oracle_checkpoint.checkpoint_digest();
             Ok(format!(
                 "{{\"ok\":true,\"statementDigest\":{},\"checkpointDigest\":{},\"orderedPayoutVectorHashV2\":{},\"residualProfile\":{},\"mempoolStandard\":{},\"allowedOnTimelockedUnwind\":{},\"soundnessRegime\":{},\"qualification\":{{\"fullReferenceParity\":{},\"transitionProofComplete\":{},\"ConsensusReady\":{},\"custody_authorized\":{},\"bitvm3_onchain_verified\":{}}}}}",
@@ -336,7 +852,7 @@ fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> 
                 json_escape(&hex_lower(&checkpoint_digest)),
                 json_escape(&hex_lower(&stmt.ordered_payout_vector_hash_v2)),
                 json_escape(stmt.residual_profile.as_str()),
-                stmt.residual_profile.mempool_standard(),
+                (!signet || clearing_std_mode) && stmt.residual_profile.mempool_standard(),
                 stmt.residual_profile.allowed_on_timelocked_unwind(),
                 json_escape(stmt.soundness_regime.as_str()),
                 QUALIFICATION_FULL_REFERENCE_PARITY,
@@ -525,6 +1041,8 @@ fn handle_cmd(book: &mut PqsbChannelBook, line: &str) -> Result<String, String> 
 
 fn main() {
     let mut book = PqsbChannelBook::new();
+    let mut receipt = None;
+    let mut general = None;
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     for line_res in stdin.lock().lines() {
@@ -543,7 +1061,7 @@ fn main() {
         if trimmed.is_empty() {
             continue;
         }
-        let reply = match handle_cmd(&mut book, trimmed) {
+        let reply = match handle_cmd(&mut book, &mut receipt, &mut general, trimmed) {
             Ok(ok) => ok,
             Err(err) => format!("{{\"ok\":false,\"error\":{}}}", json_escape(&err)),
         };

@@ -420,3 +420,619 @@ fn whir_settlement_statement_validates_honest_and_rejects_adversarial_controls()
     unique_regime.soundness_regime = WhirSoundnessRegime::UniqueDecoding;
     assert!(unique_regime.validate(203, Some(prev), Some(next)).is_ok());
 }
+
+#[test]
+fn private_signet_pays_the_full_redeemed_receipt_once() {
+    use tradelayer_core::whir_state_oracle_settlement::{
+        CustodyInput, PrivateSignetReceipt, RegtestSpendV2,
+    };
+    let mut destination = [0x11; 22];
+    destination[..2].copy_from_slice(&[0, 20]);
+    let input = |i: u8, sats| {
+        let mut script_pubkey = [i; 34];
+        script_pubkey[..2].copy_from_slice(&[0, 32]);
+        CustodyInput {
+            txid: [9; 32],
+            vout: u32::from(i),
+            sats,
+            script_pubkey,
+        }
+    };
+    let spend = RegtestSpendV2 {
+        inputs: [input(1, 990_000), input(2, 10_000)],
+        residual: PqsbSegwitVaultId::from_witness_script(
+            &build_canonical_p2wsh_tags_witness_script(0x42),
+        )
+        .unwrap(),
+        lock_time: 500_000_001,
+        checkpoint_block: [7; 32],
+    };
+    let issued =
+        PrivateSignetReceipt::issue(spend.inputs[0].clone(), destination, 199, [6; 32]).unwrap();
+    let prev = issued.state().state_root();
+    assert_eq!((issued.available(), issued.supply()), (990_000, 990_000));
+    let mut redeemed = issued.clone();
+    assert!(redeemed.redeem([0; 32], 200, [7; 32]).is_err());
+    assert_eq!(redeemed.state().state_root(), prev);
+    redeemed.redeem(issued.id(), 200, [7; 32]).unwrap();
+    let next = redeemed.state().state_root();
+    assert_eq!((redeemed.available(), redeemed.supply()), (0, 0));
+    assert_ne!(issued.state().balances_root, redeemed.state().balances_root);
+    assert_ne!(
+        issued.state().deposit_receipts_root,
+        redeemed.state().deposit_receipts_root
+    );
+    assert!(redeemed.redeem(issued.id(), 200, [7; 32]).is_err());
+    assert_eq!(redeemed.state().state_root(), next);
+    let mut stmt = sample_statement(
+        prev,
+        next,
+        spend.residual.as_str().into(),
+        PqsbVaultProfile::SegWitP2wshTagsV1,
+        true,
+    );
+    stmt.payouts[0].amount_sats = 990_000;
+    stmt.payouts[1] = SettlementPayoutOutputV1 {
+        amount_sats: 1,
+        script_pubkey: [vec![0x6a, 0x61, 0x20], issued.id().to_vec()].concat(),
+    };
+    stmt.residual_sats = 7499;
+    stmt.ordered_payout_vector_hash_v2 = compute_ordered_payout_vector_hash_v2(&stmt.payouts);
+    stmt.funding_set_root = spend.private_signet_funding_root();
+    let raw = spend.unsigned_transaction(&stmt);
+    let check = |r: &PrivateSignetReceipt, s: &WhirOracleSettlementStatementV1| {
+        r.bind_withdrawal(&spend, s, 200, (prev, next), &spend.unsigned_transaction(s))
+    };
+    assert_eq!(
+        check(&issued, &stmt),
+        Err(WhirSettlementError::InvalidReceipt)
+    );
+    assert!(check(&redeemed, &stmt).is_ok());
+    assert_eq!(
+        spend.bind(&stmt, 200, prev, next, &raw),
+        Err(WhirSettlementError::FundingMismatch)
+    );
+    stmt.payouts[0].amount_sats -= 1;
+    stmt.residual_sats += 1;
+    stmt.ordered_payout_vector_hash_v2 = compute_ordered_payout_vector_hash_v2(&stmt.payouts);
+    assert_eq!(
+        check(&redeemed, &stmt),
+        Err(WhirSettlementError::InvalidReceipt)
+    );
+}
+
+#[test]
+fn custody_digest_requires_exact_unsigned_bytes_and_confirmed_prevouts() {
+    use tradelayer_core::whir_state_oracle_settlement::{CustodyInput, RegtestSpendV2};
+    let residual =
+        PqsbSegwitVaultId::from_witness_script(&build_canonical_p2wsh_tags_witness_script(0x42))
+            .unwrap();
+    let mut stmt = sample_statement(
+        [1; 32],
+        [2; 32],
+        residual.as_str().into(),
+        PqsbVaultProfile::SegWitP2wshTagsV1,
+        true,
+    );
+    let prevout = |index| {
+        let mut script_pubkey = [index; 34];
+        script_pubkey[..2].copy_from_slice(&[0, 32]);
+        CustodyInput {
+            txid: [index; 32],
+            vout: u32::from(index),
+            sats: 500_000,
+            script_pubkey,
+        }
+    };
+    let mut spend = RegtestSpendV2 {
+        inputs: [prevout(3), prevout(4)],
+        residual,
+        checkpoint_block: [7; 32],
+        lock_time: 500_000_001,
+    };
+    stmt.funding_set_root = spend.funding_root();
+    let raw = spend.unsigned_transaction(&stmt);
+    let check = |spend: &RegtestSpendV2, stmt: &WhirOracleSettlementStatementV1, bytes: &[u8]| {
+        spend.bind(stmt, 206, [1; 32], [2; 32], bytes)
+    };
+    let digest = check(&spend, &stmt, &raw).unwrap();
+    for i in 0..raw.len() {
+        let mut altered = raw.clone();
+        altered[i] ^= 1;
+        assert_eq!(
+            check(&spend, &stmt, &altered),
+            Err(WhirSettlementError::TransactionMismatch)
+        );
+    }
+    spend.lock_time += 1;
+    assert_ne!(
+        digest,
+        check(&spend, &stmt, &spend.unsigned_transaction(&stmt)).unwrap()
+    );
+    spend.lock_time -= 1;
+    spend.checkpoint_block[0] ^= 1;
+    assert_ne!(digest, check(&spend, &stmt, &raw).unwrap());
+    spend.inputs[0].sats += 1;
+    spend.inputs[1].sats -= 1;
+    assert_eq!(
+        check(&spend, &stmt, &raw),
+        Err(WhirSettlementError::FundingMismatch)
+    );
+    stmt.funding_set_root = spend.funding_root();
+    assert_ne!(digest, check(&spend, &stmt, &raw).unwrap());
+    stmt.state_oracle_checkpoint.oracle_mode = StateOracleMode::SingleAttestorTransitional;
+    assert_eq!(
+        check(&spend, &stmt, &raw),
+        Err(WhirSettlementError::InvalidCustodyPolicy)
+    );
+}
+
+#[test]
+fn general_signet_multi_holder_block_and_partial_withdrawal_conservation() {
+    use tradelayer_core::whir_state_oracle_settlement::{
+        compute_block_tx_batch_digest, compute_redemption_event_v2, CustodyInput, GeneralBlockTx,
+        GeneralSignetTxOp, PrivateSignetGeneralBook, RegtestSpendV2,
+    };
+
+    let make_p2wpkh = |tag: u8| {
+        let mut s = [tag; 22];
+        s[..2].copy_from_slice(&[0, 20]);
+        s
+    };
+    let alice = make_p2wpkh(0x11);
+    let bob = make_p2wpkh(0x22);
+    let carol = make_p2wpkh(0x33);
+    let input = |i: u8, sats| {
+        let mut script_pubkey = [i; 34];
+        script_pubkey[..2].copy_from_slice(&[0, 32]);
+        CustodyInput {
+            txid: [9; 32],
+            vout: u32::from(i),
+            sats,
+            script_pubkey,
+        }
+    };
+    let spend = RegtestSpendV2 {
+        inputs: [input(1, 990_000), input(2, 10_000)],
+        residual: PqsbSegwitVaultId::from_witness_script(
+            &build_canonical_p2wsh_tags_witness_script(0x42),
+        )
+        .unwrap(),
+        lock_time: 500_000_001,
+        checkpoint_block: [0x22; 32],
+    };
+
+    let mut book =
+        PrivateSignetGeneralBook::issue_deposit(spend.inputs[0].clone(), alice, 117, [0x11; 32])
+            .expect("issue initial deposit");
+    let receipt_id = book.deposit_receipt_id();
+    let prev_root = book.state().state_root();
+    assert_eq!(book.supply(), 990_000);
+    assert_eq!(book.available_for_p2wpkh(&alice), 990_000);
+    assert_eq!(book.available_for_p2wpkh(&bob), 0);
+
+    // Block 118: coinbase (non_tl), ordinary BTC tx (non_tl), Alice -> Bob SEND 300k, Alice partial REDEEM 400k.
+    let txs = vec![
+        GeneralBlockTx {
+            txid_display: [0xa0; 32],
+            op: GeneralSignetTxOp::NonTl,
+        },
+        GeneralBlockTx {
+            txid_display: [0xa1; 32],
+            op: GeneralSignetTxOp::NonTl,
+        },
+        GeneralBlockTx {
+            txid_display: [0xa2; 32],
+            op: GeneralSignetTxOp::Send {
+                sender: alice,
+                recipient: bob,
+                amount_sats: 300_000,
+            },
+        },
+        GeneralBlockTx {
+            txid_display: [0xa3; 32],
+            op: GeneralSignetTxOp::Redeem {
+                holder: alice,
+                receipt_id,
+                amount_sats: 400_000,
+            },
+        },
+    ];
+    let expected_batch = compute_block_tx_batch_digest(&txs).unwrap();
+    let applied = book
+        .apply_general_block(118, [0x22; 32], &txs)
+        .expect("apply multi-holder partial-redemption block");
+    assert_eq!(applied.block_tx_batch_digest, expected_batch);
+    assert_eq!(book.available_for_p2wpkh(&alice), 290_000);
+    assert_eq!(book.available_for_p2wpkh(&bob), 300_000);
+    assert_eq!(book.available_for_p2wpkh(&carol), 0);
+    assert_eq!(book.supply(), 590_000);
+    assert_eq!(book.book().available_balances().len(), 2);
+    let event = compute_redemption_event_v2(receipt_id, [0xa3; 32], prev_root, 400_000);
+    assert_eq!(applied.redemption_event, Some(event));
+    assert_eq!(applied.withdrawal_holder, Some(alice));
+    assert_eq!(applied.withdrawal_amount_sats, 400_000);
+
+    let next_root = applied.post_state.state_root();
+    let mut stmt = sample_statement(
+        prev_root,
+        next_root,
+        spend.residual.as_str().into(),
+        PqsbVaultProfile::SegWitP2wshTagsV1,
+        true,
+    );
+    stmt.state_oracle_checkpoint.checkpoint_height = 118;
+    stmt.expiry_height = 130;
+    // Partial withdrawal: 400,000 sat to Alice + 1 sat event marker + 597,499 sat residual (590,000 backing + 7,499 guardian change) + 2,500 fee = 1,000,000!
+    stmt.payouts = vec![
+        SettlementPayoutOutputV1 {
+            amount_sats: 400_000,
+            script_pubkey: alice.to_vec(),
+        },
+        SettlementPayoutOutputV1 {
+            amount_sats: 1,
+            script_pubkey: [vec![0x6a, 0x61, 0x20], event.to_vec()].concat(),
+        },
+    ];
+    stmt.residual_sats = 597_499;
+    stmt.ordered_payout_vector_hash_v2 = compute_ordered_payout_vector_hash_v2(&stmt.payouts);
+    stmt.funding_set_root = spend.private_signet_funding_root();
+    let raw = spend.unsigned_transaction(&stmt);
+
+    // Valid within freshness window (live tips 118..=124).
+    assert!(book
+        .bind_general_withdrawal(&spend, &stmt, 118, (prev_root, next_root), &raw)
+        .is_ok());
+    assert!(book
+        .bind_general_withdrawal(&spend, &stmt, 120, (prev_root, next_root), &raw)
+        .is_ok());
+    assert!(book
+        .bind_general_withdrawal(&spend, &stmt, 124, (prev_root, next_root), &raw)
+        .is_ok());
+
+    // Stale live tip (125 - 118 = 7 > 6) refused!
+    assert_eq!(
+        book.bind_general_withdrawal(&spend, &stmt, 125, (prev_root, next_root), &raw),
+        Err(WhirSettlementError::StaleOracleCheckpoint {
+            checkpoint_height: 118,
+            current_height: 125,
+            freshness_max_blocks: 6,
+        })
+    );
+
+    // Overpaying withdrawal above burned amount refused!
+    let mut overpay = stmt.clone();
+    overpay.payouts[0].amount_sats = 400_001;
+    overpay.residual_sats = 597_498;
+    overpay.ordered_payout_vector_hash_v2 = compute_ordered_payout_vector_hash_v2(&overpay.payouts);
+    assert_eq!(
+        book.bind_general_withdrawal(
+            &spend,
+            &overpay,
+            118,
+            (prev_root, next_root),
+            &spend.unsigned_transaction(&overpay)
+        ),
+        Err(WhirSettlementError::InvalidReceipt)
+    );
+
+    // Negative block controls: duplicate txid, insufficient balance, fee sink conservation.
+    let mut bad_book = book.clone();
+    assert!(bad_book
+        .apply_general_block(
+            119,
+            [0x33; 32],
+            &[
+                GeneralBlockTx {
+                    txid_display: [0xb0; 32],
+                    op: GeneralSignetTxOp::NonTl,
+                },
+                GeneralBlockTx {
+                    txid_display: [0xb0; 32],
+                    op: GeneralSignetTxOp::NonTl,
+                },
+            ]
+        )
+        .is_err());
+    assert!(bad_book
+        .apply_general_block(
+            119,
+            [0x33; 32],
+            &[
+                GeneralBlockTx {
+                    txid_display: [0xb0; 32],
+                    op: GeneralSignetTxOp::NonTl,
+                },
+                GeneralBlockTx {
+                    txid_display: [0xb1; 32],
+                    op: GeneralSignetTxOp::Send {
+                        sender: alice,
+                        recipient: carol,
+                        amount_sats: 290_001,
+                    },
+                },
+            ]
+        )
+        .is_err());
+
+    // Subsequent block with FeeSink + full burn of Bob's balance removes Bob's row cleanly!
+    let block119 = book
+        .apply_general_block(
+            119,
+            [0x33; 32],
+            &[
+                GeneralBlockTx {
+                    txid_display: [0xc0; 32],
+                    op: GeneralSignetTxOp::NonTl,
+                },
+                GeneralBlockTx {
+                    txid_display: [0xc1; 32],
+                    op: GeneralSignetTxOp::FeeSink {
+                        sender: alice,
+                        amount_sats: 10_000,
+                    },
+                },
+                GeneralBlockTx {
+                    txid_display: [0xc2; 32],
+                    op: GeneralSignetTxOp::Redeem {
+                        holder: bob,
+                        receipt_id,
+                        amount_sats: 300_000,
+                    },
+                },
+            ],
+        )
+        .expect("block 119 fee sink + Bob full redeem");
+    assert_eq!(book.available_for_p2wpkh(&alice), 280_000);
+    assert_eq!(book.available_for_p2wpkh(&bob), 0);
+    assert_eq!(book.book().available_balances().len(), 1);
+    assert_eq!(book.fee_sink(), 10_000);
+    assert_eq!(book.supply(), 290_000);
+    assert_eq!(block119.withdrawal_holder, Some(bob));
+    assert_eq!(block119.withdrawal_amount_sats, 300_000);
+}
+
+#[test]
+fn testnet_multi_depositor_clearing_session_pnl_sweep_and_standard_relay_withdrawal() {
+    use tradelayer_core::whir_state_oracle_settlement::{
+        run_tradelayer_clearing_session, ClearingTradeSpec, CustodyInput, GeneralBlockTx,
+        GeneralSignetTxOp, PrivateSignetGeneralBook, RegtestSpendV2,
+    };
+
+    let vault =
+        PqsbSegwitVaultId::from_witness_script(&build_canonical_p2wsh_tags_witness_script(0x51))
+            .unwrap();
+    let residual =
+        PqsbSegwitVaultId::from_witness_script(&build_canonical_p2wsh_tags_witness_script(0x52))
+            .unwrap();
+    let deposit = CustodyInput {
+        txid: [0x91; 32],
+        vout: 0,
+        sats: 990_000,
+        script_pubkey: vault.p2wsh_script_pubkey(),
+    };
+    let guardian = CustodyInput {
+        txid: [0x91; 32],
+        vout: 2,
+        sats: 10_000,
+        script_pubkey: [0x00, 0x20]
+            .into_iter()
+            .chain([0x92; 32])
+            .collect::<Vec<_>>()
+            .try_into()
+            .unwrap(),
+    };
+    let alice: [u8; 22] = [0x00, 0x14]
+        .into_iter()
+        .chain([0xaa; 20])
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
+    let bob: [u8; 22] = [0x00, 0x14]
+        .into_iter()
+        .chain([0xbb; 20])
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
+    let carol: [u8; 22] = [0x00, 0x14]
+        .into_iter()
+        .chain([0xcc; 20])
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
+
+    // 1. Live simulated 3-depositor TL-BTC UTXO receipts totaling 990,000 sats.
+    let depositors = [(alice, 400_000), (bob, 400_000), (carol, 190_000)];
+    let mut book = PrivateSignetGeneralBook::issue_multi_depositor(
+        deposit.clone(),
+        &depositors,
+        117,
+        [0x11; 32],
+    )
+    .expect("issue 3-depositor TL-BTC receipts");
+    let receipt_id = book.deposit_receipt_id();
+    let prev_root = book.state().state_root();
+    assert_eq!(book.supply(), 990_000);
+    assert_eq!(book.available_for_p2wpkh(&alice), 400_000);
+    assert_eq!(book.available_for_p2wpkh(&bob), 400_000);
+    assert_eq!(book.available_for_p2wpkh(&carol), 190_000);
+
+    // 2. Execute multi-depositor trading, closing & PnL booking on the REAL TradeLayer EconomicState clearing engine!
+    let trades = [
+        ClearingTradeSpec {
+            contract_id: 1,
+            long_holder: alice,
+            short_holder: bob,
+            open_price: 10,
+            close_price: 12,
+            qty_contracts: 1,
+            notional_sats: 100_000,
+        },
+        ClearingTradeSpec {
+            contract_id: 1,
+            long_holder: carol,
+            short_holder: bob,
+            open_price: 12,
+            close_price: 13,
+            qty_contracts: 1,
+            notional_sats: 100_000,
+        },
+    ];
+    let clearing = run_tradelayer_clearing_session(&depositors, &trades)
+        .expect("real EconomicState clearing session");
+    assert_eq!(clearing.total_supply_atoms, 990_000);
+    assert_eq!(clearing.protocol_fee_atoms, 20_000);
+    assert_eq!(clearing.open_positions_after_close, 0);
+    assert_eq!(clearing.locked_margin_after_close, 0);
+    assert_eq!(clearing.unfunded_loss_atoms, 0);
+    assert_eq!(clearing.final_balances[&alice], 595_000);
+    assert_eq!(clearing.final_balances[&carol], 285_000);
+    assert_eq!(clearing.final_balances[&bob], 90_000);
+    assert_eq!(clearing.realized_pnl_by_account[&alice], 195_000);
+    assert_eq!(clearing.realized_pnl_by_account[&carol], 95_000);
+    assert_eq!(clearing.realized_pnl_by_account[&bob], -310_000);
+
+    // 3. Apply clearing settlements + winner Alice's full PnL-sweeping redemption (595,000 > 400k deposit!).
+    let applied = book
+        .apply_general_block(
+            118,
+            [0x22; 32],
+            &[
+                GeneralBlockTx {
+                    txid_display: [0xa0; 32],
+                    op: GeneralSignetTxOp::NonTl,
+                },
+                GeneralBlockTx {
+                    txid_display: [0xa1; 32],
+                    op: GeneralSignetTxOp::ClearingSettle {
+                        contract_id: 1,
+                        long_holder: alice,
+                        short_holder: bob,
+                        open_price: 10,
+                        close_price: 12,
+                        qty_contracts: 1,
+                        notional_sats: 100_000,
+                    },
+                },
+                GeneralBlockTx {
+                    txid_display: [0xa2; 32],
+                    op: GeneralSignetTxOp::ClearingSettle {
+                        contract_id: 1,
+                        long_holder: carol,
+                        short_holder: bob,
+                        open_price: 12,
+                        close_price: 13,
+                        qty_contracts: 1,
+                        notional_sats: 100_000,
+                    },
+                },
+                GeneralBlockTx {
+                    txid_display: [0xa3; 32],
+                    op: GeneralSignetTxOp::Redeem {
+                        holder: alice,
+                        receipt_id,
+                        amount_sats: 595_000,
+                    },
+                },
+            ],
+        )
+        .expect("apply clearing settlements + winner PnL sweep");
+
+    // Exact 1-satoshi parity between EconomicState clearing engine and general book post-sweep!
+    assert_eq!(book.available_for_p2wpkh(&alice), 0);
+    assert_eq!(
+        book.available_for_p2wpkh(&carol),
+        u128::from(clearing.final_balances[&carol])
+    );
+    assert_eq!(
+        book.available_for_p2wpkh(&bob),
+        u128::from(clearing.final_balances[&bob])
+    );
+    assert_eq!(book.fee_sink(), u128::from(clearing.protocol_fee_atoms));
+    assert_eq!(book.supply(), 395_000);
+    let event = applied.redemption_event.expect("winner redemption event");
+    let next_root = book.state().state_root();
+
+    // 4. Bind mempool-standard 209-byte SegWit withdrawal (0-sat OP_RETURN PUSH32 <event> marker).
+    let spend = RegtestSpendV2 {
+        inputs: [deposit, guardian],
+        residual: residual.clone(),
+        checkpoint_block: [0x22; 32],
+        lock_time: 500_000_777,
+    };
+    let mut std_marker = vec![0x6a, 0x20];
+    std_marker.extend_from_slice(&event);
+    let payouts = vec![
+        SettlementPayoutOutputV1 {
+            amount_sats: 595_000,
+            script_pubkey: alice.to_vec(),
+        },
+        SettlementPayoutOutputV1 {
+            amount_sats: 0,
+            script_pubkey: std_marker,
+        },
+    ];
+    let stmt = WhirOracleSettlementStatementV1 {
+        state_oracle_checkpoint: StateOracleCheckpointV1 {
+            oracle_epoch: 1,
+            state_root_prev: prev_root,
+            state_root_next: next_root,
+            oracle_mode: StateOracleMode::MultiAttestorQuorum,
+            oracle_quorum_id: "tl-oracle-quorum-2of3-v1".to_owned(),
+            attestation_root: [0x44; 32],
+            checkpoint_height: 118,
+            freshness_max_blocks: 6,
+            fraud_halted: false,
+        },
+        funding_set_root: spend.private_signet_funding_root(),
+        funding_total_sats: 1_000_000,
+        ordered_payout_vector_hash_v2: compute_ordered_payout_vector_hash_v2(&payouts),
+        payouts,
+        residual_vault_id: residual.as_str().to_owned(),
+        residual_profile: PqsbVaultProfile::SegWitP2wshTagsV1,
+        residual_sats: 402_500,
+        fee_sats: 2_500,
+        expiry_height: 130,
+        timelocked_unwind: true,
+        whir_program_id: "shz/espresso-release-pqgc05/v1".to_owned(),
+        soundness_regime: WhirSoundnessRegime::JohnsonBound,
+    };
+    let raw_unsigned = spend.unsigned_transaction(&stmt);
+    assert_eq!(raw_unsigned.len(), 209);
+    let digest = book
+        .bind_standard_relay_withdrawal(&spend, &stmt, 120, (prev_root, next_root), &raw_unsigned)
+        .expect("valid standard-relay winner PnL sweep withdrawal");
+    assert_ne!(digest, [0; 32]);
+
+    // Refusal control: old non-standard OP_RETURN OP_NOP marker rejected by standard-relay binder!
+    let mut nonstd = stmt.clone();
+    let mut bad_marker = vec![0x6a, 0x61, 0x20];
+    bad_marker.extend_from_slice(&event);
+    nonstd.payouts[1] = SettlementPayoutOutputV1 {
+        amount_sats: 1,
+        script_pubkey: bad_marker,
+    };
+    nonstd.residual_sats = 402_499;
+    nonstd.ordered_payout_vector_hash_v2 = compute_ordered_payout_vector_hash_v2(&nonstd.payouts);
+    assert_eq!(
+        book.bind_standard_relay_withdrawal(
+            &spend,
+            &nonstd,
+            120,
+            (prev_root, next_root),
+            &spend.unsigned_transaction(&nonstd)
+        ),
+        Err(WhirSettlementError::InvalidReceipt)
+    );
+
+    // Refusal control: 0-sat non-OP_RETURN payout still strictly rejected!
+    let mut zero_p2wpkh = stmt.clone();
+    zero_p2wpkh.payouts[0].amount_sats = 0;
+    zero_p2wpkh.residual_sats = 997_500;
+    zero_p2wpkh.ordered_payout_vector_hash_v2 =
+        compute_ordered_payout_vector_hash_v2(&zero_p2wpkh.payouts);
+    assert!(matches!(
+        zero_p2wpkh.validate(120, Some(prev_root), Some(next_root)),
+        Err(WhirSettlementError::InvalidPayoutOutput { index: 0, .. })
+    ));
+}

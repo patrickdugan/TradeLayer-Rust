@@ -568,9 +568,17 @@ class OtsSpendLedger:
             self._save({"schema": self.SCHEMA, "vaults": {}, "outpoints": {}})
 
     def _load(self) -> Dict[str, Any]:
-        with open(self.path, "r", encoding="utf-8") as handle:
-            data = json.load(handle)
-        if data.get("schema") != self.SCHEMA:
+        try:
+            with open(self.path, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+            raise VaultError(f"corrupt or unreadable OTS ledger in {self.path}") from exc
+        if (
+            not isinstance(data, dict)
+            or data.get("schema") != self.SCHEMA
+            or not isinstance(data.get("vaults"), dict)
+            or not isinstance(data.get("outpoints"), dict)
+        ):
             raise VaultError(f"invalid OTS ledger schema in {self.path}")
         return data
 
@@ -649,25 +657,41 @@ class OtsSpendLedger:
         data = self._load()
         existing_v = data["vaults"].get(vault_id)
         existing_o = data["outpoints"].get(outpoint)
-        existing = existing_v or existing_o
+        if existing_v is not None and existing_o is not None and existing_v != existing_o:
+            raise OtsViolationError(
+                f"relay OTS anti-leak refusal: inconsistent vault/outpoint ledger records for {vault_id} / {outpoint}"
+            )
+        existing = existing_v if existing_v is not None else existing_o
         if existing is not None:
-            if existing.get("txid") is not None and existing["txid"] != txid:
+            if existing.get("vault_id") != vault_id:
+                raise OtsViolationError(
+                    f"relay OTS anti-leak refusal: outpoint {outpoint} already bound to vault {existing.get('vault_id')}, "
+                    f"refusing {vault_id}"
+                )
+            if existing.get("outpoint") != outpoint:
+                raise OtsViolationError(
+                    f"relay OTS anti-leak refusal: vault {vault_id} already bound to outpoint {existing.get('outpoint')}, "
+                    f"refusing {outpoint}"
+                )
+            if (
+                existing.get("status") not in ("SIGNED", "SUBMITTED")
+                or not existing.get("txid")
+                or not existing.get("raw_tx_sha256")
+            ):
+                raise OtsViolationError(
+                    f"relay OTS anti-leak refusal: vault {vault_id} is in incomplete state {existing.get('status')!r}; "
+                    "refusing relay promotion of uncompleted reservation"
+                )
+            if existing["txid"] != txid:
                 raise OtsViolationError(
                     f"relay OTS anti-leak refusal: vault {vault_id} already bound to txid {existing['txid']}, "
                     f"refusing conflicting txid {txid}"
                 )
-            if existing.get("raw_tx_sha256") is not None and existing["raw_tx_sha256"] != raw_tx_sha256:
+            if existing["raw_tx_sha256"] != raw_tx_sha256:
                 raise OtsViolationError(
                     f"relay OTS anti-leak refusal: vault {vault_id} raw tx digest conflict (possible RBF/mutation)"
                 )
-            if existing["outpoint"] != outpoint:
-                raise OtsViolationError(
-                    f"relay OTS anti-leak refusal: vault {vault_id} already bound to outpoint {existing['outpoint']}, "
-                    f"refusing {outpoint}"
-                )
             existing["status"] = "SUBMITTED"
-            existing["txid"] = txid
-            existing["raw_tx_sha256"] = raw_tx_sha256
             existing["relay_channel"] = relay_channel
             existing["submitted_at_unix"] = int(time.time())
             data["vaults"][vault_id] = existing

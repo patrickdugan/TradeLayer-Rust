@@ -145,8 +145,7 @@ impl CustodyMode {
     }
 }
 
-/// Fail-closed guardrail rejecting bare Legacy PQSB on any timelocked UTXORef / DLC unwind,
-/// CET, or challenge-window leg (prevents non-standard miner lag asymmetry).
+/// Fail-closed guardrail rejecting bare Legacy PQSB on any timelocked settlement, or challenge-window leg (prevents non-standard miner lag asymmetry).
 pub fn validate_unwind_destination_profile(
     profile: PqsbVaultProfile,
     timelocked_unwind: bool,
@@ -683,6 +682,161 @@ impl PqsbChannelBook {
         self.verify_conservation()
     }
 
+    /// Full redemption of a single-deposit test receipt. Only the receipt
+    /// state machine can call this, on its own isolated accounting book.
+    pub(crate) fn redeem_full_receipt(
+        &mut self,
+        holder: &AccountId,
+        property: PropertyId,
+        atoms: u128,
+    ) -> Result<(), RolloverError> {
+        if atoms == 0
+            || self.available_atoms(holder, property) != atoms
+            || self.total_supply.get(&property) != Some(&atoms)
+        {
+            return Err(RolloverError::UnauthorizedWithdrawal(
+                holder.as_str().to_owned(),
+            ));
+        }
+        let mut staged = self.clone();
+        staged.available.remove(&(holder.clone(), property));
+        staged.total_supply.remove(&property);
+        staged.verify_conservation()?;
+        *self = staged;
+        Ok(())
+    }
+
+    /// Multi-holder available balance transfer (`from -> to`) preserving total supply.
+    pub(crate) fn transfer_available(
+        &mut self,
+        from: &AccountId,
+        to: &AccountId,
+        property: PropertyId,
+        atoms: u128,
+    ) -> Result<(), RolloverError> {
+        if atoms == 0 {
+            return Err(RolloverError::ZeroAmount);
+        }
+        if from == to {
+            return Err(RolloverError::DestinationEqualsSource(
+                from.as_str().to_owned(),
+            ));
+        }
+        let sender_bal = self.available_atoms(from, property);
+        if sender_bal < atoms {
+            return Err(RolloverError::InsufficientBalance {
+                account: from.as_str().to_owned(),
+                property_id: property.get(),
+                available: sender_bal,
+                requested: atoms,
+            });
+        }
+        let recv_next = self
+            .available_atoms(to, property)
+            .checked_add(atoms)
+            .ok_or(RolloverError::ArithmeticOverflow)?;
+        let mut staged = self.clone();
+        let sender_next = sender_bal - atoms;
+        if sender_next == 0 {
+            staged.available.remove(&(from.clone(), property));
+        } else {
+            staged
+                .available
+                .insert((from.clone(), property), sender_next);
+        }
+        staged.available.insert((to.clone(), property), recv_next);
+        staged.verify_conservation()?;
+        *self = staged;
+        Ok(())
+    }
+
+    /// Partial or full redemption of available receipt atoms in a multi-holder book.
+    /// Removes the holder's row only when their remaining balance reaches zero and
+    /// removes the property's supply row only when global supply reaches zero.
+    pub(crate) fn redeem_receipt_atoms(
+        &mut self,
+        holder: &AccountId,
+        property: PropertyId,
+        atoms: u128,
+    ) -> Result<(), RolloverError> {
+        if atoms == 0 {
+            return Err(RolloverError::ZeroAmount);
+        }
+        let holder_bal = self.available_atoms(holder, property);
+        if holder_bal < atoms {
+            return Err(RolloverError::InsufficientBalance {
+                account: holder.as_str().to_owned(),
+                property_id: property.get(),
+                available: holder_bal,
+                requested: atoms,
+            });
+        }
+        let supply = self.total_supply.get(&property).copied().unwrap_or(0);
+        if supply < atoms {
+            return Err(RolloverError::GlobalConservationMismatch {
+                property_id: property.get(),
+                expected: supply,
+                actual: atoms,
+            });
+        }
+        let mut staged = self.clone();
+        let holder_next = holder_bal - atoms;
+        if holder_next == 0 {
+            staged.available.remove(&(holder.clone(), property));
+        } else {
+            staged
+                .available
+                .insert((holder.clone(), property), holder_next);
+        }
+        let supply_next = supply - atoms;
+        if supply_next == 0 {
+            staged.total_supply.remove(&property);
+        } else {
+            staged.total_supply.insert(property, supply_next);
+        }
+        staged.verify_conservation()?;
+        *self = staged;
+        Ok(())
+    }
+
+    /// Moves available atoms from `from` into the property's fee sink, preserving supply.
+    pub(crate) fn allocate_fee_sink(
+        &mut self,
+        from: &AccountId,
+        property: PropertyId,
+        atoms: u128,
+    ) -> Result<(), RolloverError> {
+        if atoms == 0 {
+            return Err(RolloverError::ZeroAmount);
+        }
+        let sender_bal = self.available_atoms(from, property);
+        if sender_bal < atoms {
+            return Err(RolloverError::InsufficientBalance {
+                account: from.as_str().to_owned(),
+                property_id: property.get(),
+                available: sender_bal,
+                requested: atoms,
+            });
+        }
+        let sink_next = self
+            .fee_sink_atoms(property)
+            .checked_add(atoms)
+            .ok_or(RolloverError::ArithmeticOverflow)?;
+        let mut staged = self.clone();
+        let sender_next = sender_bal - atoms;
+        if sender_next == 0 {
+            staged.available.remove(&(from.clone(), property));
+        } else {
+            staged
+                .available
+                .insert((from.clone(), property), sender_next);
+        }
+        staged.fee_sinks.insert(property, sink_next);
+        staged.verify_conservation()?;
+        *self = staged;
+        Ok(())
+    }
+
     pub fn available_atoms(&self, account: &AccountId, property_id: PropertyId) -> u128 {
         self.available
             .get(&(account.clone(), property_id))
@@ -702,7 +856,7 @@ impl PqsbChannelBook {
         self.spent_pqsb_vaults.contains(vault_id)
     }
 
-    /// Fail-closed guardrail enforcing that any timelocked UTXORef / DLC unwind, CET,
+    /// Fail-closed guardrail enforcing that any timelocked settlement,
     /// or challenge-window destination uses a mempool-standard PQSB profile (`SegWitP2wshTagsV1`).
     pub fn validate_unwind_destination(
         &self,

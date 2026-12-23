@@ -1,0 +1,237 @@
+{
+  "schema": "tl-espresso-whir-defensive-regtest-audit-v1",
+  "network": "regtest",
+  "evidence_scope": {
+    "chain": "isolated-disposable-regtest",
+    "public_testnet4_executed": false,
+    "private_signet_executed": false,
+    "live_funds_used": false,
+    "dlc_or_adaptor_signatures_used": false,
+    "custody_model": "offchain-proof-gated-signer-quorum",
+    "bitcoin_l1_script_enforced_proof_verification": false
+  },
+  "qualification": {
+    "fullReferenceParity": false,
+    "transitionProofComplete": false,
+    "ConsensusReady": false,
+    "custody_authorized": false,
+    "bitvm3_onchain_verified": false,
+    "mainnet_funded_verdict_binding": false,
+    "production_qualified": false,
+    "public_testnet4_qualified": false,
+    "bitcoin_enforced_proof_verification": false,
+    "full_economic_transition_proved": false
+  },
+  "defensive_controls": {
+    "oracle_1of3_insufficient": {
+      "refusals": {
+        "guardian0": "missing quorum",
+        "guardian1": "missing quorum",
+        "pqsb": "missing quorum"
+      },
+      "releases": 0,
+      "journals_unchanged": true,
+      "journals_sha256": "db26228f8a42df4b1dfe495490444339ad6175ede7da6651261f4813f59bcdb9"
+    },
+    "oracle_duplicate_vote": {
+      "refusals": {
+        "guardian0": "invalid oracle member",
+        "guardian1": "invalid oracle member",
+        "pqsb": "invalid oracle member"
+      },
+      "releases": 0,
+      "journals_unchanged": true,
+      "journals_sha256": "db26228f8a42df4b1dfe495490444339ad6175ede7da6651261f4813f59bcdb9"
+    },
+    "oracle_forged_sig": {
+      "refusals": {
+        "guardian0": "unauthenticated checkpoint",
+        "guardian1": "unauthenticated checkpoint",
+        "pqsb": "unauthenticated checkpoint"
+      },
+      "releases": 0,
+      "journals_unchanged": true,
+      "journals_sha256": "db26228f8a42df4b1dfe495490444339ad6175ede7da6651261f4813f59bcdb9"
+    },
+    "oracle_fraud_halted": {
+      "refusals": {
+        "guardian0": "halted or invalid profile",
+        "guardian1": "halted or invalid profile",
+        "pqsb": "halted or invalid profile"
+      },
+      "releases": 0,
+      "journals_unchanged": true,
+      "journals_sha256": "db26228f8a42df4b1dfe495490444339ad6175ede7da6651261f4813f59bcdb9"
+    },
+    "whir_corrupt_envelope": {
+      "refusals": {
+        "guardian0": "WHIR exit 3",
+        "guardian1": "WHIR exit 3",
+        "pqsb": "WHIR exit 3"
+      },
+      "releases": 0,
+      "journals_unchanged": true,
+      "journals_sha256": "db26228f8a42df4b1dfe495490444339ad6175ede7da6651261f4813f59bcdb9"
+    },
+    "tx_mutated_payout_amount": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "releases": 0,
+      "journals_unchanged": true,
+      "journals_sha256": "db26228f8a42df4b1dfe495490444339ad6175ede7da6651261f4813f59bcdb9"
+    },
+    "tx_reordered_payouts": {
+      "refusals": {
+        "guardian0": "TransactionMismatch",
+        "guardian1": "TransactionMismatch",
+        "pqsb": "TransactionMismatch"
+      },
+      "releases": 0,
+      "journals_unchanged": true,
+      "journals_sha256": "db26228f8a42df4b1dfe495490444339ad6175ede7da6651261f4813f59bcdb9"
+    },
+    "reorg_rival_block_same_height": {
+      "refusals": {
+        "guardian0": "checkpoint off active chain",
+        "guardian1": "checkpoint off active chain",
+        "pqsb": "checkpoint off active chain"
+      },
+      "releases": 0,
+      "journals_unchanged": true,
+      "journals_sha256": "db26228f8a42df4b1dfe495490444339ad6175ede7da6651261f4813f59bcdb9"
+    },
+    "journal_concurrent_lock_contention": {
+      "refusals": {
+        "guardian0": "journal locked",
+        "guardian1": "aborted",
+        "pqsb": "aborted"
+      },
+      "releases": 0,
+      "journals_unchanged": true
+    },
+    "journal_truncated_zero_bytes": {
+      "refusals": {
+        "guardian0": "corrupt disclosure journal",
+        "guardian1": "aborted",
+        "pqsb": "aborted"
+      },
+      "releases": 0,
+      "zero_bytes_preserved": true
+    },
+    "journal_corrupt_bytes": {
+      "refusals": {
+        "guardian0": "corrupt disclosure journal",
+        "guardian1": "aborted",
+        "pqsb": "aborted"
+      },
+      "releases": 0,
+      "corrupt_bytes_preserved": true
+    },
+    "journal_unregistered_domain": {
+      "refusals": {
+        "guardian0": "unregistered vault",
+        "guardian1": "aborted",
+        "pqsb": "aborted"
+      },
+      "releases": 0
+    },
+    "journal_missing_file": {
+      "refusals": {
+        "guardian0": "missing disclosure journal",
+        "guardian1": "aborted",
+        "pqsb": "aborted"
+      },
+      "releases": 0,
+      "file_not_created": true
+    },
+    "ots_corrupt_json": {
+      "refusals": {
+        "guardian0": "aborted",
+        "guardian1": "aborted",
+        "pqsb": "VaultError"
+      },
+      "releases": 0
+    },
+    "guardian_high_s_malleation": {
+      "pqsb_refusal": "non-canonical High-S signature",
+      "pqsb_releases": 0,
+      "pqsb_journals_unchanged": true,
+      "noncanonical_der_refusal": "non-canonical DER signature",
+      "core_testmempoolaccept_allowed": false,
+      "core_reject_reason": "mempool-script-verify-flag-failed (Non-canonical signature: S value is unnecessarily high)"
+    },
+    "post_reserve_mid_solve_crash": {
+      "crash_error": "Locked",
+      "crash_releases": 0,
+      "sqlite_state_after_crash": "RESERVED",
+      "ots_state_after_crash": "RESERVED_BEFORE_SOLVE",
+      "relay_promotion_refused": true,
+      "relay_promotion_reason": true,
+      "retry_after_recovery_refused": "already reserved"
+    },
+    "post_sign_replay_refused": {
+      "refusals": {
+        "guardian0": "already reserved",
+        "guardian1": "already reserved",
+        "pqsb": "already reserved"
+      },
+      "releases": 0,
+      "journals_unchanged": true
+    },
+    "reorg_stickiness_and_quarantine": {
+      "post_reorg_state": "RESERVED",
+      "conflicting_reserve_refused": true,
+      "mutated_confirm_triggered_quarantine": true,
+      "controller_quarantine_refusal": "quarantined vault"
+    },
+    "bip113_mediantime_vs_tip_time": {
+      "controller_refusal_when_mtp_le_locktime_lt_tip_time": "non-final locktime (BIP-113 MTP)",
+      "controller_releases": 0,
+      "controller_journals_unchanged": true,
+      "core_live_tx_locktime": 1700000500,
+      "core_blocked_height": 118,
+      "core_blocked_tip_time": 1700001200,
+      "core_blocked_mediantime": 1700000020,
+      "locktime_less_than_tip_time": true,
+      "locktime_less_than_mediantime": false,
+      "verify_locktime_finality_refusal": "non-final locktime (BIP-113 MTP)",
+      "core_testmempoolaccept_at_blocked_height_allowed": false,
+      "core_reject_reason_at_blocked_height": "non-final",
+      "core_advanced_height": 123,
+      "core_advanced_mediantime": 1700001200,
+      "core_testmempoolaccept_at_advanced_height_allowed": true,
+      "core_mined_txid": "8ca783b40563d60f3db54a855d98e4881e43798ffdb6e4a81d1c7d8000e2ce5b",
+      "core_mined_block": "0e8a6aa6a257e66953d9dfa16999fbff9e857c8615465ebba9191b95a88966b7"
+    }
+  },
+  "bitcoind": "/Satoshi:31.1.0/",
+  "genesis_hash": "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206",
+  "networkactive": false,
+  "connections": 0,
+  "acceptnonstdtxn": 0,
+  "whir_proof": {
+    "relation_id": "shz/espresso-release-pqgc05/v1",
+    "profile_id": "r1_f6_4_p16",
+    "vk_sha256": "ee146cd80b0ec03b78ecbcbb0c86dfcfcb524f65507dbc104b7f5a4e5d9eb39a",
+    "record_sha256": "f0c3d96b773e4932cfb0a0f166f9ce51b4e917f110362f8c7d2b1f0e7981e377",
+    "envelope_sha256": "41c0c628f5a1dfd9eaaf3c03546d5826d93775e9a176e1526789c7463d67b0bb",
+    "backend": "cpu",
+    "strict_interactive_passed": true,
+    "parser_negatives_rejected": 16,
+    "search_tries": 25
+  },
+  "primary_settlement": {
+    "txid": "2eb9de20ca93be43b9274a87c812e9193310b4b4f82f39ab69df059482fac1db",
+    "wtxid": "c74083817ee4c391f4cf17c8ecd76b7000104bd4d44643e38bdb83b8c8202194",
+    "block": "26286f522750fd7302be8b9548bc3743f35b7b9dbb9221ac5a640c2f95d61864",
+    "height": 119,
+    "vsize": 1363,
+    "signed_sha256": "8f2bea0cab29b5d02a9d783469b8cfbc3976726efba9bbe92ded4b78aee6a4e1",
+    "testmempoolaccept_allowed": true
+  },
+  "status": "PASS",
+  "defensive_control_count": 19
+}

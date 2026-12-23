@@ -1,5 +1,7 @@
 # TradeLayer-Rust PQSB-Legacy Custody & Bilateral Channel Rollover Specification
 
+> Historical research. See the [current regtest custody path](ESPRESSOVM_WHIR_ORACLE_CUSTODY_EVAL.md) for signing requirements.
+
 **Version:** 1.0  
 **Canonical Reference Implementation:** `TradeLayer-Rust` (`src/pqsb_vault.rs`, `src/pqsb_channel_rollover.rs`, `src/node_ingest.rs`, `src/service_view.rs`)  
 **Companion Wallet & Bridge:** `LayerWallet` (`TL-Web`), Espresso `PQSB` (`EspressoSystems/PQSB` bare Legacy four-component solver, treated as an upstream black-box signer).

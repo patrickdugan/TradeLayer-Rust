@@ -46,13 +46,12 @@ if str(BRIDGE_DIR) not in sys.path:
     sys.path.insert(0, str(BRIDGE_DIR))
 
 from hardened_vault import N_MIN_V2, OtsViolationError  # noqa: E402
+from legacy_rollover_fixture import HdPqsbVaultQueue, _import_qsb2
 from pqsb_bridge import (  # noqa: E402
     DirectMinerRelay,
     DirectMinerRelayError,
-    HdPqsbVaultQueue,
     P2A_DEFAULT_SATS,
     P2A_SCRIPT_PUBKEY,
-    _import_qsb2,
     encode_channel_rollover_payload,
     encode_positional_commit_payload,
     encode_positional_withdrawal_payload,

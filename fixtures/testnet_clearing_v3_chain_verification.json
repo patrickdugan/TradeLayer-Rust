@@ -1,0 +1,31 @@
+{
+  "status": "PASS",
+  "mode": "testnet_clearing_v3",
+  "chain": "signet",
+  "signet_challenge": "51",
+  "peers": 0,
+  "networkactive": false,
+  "wallet_enabled": false,
+  "verifychain_level": 4,
+  "mempool_standard_relay": true,
+  "tip": 121,
+  "deposit_receipt_id": "d2c25e49c875b35d224bcae32531773ad681b01f3c505cf4b1ca7fac73b85c12",
+  "redemption_event_v2": "71e5d6bfbb4bd2ba81b5346d5e9cf92862716432c1bbf27d3dbc3b5a75f14548",
+  "paid_sats": 595000,
+  "marker_sats": 0,
+  "fee_sink_atoms": 20000,
+  "remaining_supply_atoms": 395000,
+  "residual_vault_sats": 402500,
+  "unsigned_sha256": "a9ecbeb7bf928c9f82c0931cbc574a1785be1d2b0bed715c517bedbd148064cf",
+  "v3_proofs_checked": [
+    "chain_freshness",
+    "clearing_inclusion",
+    "clearing_settlement",
+    "oracle_bot",
+    "oracle_top"
+  ],
+  "txid": "df195b35cd97b387978b282b76eb1a9faac1f49df58fc1bee52eae6d13e26e26",
+  "block": "0000001bc71d09afa925434b43c8d5edc83932256322f2b94be5db2ab74d8a60",
+  "signed_sha256": "f10e4aadf8c9ca51adcc4596243e9cc8471f5a0765027bd462b6f691c70e0293",
+  "production_qualified": false
+}
