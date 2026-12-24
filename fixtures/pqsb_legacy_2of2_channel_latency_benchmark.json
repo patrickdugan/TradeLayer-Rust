@@ -1,0 +1,139 @@
+{
+  "schema": "tl-pqsb-legacy-2of2-channel-latency-benchmark/v1",
+  "benchmarkDateUtc": "2026-12-24",
+  "qualificationBoundaries": {
+    "productionQualified": false,
+    "bitcoinCoreDefaultMempoolStandard": false,
+    "requiresDirectToMinerRelay": true,
+    "libbitcoinconsensusVerifiedAllPreTaproot": true
+  },
+  "hardwareMeasured": {
+    "cpu": "AMD Ryzen AI 9 365 (10 cores / 20 logical threads, Zen 5, AVX-512 16-lane + SHA-NI)",
+    "gpuVramUsedMiB": 0,
+    "solverBuild": "EspressoSystems/PQSB search_shani_cpu (g++ 13.3.0 -O2 -DQSB_X86_SHA -msha -msse4.1 -pthread; plus SUB_POST_MAX=8192 build for 20 KB 2-output tests)",
+    "consensusVerifier": "libbitcoinconsensus (VERIFY_ALL_PRE_TAPROOT)"
+  },
+  "architecturesEvaluated": {
+    "baseline_1of1": {
+      "label": "Single-Key Espresso Legacy (legacy_four)",
+      "utxoCount": 1,
+      "scriptBytes": 9987,
+      "countedOps": 199,
+      "maxOpsLimit": 201,
+      "sighash": "SIGHASH_ALL (0x01)"
+    },
+    "archA_1utxo_2of2_split": {
+      "label": "1-UTXO Single-Script 2-of-2 Split-Component Bare Legacy (OP_2 <A> <B> OP_2 OP_CHECKMULTISIGVERIFY + 2+2 PQSB split)",
+      "utxoCount": 1,
+      "scriptBytes": 9992,
+      "countedOps": 201,
+      "maxOpsLimit": 201,
+      "listEntriesK": 205,
+      "scriptSigItems": 59,
+      "sighash": "SIGHASH_ALL (0x01)",
+      "mode7CounterField": "nLockTime (absorbs 10 KB output into SHA-256 midstate once -> 1 block/try)",
+      "thirdPartyClassicalBitsL124": 124.0,
+      "counterpartyUnilateralClassicalBitsL124": 62.0,
+      "counterpartyUnilateralGroverBitsL124": 31.0,
+      "rolloverTxBytes10KB": 11842,
+      "consensusVerified": true,
+      "tamperMinus1SatRejected": true
+    },
+    "archB_2input_parallel_0x81": {
+      "label": "2-Input Full-Strength Parallel 2-of-2 (0x81 SIGHASH_ALL|ANYONECANPAY PQSB + 0x01 SIGHASH_ALL ECDSA cosig)",
+      "utxoCount": 2,
+      "scriptBytesEach": 9987,
+      "countedOpsEach": 199,
+      "sighashPqsb": "SIGHASH_ALL | SIGHASH_ANYONECANPAY (0x81)",
+      "sighashCosig": "SIGHASH_ALL (0x01)",
+      "mode7CounterField": "independent per-input nSequence (MUST precede outputs -> 48x-98x penalty on 10KB/20KB rollover outputs)",
+      "thirdPartyClassicalBitsL124": 248.0,
+      "counterpartyUnilateralClassicalBitsL124": 124.0,
+      "counterpartyUnilateralGroverBitsL124": 62.0,
+      "exitTxBytes34B": 3465,
+      "rolloverTxBytes20KB": 23491,
+      "consensusVerifiedBothInputs": true,
+      "crossInputSequenceTamperRejected": true
+    },
+    "archC1_2input_naive_strict_all": {
+      "label": "2-Input Naive Strict SIGHASH_ALL (0x01) L124 + L124",
+      "feasible": false,
+      "expectedNonceTriesLog2": 58.1,
+      "reason": "Coupled nSequence/nLockTime hashes both inputs; simultaneous Comp 0 hit probability is p_0^2 (~2^-55.14)"
+    },
+    "archC2_2input_asymmetric_strict_all": {
+      "label": "2-Input Asymmetric Strict SIGHASH_ALL (0x01): Party A 4-comp L124 (nLockTime) + Party B 3-subset-only lock (no Comp 0)",
+      "utxoCount": 2,
+      "partyBScriptBytes": 9952,
+      "partyBCountedOps": 182,
+      "partyBClassicalBitsD56": 93.0,
+      "partyBSingleNoncePassProbD56": 0.574,
+      "partyBClassicalBitsD55_56_56": 101.0,
+      "partyBSingleNoncePassProbD55_56_56": 0.005,
+      "rolloverTxBytes20KB": 23264,
+      "consensusVerifiedBothInputs": true
+    }
+  },
+  "measuredRatesCpu20T": {
+    "mode7_nLockTime_34B_M_per_s": 82.85,
+    "mode7_nLockTime_10KB_M_per_s": 75.40,
+    "mode7_nLockTime_20KB_M_per_s": 75.40,
+    "mode7_nSequence_SHA_NI_34B_2blk_M_per_s": 45.34,
+    "mode7_nSequence_SHA_NI_10KB_158blk_M_per_s": 0.886,
+    "mode7_nSequence_SHA_NI_20KB_314blk_M_per_s": 0.4225,
+    "mode8_34B_post11blk_C1_C2_C3_M_per_s": [12.34, 11.65, 11.04],
+    "mode8_10KB_post168blk_C1_C2_C3_M_per_s": [2.76, 2.80, 2.65],
+    "mode8_20KB_post323blk_C1_C2_C3_M_per_s": [1.56, 1.42, 1.54],
+    "segwit_p2wsh_tags_L80_mode4_M_per_s": 94.52,
+    "threadScaling10KB": {
+      "1T": { "mode7_M_per_s": 15.53, "mode8_M_per_s": 0.40 },
+      "4T": { "mode7_M_per_s": 45.96, "mode8_M_per_s": 1.33 },
+      "8T": { "mode7_M_per_s": 59.92, "mode8_M_per_s": 2.04 },
+      "20T": { "mode7_M_per_s": 76.26, "mode8_M_per_s": 2.69 }
+    }
+  },
+  "measuredEndToEndSpendsCpu20T": {
+    "baseline_1of1_L124_34B": {
+      "nTrials": 3, "trialsSec": [32.90, 8.56, 45.27], "medianSec": 32.90, "meanSec": 28.91, "txBytes": 1759, "allConsensusOk": true
+    },
+    "archA_2of2_L92_34B": {
+      "nTrials": 5, "trialsSec": [0.16, 0.18, 0.20, 0.21, 0.16], "medianSec": 0.18, "meanSec": 0.18, "meanAliceSec": 0.12, "meanBobSec": 0.07, "meanRtts": 1.0, "txBytes": 1837, "allConsensusOk": true
+    },
+    "archA_2of2_L100_34B": {
+      "nTrials": 5, "trialsSec": [1.02, 1.56, 2.06, 1.03, 1.47], "medianSec": 1.47, "meanSec": 1.43, "meanAliceSec": 1.36, "meanBobSec": 0.07, "meanRtts": 1.0, "txBytes": 1838, "allConsensusOk": true
+    },
+    "archA_2of2_L124_34B": {
+      "nTrials": 3, "trialsSec": [17.64, 8.39, 31.64], "medianSec": 17.64, "meanSec": 19.22, "meanAliceSec": 9.16, "meanBobSec": 10.07, "meanRtts": 1.67, "txBytes": 1833, "allConsensusOk": true
+    },
+    "archA_2of2_L92_10KB_rollover": {
+      "nTrials": 5, "trialsSec": [0.50, 0.58, 0.44, 0.35, 0.67], "medianSec": 0.50, "meanSec": 0.51, "meanAliceSec": 0.21, "meanBobSec": 0.29, "meanRtts": 1.0, "txBytes": 11847, "allConsensusOk": true
+    },
+    "archA_2of2_L100_10KB_rollover": {
+      "nTrials": 5, "trialsSec": [1.68, 1.16, 1.12, 2.00, 0.80], "medianSec": 1.16, "meanSec": 1.35, "meanAliceSec": 1.05, "meanBobSec": 0.30, "meanRtts": 1.0, "txBytes": 11847, "allConsensusOk": true
+    },
+    "archA_2of2_L108_10KB_rollover": {
+      "nTrials": 3, "trialsSec": [40.09, 47.97, 5.33], "medianSec": 40.09, "meanSec": 31.13, "meanAliceSec": 30.82, "meanBobSec": 0.30, "meanRtts": 1.0, "txBytes": 11846, "allConsensusOk": true
+    },
+    "archA_2of2_L124_10KB_rollover": {
+      "nTrials": 2, "trialsSec": [85.81, 76.06], "medianSec": 80.94, "meanSec": 80.94, "meanAliceSec": 36.45, "meanBobSec": 44.50, "meanRtts": 2.0, "txBytes": 11842, "allConsensusOk": true
+    },
+    "archB_2of2_parallel_L92_34B": {
+      "nTrials": 5, "parallelWallTrialsSec": [0.211, 0.213, 0.206, 0.183, 0.236], "medianSec": 0.211, "meanSec": 0.210, "txBytes": 3477, "allConsensusOk": true
+    },
+    "archB_2of2_parallel_L100_34B": {
+      "nTrials": 5, "parallelWallTrialsSec": [1.524, 1.176, 0.773, 0.606, 2.764], "medianSec": 1.176, "meanSec": 1.369, "txBytes": 3474, "allConsensusOk": true
+    },
+    "archB_2of2_parallel_L124_34B": {
+      "nTrials": 2, "parallelWallTrialsSec": [12.559, 20.038], "medianSec": 16.299, "meanSec": 16.299, "aliceTrialsSec": [11.923, 8.838], "bobTrialsSec": [12.559, 20.038], "txBytes": 3463, "allConsensusOk": true
+    }
+  },
+  "analyticalExpectedLatencyByLevel": [
+    { "level": 92,  "expectedTriesLog2": 19.80, "archACounterpartyBits": [46.0, 46.0], "cpu20T_34B_sec": 0.06,     "cpu20T_archA2_10KB_sec": 0.24,     "cpu20T_archB2_20KB_1p_sec": 1.1,       "rtx5090_kernel_34B_sec": 0.002,  "rtx5090_kernel_archA2_10KB_sec": 0.004,   "rtx5090_kernel_archB2_20KB_1p_sec": 0.01 },
+    { "level": 100, "expectedTriesLog2": 26.11, "archACounterpartyBits": [54.0, 46.0], "cpu20T_34B_sec": 0.92,     "cpu20T_archA2_10KB_sec": 1.18,     "cpu20T_archB2_20KB_1p_sec": 170.5,     "rtx5090_kernel_34B_sec": 0.02,   "rtx5090_kernel_archA2_10KB_sec": 0.02,    "rtx5090_kernel_archB2_20KB_1p_sec": 1.62 },
+    { "level": 108, "expectedTriesLog2": 27.26, "archACounterpartyBits": [62.0, 46.0], "cpu20T_34B_sec": 5.99,     "cpu20T_archA2_10KB_sec": 22.61,    "cpu20T_archB2_20KB_1p_sec": 278.3,     "rtx5090_kernel_34B_sec": 0.12,   "rtx5090_kernel_archA2_10KB_sec": 0.45,    "rtx5090_kernel_archB2_20KB_1p_sec": 3.07 },
+    { "level": 116, "expectedTriesLog2": 28.06, "archACounterpartyBits": [62.0, 54.0], "cpu20T_34B_sec": 13.07,    "cpu20T_archA2_10KB_sec": 51.13,    "cpu20T_archB2_20KB_1p_sec": 431.9,     "rtx5090_kernel_34B_sec": 0.26,   "rtx5090_kernel_archA2_10KB_sec": 1.05,    "rtx5090_kernel_archB2_20KB_1p_sec": 5.06 },
+    { "level": 124, "expectedTriesLog2": 28.74, "archACounterpartyBits": [62.0, 62.0], "cpu20T_34B_sec": 23.11,    "cpu20T_archA2_10KB_sec": 91.55,    "cpu20T_archB2_20KB_1p_sec": 646.7,     "rtx5090_kernel_34B_sec": 0.45,   "rtx5090_kernel_archA2_10KB_sec": 1.88,    "rtx5090_kernel_archB2_20KB_1p_sec": 7.86 },
+    { "level": 132, "expectedTriesLog2": 35.27, "archACounterpartyBits": [70.0, 62.0], "cpu20T_34B_sec": 530.84,   "cpu20T_archA2_10KB_sec": 696.26,   "cpu20T_archB2_20KB_1p_sec": 97464.9,   "rtx5090_kernel_34B_sec": 10.16,  "rtx5090_kernel_archA2_10KB_sec": 12.58,   "rtx5090_kernel_archB2_20KB_1p_sec": 928.31 },
+    { "level": 140, "expectedTriesLog2": 41.35, "archACounterpartyBits": [62.0, 78.0], "cpu20T_34B_sec": 46778.65, "cpu20T_archA2_10KB_sec": 99667.73, "cpu20T_archB2_20KB_1p_sec": 6310501.6, "rtx5090_kernel_34B_sec": 904.50, "rtx5090_kernel_archA2_10KB_sec": 1961.46, "rtx5090_kernel_archB2_20KB_1p_sec": 61160.06 }
+  ]
+}
