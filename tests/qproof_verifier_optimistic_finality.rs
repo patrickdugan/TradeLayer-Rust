@@ -358,7 +358,11 @@ fn assurance_kind_distinguishes_actual_vs_mock_vs_receipt_replay_and_inventory()
         .collect();
     assert_eq!(
         authorized,
-        vec!["zk_qproof_channel_v1", "zk_whir_channel_v1"]
+        vec![
+            "zk_qproof_channel_v1",
+            "zk_whir_channel_v1",
+            "zk_whir_channel_batch_v1"
+        ]
     );
 
     // Engine initializes cleanly and rejects unknown transition finalization cleanly.

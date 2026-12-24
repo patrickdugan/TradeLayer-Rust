@@ -25,10 +25,14 @@ use tradelayer_core::zk_verify::{
     ZkRejectReason, ZkSystem, ZkVerifier, ZkVerifyPayload, ZK_REASON_VERIFIED, ZK_TX_TYPE,
 };
 use tradelayer_core::zk_whir_channel::{
-    check_whir_channel_key, compute_whir_auth_policy_hash, compute_whir_auth_transition_commitment,
-    compute_whir_domain_root, compute_whir_lms_pubkeys_hash, compute_whir_state_commitment,
-    WhirChannelProofBlobV1, WhirChannelVerifyingKeyV1, ZkWhirChannelSubprocessAdapter,
-    WHIR_CHANNEL_L1_SCRIPT_VERIFIED, WHIR_CHANNEL_MAINNET_QUALIFIED,
+    check_whir_channel_batch_key, check_whir_channel_key, compute_whir_auth_policy_hash,
+    compute_whir_auth_transition_commitment, compute_whir_batch_acc_init,
+    compute_whir_batch_auth_commitment, compute_whir_batch_step_acc, compute_whir_domain_root,
+    compute_whir_lms_pubkeys_hash, compute_whir_state_commitment, WhirChannelBatchProofBlobV1,
+    WhirChannelBatchStepProofV1, WhirChannelBatchVerifyingKeyV1, WhirChannelProofBlobV1,
+    WhirChannelVerifyingKeyV1, ZkWhirChannelSubprocessAdapter,
+    WHIR_CHANNEL_BATCH_PUBLIC_INPUT_LAYOUT, WHIR_CHANNEL_BATCH_VERIFIER_VERSION,
+    WHIR_CHANNEL_BATCH_VK_LEN, WHIR_CHANNEL_L1_SCRIPT_VERIFIED, WHIR_CHANNEL_MAINNET_QUALIFIED,
     WHIR_CHANNEL_PRODUCTION_QUALIFIED, WHIR_CHANNEL_PUBLIC_INPUT_LAYOUT,
     WHIR_CHANNEL_VERIFIER_VERSION, WHIR_CHANNEL_VK_LEN,
 };
@@ -244,4 +248,83 @@ fn whir_commitments_are_deterministic_and_inventory_lists_system_code_4() {
     let vk = sample_whir_vk(QproofChannelArm::TaprootQproofV1, chain);
     let pid = engine.register_whir_program(2, &vk, 1, 500).unwrap();
     assert!(engine.zk_registry().zk_program(&pid).is_some());
+}
+
+#[test]
+fn whir_batch_vk_blob_registry_snapshot_and_commitments_roundtrip() {
+    let genesis = [0x55; 32];
+    let vk = WhirChannelBatchVerifyingKeyV1 {
+        capacity: 8,
+        arm: QproofChannelArm::SegWitQproofV1,
+        chain_genesis_hash: genesis,
+        whir_vk_sha256: [0xcd; 32],
+        lms_pubkey_a: sample_lms_pubkey(0x11),
+        lms_pubkey_b: sample_lms_pubkey(0x22),
+        shadow_authority_id: [0x33; 32],
+        policy_id: [0x44; 32],
+    };
+    let enc = vk.encode();
+    assert_eq!(enc.len(), WHIR_CHANNEL_BATCH_VK_LEN);
+    assert!(check_whir_channel_batch_key(&enc, WHIR_CHANNEL_BATCH_PUBLIC_INPUT_LAYOUT).is_ok());
+    assert_eq!(WhirChannelBatchVerifyingKeyV1::decode(&enc).unwrap(), vk);
+
+    // Unsupported capacity (e.g., 3) must fail closed.
+    let mut bad_cap = vk.clone();
+    bad_cap.capacity = 3;
+    assert_eq!(
+        WhirChannelBatchVerifyingKeyV1::decode(&bad_cap.encode()),
+        Err(ZkReject::MalformedKey)
+    );
+
+    let step = WhirChannelBatchStepProofV1 {
+        transition_digest: [0xaa; 32],
+        next_spk_hash: [0xbb; 32],
+        bal_a_after: 100_050_000,
+        bal_b_after: 99_949_000,
+        fee_atoms: 1_000,
+        qproof: QproofChannelProofBlobV1 {
+            sig_a: vec![0x12; LMS_SIG_BYTES],
+            sig_b: vec![0x34; LMS_SIG_BYTES],
+            tap_openings: None,
+        },
+    };
+    let blob = WhirChannelBatchProofBlobV1 {
+        steps: vec![step.clone(), step],
+        whir_shzw01: vec![0x53, 0x48, 0x5a, 0x57, 0x30, 0x31, 0x42],
+    };
+    let raw = blob.encode().unwrap();
+    let dec = WhirChannelBatchProofBlobV1::decode(QproofChannelArm::SegWitQproofV1, &raw).unwrap();
+    assert_eq!(dec, blob);
+
+    let mut engine = OptimisticChannelFinalityEngine::new(
+        AdmissionNetwork::Regtest,
+        genesis,
+        [0x77; 32],
+        AccountId::try_from("tl_admin").unwrap(),
+        AccountId::try_from("tl_fees").unwrap(),
+    )
+    .unwrap();
+    let pid = engine
+        .register_whir_batch_program(2, &vk, WHIR_CHANNEL_BATCH_VERIFIER_VERSION, 1000)
+        .unwrap();
+    let snap = engine.zk_registry().snapshot_bytes().unwrap();
+    let restored =
+        Registry::from_snapshot_bytes(&snap, &AccountId::try_from("tl_admin").unwrap()).unwrap();
+    let p = restored.zk_program(&pid).unwrap();
+    assert_eq!(p.system, ZkSystem::WhirChannelBatch);
+    assert_eq!(
+        p.public_input_layout,
+        WHIR_CHANNEL_BATCH_PUBLIC_INPUT_LAYOUT
+    );
+
+    let acc0 = compute_whir_batch_acc_init(&[0x01; 32]);
+    let acc1 = compute_whir_batch_step_acc(&acc0, &[0x02; 32], &[0x03; 32], 100, 200, 5, 0, 0);
+    let auth = compute_whir_batch_auth_commitment(&[0x01; 32], &[0x04; 32], &acc1, 1, 8);
+    assert_ne!(acc0, acc1);
+    assert_ne!(auth, [0u8; 32]);
+
+    let inv = registry_inventory();
+    assert!(inv
+        .iter()
+        .any(|e| e.backend_id == "zk_whir_channel_batch_v1" && e.zk_system_code == Some(5)));
 }

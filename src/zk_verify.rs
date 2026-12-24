@@ -61,6 +61,9 @@ pub enum ZkSystem {
     /// WHIR-gated channel transition & Qproof authorization predicate (`TL-QPROOF-WHIR-03`:
     /// Spartan-WHIR SPARK R1CS over KoalaBear + RFC 8554 LMS + `QPVM-TAP-01`).
     WhirChannel = 4,
+    /// Batched WHIR-gated channel transition & per-trade Qproof authorization predicate
+    /// (`TL-QPROOF-WHIR-04`: `1..=K` chained transitions verified under one Spartan-WHIR proof).
+    WhirChannelBatch = 5,
 }
 impl ZkSystem {
     pub const fn code(self) -> u8 {
@@ -72,6 +75,7 @@ impl ZkSystem {
             2 => Some(Self::Nova),
             3 => Some(Self::QproofChannel),
             4 => Some(Self::WhirChannel),
+            5 => Some(Self::WhirChannelBatch),
             _ => None,
         }
     }
@@ -971,7 +975,7 @@ impl ZkBlockBudget {
         verify_ms: u32,
     ) -> Result<(), ZkBudgetError> {
         let cap = match system {
-            ZkSystem::WhirChannel => MAX_WHIR_BLOCK_PROOF_BYTES,
+            ZkSystem::WhirChannel | ZkSystem::WhirChannelBatch => MAX_WHIR_BLOCK_PROOF_BYTES,
             _ => MAX_ZK_PROOF_BYTES,
         };
         self.charge_with_cap(proof_bytes, verify_ms, cap)

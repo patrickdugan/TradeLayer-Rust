@@ -26,7 +26,8 @@ use tradelayer_core::qproof_channel_auth::{
     QPROOF_CHANNEL_PUBLIC_CHAIN_QUALIFIED,
 };
 use tradelayer_core::qproof_optimistic_finality::{
-    FinalizeProofRequest, OptimisticChannelFinalityEngine, ProvisionalRolloverRequest,
+    FinalizeBatchProofRequest, FinalizeProofRequest, OptimisticChannelFinalityEngine,
+    ProvisionalRolloverRequest,
 };
 use tradelayer_core::whir_state_oracle_settlement::{
     run_thousand_block_clearing_campaign, run_tradelayer_clearing_session,
@@ -44,7 +45,8 @@ use tradelayer_core::zk_qproof_adapter::{
 };
 use tradelayer_core::zk_verify::{MockZkVerifier, RecordedZkVerifier, ZK_REASON_VERIFIED};
 use tradelayer_core::zk_whir_channel::{
-    WhirChannelVerifyingKeyV1, ZkWhirChannelSubprocessAdapter, WHIR_CHANNEL_VERIFIER_VERSION,
+    WhirChannelBatchVerifyingKeyV1, WhirChannelVerifyingKeyV1, ZkWhirChannelSubprocessAdapter,
+    WHIR_CHANNEL_BATCH_VERIFIER_VERSION, WHIR_CHANNEL_VERIFIER_VERSION,
 };
 
 fn decode_hex(raw: &str) -> Result<Vec<u8>, String> {
@@ -1319,6 +1321,235 @@ fn handle_cmd(
             let enabled = field_bool(&req, "enabled", None)?;
             dispatcher.whir_channel_enabled = enabled;
             Ok(format!("{{\"ok\":true,\"whirChannelEnabled\":{enabled}}}"))
+        }
+        "opt_configure_whir_batch_slot" => {
+            let capacity = u32::try_from(field_u64(&req, "capacity")?)
+                .map_err(|_| "invalid capacity".to_owned())?;
+            let binary_path = std::path::PathBuf::from(field_string(&req, "binary_path")?);
+            let vk_path = std::path::PathBuf::from(field_string(&req, "vk_path")?);
+            let expected_vk_sha256 = decode_hex32(
+                &field_string(&req, "expected_vk_sha256")?,
+                "expected_vk_sha256",
+            )?;
+            dispatcher.configure_whir_channel_batch_slot(
+                capacity,
+                binary_path,
+                vk_path,
+                expected_vk_sha256,
+            );
+            Ok(format!(
+                "{{\"ok\":true,\"whirChannelBatchEnabled\":true,\"capacity\":{capacity},\"expectedVkSha256\":{},\"pinnedVerifierVersion\":{WHIR_CHANNEL_BATCH_VERIFIER_VERSION}}}",
+                json_escape(&hex_lower(&expected_vk_sha256))
+            ))
+        }
+        "opt_set_whir_batch_verifier_enabled" => {
+            let enabled = field_bool(&req, "enabled", None)?;
+            dispatcher.whir_channel_batch_enabled = enabled;
+            Ok(format!(
+                "{{\"ok\":true,\"whirChannelBatchEnabled\":{enabled}}}"
+            ))
+        }
+        "opt_register_whir_batch_program" => {
+            let engine = opt_engine.as_mut().ok_or("opt_init required")?;
+            let height = field_u64(&req, "height")?;
+            let capacity = u32::try_from(field_u64(&req, "capacity")?)
+                .map_err(|_| "invalid capacity".to_owned())?;
+            let arm_str = field_string(&req, "arm")?;
+            let arm = QproofChannelArm::parse(&arm_str)
+                .ok_or_else(|| format!("unsupported arm: {arm_str}"))?;
+            let chain_genesis_hash = decode_hex32(
+                &field_string(&req, "chain_genesis_hash_hex")?,
+                "chain_genesis_hash",
+            )?;
+            let whir_vk_sha256 =
+                decode_hex32(&field_string(&req, "whir_vk_sha256_hex")?, "whir_vk_sha256")?;
+            let lms_pubkey_a =
+                decode_hex56(&field_string(&req, "lms_pubkey_a_hex")?, "lms_pubkey_a")?;
+            let lms_pubkey_b =
+                decode_hex56(&field_string(&req, "lms_pubkey_b_hex")?, "lms_pubkey_b")?;
+            let shadow_authority_id = decode_hex32(
+                &field_string(&req, "shadow_authority_id_hex")?,
+                "shadow_authority_id",
+            )?;
+            let policy_id = decode_hex32(&field_string(&req, "policy_id_hex")?, "policy_id")?;
+            let verifier_version = u32::try_from(field_u64(&req, "verifier_version")?)
+                .map_err(|_| "invalid verifier_version".to_owned())?;
+            let max_verify_ms = u32::try_from(
+                field_opt_string(&req, "max_verify_ms")?
+                    .map(|s| s.parse::<u64>().unwrap_or(1000))
+                    .unwrap_or(1000),
+            )
+            .map_err(|_| "invalid max_verify_ms".to_owned())?;
+            let vk = WhirChannelBatchVerifyingKeyV1 {
+                capacity,
+                arm,
+                chain_genesis_hash,
+                whir_vk_sha256,
+                lms_pubkey_a,
+                lms_pubkey_b,
+                shadow_authority_id,
+                policy_id,
+            };
+            let pid = engine
+                .register_whir_batch_program(height, &vk, verifier_version, max_verify_ms)
+                .map_err(|e| e.to_string())?;
+            Ok(format!(
+                "{{\"ok\":true,\"system\":\"whir_channel_batch\",\"capacity\":{capacity},\"programId\":{},\"verifierVersion\":{verifier_version},\"vkBytes\":{}}}",
+                json_escape(&hex_lower(&pid)),
+                vk.encode().len()
+            ))
+        }
+        "opt_submit_provisional_batch_step" => {
+            let engine = opt_engine.as_mut().ok_or("opt_init required")?;
+            let height = field_u64(&req, "block_height")?;
+            let block_hash = decode_hex32(&field_string(&req, "block_hash")?, "block_hash")?;
+            let raw_tx = decode_hex(&field_string(&req, "raw_tx_hex")?)?;
+            let parent = ParentOutput {
+                amount_satoshis: field_u64(&req, "parent_satoshis")?,
+                script_pubkey: decode_hex(&field_string(&req, "parent_script_hex")?)?,
+            };
+            let parent_funding = match field_opt_string(&req, "raw_parent_tx_hex")? {
+                Some(h) if !h.is_empty() => Some(decode_hex(&h)?),
+                _ => None,
+            };
+            let program_id = decode_hex32(&field_string(&req, "program_id_hex")?, "program_id")?;
+            let expected_verifier_version = u32::try_from(field_u64(&req, "verifier_version")?)
+                .map_err(|_| "invalid verifier_version".to_owned())?;
+            let expiry_height = field_u64(&req, "expiry_height")?;
+            let property_id = u32::try_from(field_u64(&req, "property_id")?)
+                .map_err(|_| "invalid property_id".to_owned())?;
+            let tap_next = match field_opt_string(&req, "tap_manifest_next_commitment_hex")? {
+                Some(h) if !h.is_empty() => Some(decode_hex32(&h, "tap_next")?),
+                _ => None,
+            };
+            let ack = engine
+                .submit_provisional_batch_step(ProvisionalRolloverRequest {
+                    block_height: height,
+                    block_hash,
+                    raw_tx: &raw_tx,
+                    parent_vin0: &parent,
+                    raw_parent_tx_for_p2wsh: parent_funding.as_deref(),
+                    program_id,
+                    expected_verifier_version,
+                    expiry_height,
+                    property_id,
+                    tap_manifest_next_commitment: tap_next,
+                })
+                .map_err(|e| e.to_string())?;
+            Ok(format!(
+                "{{\"ok\":true,\"transitionTxid\":{},\"status\":{},\"systemCode\":{},\"fromChannel\":{},\"toChannel\":{},\"rolloverSeq\":{},\"programId\":{},\"verifierVersion\":{},\"expiryHeight\":{},\"transitionDigest\":{},\"priorStateCommitment\":{},\"resultingStateCommitment\":{},\"observedHook\":{},\"finalizedStateRootBefore\":{},\"provisionalStateRoot\":{},\"stageUs\":{},\"pendingCount\":{}}}",
+                json_escape(&hex_lower(&ack.transition_txid)),
+                json_escape(ack.status.as_tag()),
+                ack.system.code(),
+                json_escape(&ack.from_channel),
+                json_escape(&ack.to_channel),
+                ack.rollover_seq,
+                json_escape(&hex_lower(&ack.program_id)),
+                ack.verifier_version,
+                ack.expiry_height,
+                json_escape(&hex_lower(&ack.transition_digest)),
+                json_escape(&hex_lower(&ack.prior_state_commitment)),
+                json_escape(&hex_lower(&ack.resulting_state_commitment)),
+                json_escape(&ack.observed_hook),
+                json_escape(&hex_lower(&ack.finalized_state_root_before)),
+                json_escape(&hex_lower(&ack.provisional_state_root)),
+                ack.stage_us,
+                engine.pending_count()
+            ))
+        }
+        "opt_finalize_batch_with_proof" => {
+            let engine = opt_engine.as_mut().ok_or("opt_init required")?;
+            let batch_program_id = decode_hex32(
+                &field_string(&req, "batch_program_id_hex")?,
+                "batch_program_id",
+            )?;
+            let txids_val = req
+                .field("transition_txids")
+                .map_err(|e| format!("bad transition_txids: {e:?}"))?
+                .ok_or_else(|| "missing transition_txids".to_owned())?;
+            let mut transition_txids = Vec::new();
+            for item in txids_val
+                .as_array()
+                .map_err(|e| format!("transition_txids array: {e:?}"))?
+            {
+                let s = item
+                    .as_string()
+                    .map_err(|e| format!("transition_txid string: {e:?}"))?;
+                transition_txids.push(decode_hex32(&s, "transition_txid")?);
+            }
+            let hooks_val = req
+                .field("hook_digests_hex")
+                .map_err(|e| format!("bad hook_digests_hex: {e:?}"))?
+                .ok_or_else(|| "missing hook_digests_hex".to_owned())?;
+            let mut expected_hook_digests = Vec::new();
+            for item in hooks_val
+                .as_array()
+                .map_err(|e| format!("hook_digests_hex array: {e:?}"))?
+            {
+                let s = item
+                    .as_string()
+                    .map_err(|e| format!("hook_digest string: {e:?}"))?;
+                expected_hook_digests.push(decode_hex32(&s, "hook_digest")?);
+            }
+            let proof_txid = decode_hex32(&field_string(&req, "proof_txid")?, "proof_txid")?;
+            let actor = AccountId::try_from(field_string(&req, "actor")?.as_str())
+                .map_err(|e| format!("invalid actor: {e:?}"))?;
+            let current_height = field_u64(&req, "current_height")?;
+            let block_hash = decode_hex32(&field_string(&req, "block_hash")?, "block_hash")?;
+            let submitted_verifier_version = u32::try_from(field_u64(&req, "verifier_version")?)
+                .map_err(|_| "invalid verifier_version".to_owned())?;
+            let proof_envelope = decode_hex(&field_string(&req, "proof_envelope_hex")?)?;
+            let verifier_mode = field_opt_string(&req, "verifier_mode")?
+                .unwrap_or_else(|| "registry_dispatcher".to_owned());
+
+            let fin_req = FinalizeBatchProofRequest {
+                batch_program_id,
+                transition_txids: &transition_txids,
+                proof_txid,
+                actor: &actor,
+                current_height,
+                block_hash,
+                submitted_verifier_version,
+                expected_hook_digests: &expected_hook_digests,
+                proof_envelope: &proof_envelope,
+            };
+            let mock = MockZkVerifier::new();
+            let recorded = RecordedZkVerifier::from_reason(ZK_REASON_VERIFIED);
+            let res = match verifier_mode.as_str() {
+                "registry_dispatcher" => engine.finalize_batch_with_proof(fin_req, dispatcher),
+                "mock" => engine.finalize_batch_with_proof(fin_req, &mock),
+                "recorded" => engine.finalize_batch_with_proof(fin_req, &recorded),
+                other => return Err(format!("unknown verifier_mode: {other}")),
+            }
+            .map_err(|e| e.to_string())?;
+            let (native_auth_us, whir_verify_us, whir_ipc_us) =
+                dispatcher.last_whir_batch_timings_us();
+            let slots_a: Vec<String> = res.lms_slots_a.iter().map(|s| s.to_string()).collect();
+            let slots_b: Vec<String> = res.lms_slots_b.iter().map(|s| s.to_string()).collect();
+            Ok(format!(
+                "{{\"ok\":true,\"status\":{},\"systemCode\":5,\"programId\":{},\"capacity\":{},\"activeCount\":{},\"verifierVersion\":{},\"assuranceKind\":{},\"batchPriorStateCommitment\":{},\"batchResultingStateCommitment\":{},\"batchTransitionsCommitment\":{},\"batchAuthCommitment\":{},\"lmsSlotsA\":[{}],\"lmsSlotsB\":[{}],\"stateRootBefore\":{},\"stateRootAfter\":{},\"finalizedHeight\":{},\"dispatchUs\":{},\"verifyUs\":{},\"commitUs\":{},\"nativeAuthUs\":{},\"whirVerifyUs\":{},\"whirIpcUs\":{}}}",
+                json_escape(res.status.as_tag()),
+                json_escape(&hex_lower(&res.program_id)),
+                res.capacity,
+                res.active_count,
+                res.verifier_version,
+                json_escape(res.assurance_kind.as_str()),
+                json_escape(&hex_lower(&res.batch_prior_state_commitment)),
+                json_escape(&hex_lower(&res.batch_resulting_state_commitment)),
+                json_escape(&hex_lower(&res.batch_transitions_commitment)),
+                json_escape(&hex_lower(&res.batch_auth_commitment)),
+                slots_a.join(","),
+                slots_b.join(","),
+                json_escape(&hex_lower(&res.state_root_before)),
+                json_escape(&hex_lower(&res.state_root_after)),
+                res.finalized_height,
+                res.dispatch_us,
+                res.verify_us,
+                res.commit_us,
+                native_auth_us,
+                whir_verify_us,
+                whir_ipc_us
+            ))
         }
         "opt_register_whir_program" => {
             let engine = opt_engine.as_mut().ok_or("opt_init required")?;

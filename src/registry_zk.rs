@@ -10,7 +10,7 @@ use crate::zk_verify::{
     ZkVerifier, ZkVerifyPayload, MAX_WHIR_TX_PROOF_BYTES, MAX_ZK_BLOCK_VERIFY_MS, MAX_ZK_KEY_BYTES,
     MAX_ZK_PROGRAMS, MAX_ZK_PUBLIC_INPUTS, MAX_ZK_RECEIPTS, MAX_ZK_TX_PROOF_BYTES,
 };
-use crate::zk_whir_channel::check_whir_channel_key;
+use crate::zk_whir_channel::{check_whir_channel_batch_key, check_whir_channel_key};
 
 impl Registry {
     /// Opts this registry into `ZkVerifyV1`. Allowed only on a registry that has processed no
@@ -112,6 +112,18 @@ impl Registry {
                 if check_whir_channel_key(&program.key_bytes, program.public_input_layout).is_err()
                 {
                     return Err(RegistryError::InvalidField("zk whir channel key"));
+                }
+            }
+            ZkSystem::WhirChannelBatch => {
+                if !program.ext.z0_pins.is_empty() {
+                    return Err(RegistryError::InvalidField(
+                        "zk whir batch z0 pins unsupported",
+                    ));
+                }
+                if check_whir_channel_batch_key(&program.key_bytes, program.public_input_layout)
+                    .is_err()
+                {
+                    return Err(RegistryError::InvalidField("zk whir channel batch key"));
                 }
             }
         }
@@ -218,7 +230,7 @@ impl Registry {
             return reject(R::SystemMismatch);
         }
         let tx_proof_cap = match program.system {
-            ZkSystem::WhirChannel => MAX_WHIR_TX_PROOF_BYTES,
+            ZkSystem::WhirChannel | ZkSystem::WhirChannelBatch => MAX_WHIR_TX_PROOF_BYTES,
             _ => MAX_ZK_TX_PROOF_BYTES,
         };
         if payload.proof.len() > tx_proof_cap {
