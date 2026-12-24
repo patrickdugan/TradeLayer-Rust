@@ -362,6 +362,7 @@ def make_taproot_qproof_channel(
     shadow_authority_id: bytes,
     policy_id: bytes,
     backend_id: int = 1,
+    hrp: str = "bcrt",
 ) -> Dict[str, Any]:
     """Constructs a BIP-341/342 2-of-2 P2TR channel output with QPVM-TAP-01 top-level adjunct."""
     sk_a, pt_a, xpk_a = normalize_even_y(priv_a)
@@ -427,7 +428,7 @@ def make_taproot_qproof_channel(
         "adjunct_control_block": adjunct_cb,
         "script_control_block": script_cb,
         "script_pubkey": spk,
-        "address": bech32m_encode("bcrt", 1, output_xonly),
+        "address": bech32m_encode(hrp, 1, output_xonly),
     }
 
 

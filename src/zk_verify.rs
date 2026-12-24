@@ -34,6 +34,10 @@ pub const MAX_ZK_VERIFY_PER_BLOCK: usize = 8;
 pub const MAX_ZK_PROOF_BYTES: usize = 256 * 1024;
 /// Largest single proof (including its 4-byte step-count envelope).
 pub const MAX_ZK_TX_PROOF_BYTES: usize = 64 * 1024;
+/// Largest single Spartan-WHIR channel proof envelope (`SHZW01` + Qproof auth witness, 4 MiB cap).
+pub const MAX_WHIR_TX_PROOF_BYTES: usize = 4 * 1024 * 1024;
+/// Per-block byte ceiling when verifying Spartan-WHIR channel proofs (`16 MiB`).
+pub const MAX_WHIR_BLOCK_PROOF_BYTES: usize = 16 * 1024 * 1024;
 /// Sum of `max_verify_ms` of the programs verified in one block.
 pub const MAX_ZK_BLOCK_VERIFY_MS: u64 = 4_000;
 pub const MAX_ZK_PUBLIC_INPUTS: usize = 64;
@@ -54,6 +58,9 @@ pub enum ZkSystem {
     /// Qualified Qproof channel authorization predicate (`TL-QPROOF-CHANNEL-01`:
     /// RFC 8554 LMS-SHA256-M32-H5 + optional `QPVM-TAP-01` Taproot standing adjunct).
     QproofChannel = 3,
+    /// WHIR-gated channel transition & Qproof authorization predicate (`TL-QPROOF-WHIR-03`:
+    /// Spartan-WHIR SPARK R1CS over KoalaBear + RFC 8554 LMS + `QPVM-TAP-01`).
+    WhirChannel = 4,
 }
 impl ZkSystem {
     pub const fn code(self) -> u8 {
@@ -64,6 +71,7 @@ impl ZkSystem {
             1 => Some(Self::Stark),
             2 => Some(Self::Nova),
             3 => Some(Self::QproofChannel),
+            4 => Some(Self::WhirChannel),
             _ => None,
         }
     }
@@ -701,7 +709,11 @@ pub trait ZkVerifier {
 
     /// True iff this verifier implements `(system, verifier_version)`.
     fn supports_version(&self, system: ZkSystem, verifier_version: u32) -> bool {
-        verifier_version == 1 && matches!(system, ZkSystem::Nova | ZkSystem::QproofChannel)
+        verifier_version == 1
+            && matches!(
+                system,
+                ZkSystem::Nova | ZkSystem::QproofChannel | ZkSystem::WhirChannel
+            )
     }
 
     /// Version-checked dispatch entrypoint called by `Registry::record_zk_verify`.
@@ -948,10 +960,33 @@ pub enum ZkBudgetError {
 impl ZkBlockBudget {
     /// Charges one transaction, or leaves the counters unchanged and says which cap it hit.
     pub fn charge(&mut self, proof_bytes: usize, verify_ms: u32) -> Result<(), ZkBudgetError> {
+        self.charge_with_cap(proof_bytes, verify_ms, MAX_ZK_PROOF_BYTES)
+    }
+
+    /// Charges one transaction using the per-system block proof byte cap.
+    pub fn charge_for_system(
+        &mut self,
+        system: ZkSystem,
+        proof_bytes: usize,
+        verify_ms: u32,
+    ) -> Result<(), ZkBudgetError> {
+        let cap = match system {
+            ZkSystem::WhirChannel => MAX_WHIR_BLOCK_PROOF_BYTES,
+            _ => MAX_ZK_PROOF_BYTES,
+        };
+        self.charge_with_cap(proof_bytes, verify_ms, cap)
+    }
+
+    fn charge_with_cap(
+        &mut self,
+        proof_bytes: usize,
+        verify_ms: u32,
+        proof_bytes_cap: usize,
+    ) -> Result<(), ZkBudgetError> {
         if self.count >= MAX_ZK_VERIFY_PER_BLOCK {
             return Err(ZkBudgetError::Count);
         }
-        if self.proof_bytes.saturating_add(proof_bytes) > MAX_ZK_PROOF_BYTES {
+        if self.proof_bytes.saturating_add(proof_bytes) > proof_bytes_cap {
             return Err(ZkBudgetError::ProofBytes);
         }
         if self.verify_ms.saturating_add(u64::from(verify_ms)) > MAX_ZK_BLOCK_VERIFY_MS {

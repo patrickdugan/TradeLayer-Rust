@@ -43,6 +43,9 @@ use tradelayer_core::zk_qproof_adapter::{
     QPROOF_CHANNEL_VERIFIER_VERSION,
 };
 use tradelayer_core::zk_verify::{MockZkVerifier, RecordedZkVerifier, ZK_REASON_VERIFIED};
+use tradelayer_core::zk_whir_channel::{
+    WhirChannelVerifyingKeyV1, ZkWhirChannelSubprocessAdapter, WHIR_CHANNEL_VERIFIER_VERSION,
+};
 
 fn decode_hex(raw: &str) -> Result<Vec<u8>, String> {
     let clean = raw.trim();
@@ -169,7 +172,7 @@ fn decode_hex32(raw: &str, label: &str) -> Result<[u8; 32], String> {
 fn parse_network(s: &str) -> AdmissionNetwork {
     match s {
         "main" | "mainnet" => AdmissionNetwork::Mainnet,
-        "test" | "testnet" | "signet" => AdmissionNetwork::Testnet,
+        "test" | "testnet" | "testnet4" | "signet" => AdmissionNetwork::Testnet,
         _ => AdmissionNetwork::Regtest,
     }
 }
@@ -1297,6 +1300,73 @@ fn handle_cmd(
                 "{{\"ok\":true,\"qproofChannelEnabled\":{enabled}}}"
             ))
         }
+        "opt_configure_whir_verifier" => {
+            let binary_path = std::path::PathBuf::from(field_string(&req, "binary_path")?);
+            let vk_path = std::path::PathBuf::from(field_string(&req, "vk_path")?);
+            let expected_vk_sha256 = decode_hex32(
+                &field_string(&req, "expected_vk_sha256")?,
+                "expected_vk_sha256",
+            )?;
+            let adapter =
+                ZkWhirChannelSubprocessAdapter::new(binary_path, vk_path, expected_vk_sha256);
+            dispatcher.configure_whir_channel(adapter);
+            Ok(format!(
+                "{{\"ok\":true,\"whirChannelEnabled\":true,\"expectedVkSha256\":{},\"pinnedVerifierVersion\":{WHIR_CHANNEL_VERIFIER_VERSION}}}",
+                json_escape(&hex_lower(&expected_vk_sha256))
+            ))
+        }
+        "opt_set_whir_verifier_enabled" => {
+            let enabled = field_bool(&req, "enabled", None)?;
+            dispatcher.whir_channel_enabled = enabled;
+            Ok(format!("{{\"ok\":true,\"whirChannelEnabled\":{enabled}}}"))
+        }
+        "opt_register_whir_program" => {
+            let engine = opt_engine.as_mut().ok_or("opt_init required")?;
+            let height = field_u64(&req, "height")?;
+            let arm_str = field_string(&req, "arm")?;
+            let arm = QproofChannelArm::parse(&arm_str)
+                .ok_or_else(|| format!("unsupported arm: {arm_str}"))?;
+            let chain_genesis_hash = decode_hex32(
+                &field_string(&req, "chain_genesis_hash_hex")?,
+                "chain_genesis_hash",
+            )?;
+            let whir_vk_sha256 =
+                decode_hex32(&field_string(&req, "whir_vk_sha256_hex")?, "whir_vk_sha256")?;
+            let lms_pubkey_a =
+                decode_hex56(&field_string(&req, "lms_pubkey_a_hex")?, "lms_pubkey_a")?;
+            let lms_pubkey_b =
+                decode_hex56(&field_string(&req, "lms_pubkey_b_hex")?, "lms_pubkey_b")?;
+            let shadow_authority_id = decode_hex32(
+                &field_string(&req, "shadow_authority_id_hex")?,
+                "shadow_authority_id",
+            )?;
+            let policy_id = decode_hex32(&field_string(&req, "policy_id_hex")?, "policy_id")?;
+            let verifier_version = u32::try_from(field_u64(&req, "verifier_version")?)
+                .map_err(|_| "invalid verifier_version".to_owned())?;
+            let max_verify_ms = u32::try_from(
+                field_opt_string(&req, "max_verify_ms")?
+                    .map(|s| s.parse::<u64>().unwrap_or(500))
+                    .unwrap_or(500),
+            )
+            .map_err(|_| "invalid max_verify_ms".to_owned())?;
+            let vk = WhirChannelVerifyingKeyV1 {
+                arm,
+                chain_genesis_hash,
+                whir_vk_sha256,
+                lms_pubkey_a,
+                lms_pubkey_b,
+                shadow_authority_id,
+                policy_id,
+            };
+            let pid = engine
+                .register_whir_program(height, &vk, verifier_version, max_verify_ms)
+                .map_err(|e| e.to_string())?;
+            Ok(format!(
+                "{{\"ok\":true,\"system\":\"whir_channel\",\"programId\":{},\"verifierVersion\":{verifier_version},\"vkBytes\":{}}}",
+                json_escape(&hex_lower(&pid)),
+                vk.encode().len()
+            ))
+        }
         "opt_register_program" => {
             let engine = opt_engine.as_mut().ok_or("opt_init required")?;
             let height = field_u64(&req, "height")?;
@@ -1420,9 +1490,10 @@ fn handle_cmd(
                 })
                 .map_err(|e| e.to_string())?;
             Ok(format!(
-                "{{\"ok\":true,\"transitionTxid\":{},\"status\":{},\"fromChannel\":{},\"toChannel\":{},\"rolloverSeq\":{},\"programId\":{},\"verifierVersion\":{},\"expiryHeight\":{},\"transitionDigest\":{},\"observedHook\":{},\"finalizedStateRootBefore\":{},\"provisionalStateRoot\":{},\"stageUs\":{}}}",
+                "{{\"ok\":true,\"transitionTxid\":{},\"status\":{},\"systemCode\":{},\"fromChannel\":{},\"toChannel\":{},\"rolloverSeq\":{},\"programId\":{},\"verifierVersion\":{},\"expiryHeight\":{},\"transitionDigest\":{},\"priorStateCommitment\":{},\"resultingStateCommitment\":{},\"observedHook\":{},\"finalizedStateRootBefore\":{},\"provisionalStateRoot\":{},\"stageUs\":{}}}",
                 json_escape(&hex_lower(&ack.transition_txid)),
                 json_escape(ack.status.as_tag()),
+                ack.system.code(),
                 json_escape(&ack.from_channel),
                 json_escape(&ack.to_channel),
                 ack.rollover_seq,
@@ -1430,6 +1501,8 @@ fn handle_cmd(
                 ack.verifier_version,
                 ack.expiry_height,
                 json_escape(&hex_lower(&ack.transition_digest)),
+                json_escape(&hex_lower(&ack.prior_state_commitment)),
+                json_escape(&hex_lower(&ack.resulting_state_commitment)),
                 json_escape(&ack.observed_hook),
                 json_escape(&hex_lower(&ack.finalized_state_root_before)),
                 json_escape(&hex_lower(&ack.provisional_state_root)),
@@ -1477,15 +1550,20 @@ fn handle_cmd(
                 other => return Err(format!("unknown verifier_mode: {other}")),
             }
             .map_err(|e| e.to_string())?;
+            let (native_auth_us, whir_verify_us, whir_ipc_us) = dispatcher.last_whir_timings_us();
             Ok(format!(
-                "{{\"ok\":true,\"transitionTxid\":{},\"proofTxid\":{},\"status\":{},\"programId\":{},\"verifierVersion\":{},\"assuranceKind\":{},\"transitionDigest\":{},\"hookDigest\":{},\"lmsSlotA\":{},\"lmsSlotB\":{},\"stateRootBefore\":{},\"stateRootAfter\":{},\"finalizedHeight\":{},\"dispatchUs\":{},\"verifyUs\":{},\"commitUs\":{}}}",
+                "{{\"ok\":true,\"transitionTxid\":{},\"proofTxid\":{},\"status\":{},\"systemCode\":{},\"programId\":{},\"verifierVersion\":{},\"assuranceKind\":{},\"transitionDigest\":{},\"priorStateCommitment\":{},\"resultingStateCommitment\":{},\"authTransitionCommitment\":{},\"hookDigest\":{},\"lmsSlotA\":{},\"lmsSlotB\":{},\"stateRootBefore\":{},\"stateRootAfter\":{},\"finalizedHeight\":{},\"dispatchUs\":{},\"verifyUs\":{},\"commitUs\":{},\"nativeAuthUs\":{},\"whirVerifyUs\":{},\"whirIpcUs\":{}}}",
                 json_escape(&hex_lower(&res.transition_txid)),
                 json_escape(&hex_lower(&res.proof_txid)),
                 json_escape(res.status.as_tag()),
+                res.system.code(),
                 json_escape(&hex_lower(&res.program_id)),
                 res.verifier_version,
                 json_escape(res.assurance_kind.as_str()),
                 json_escape(&hex_lower(&res.transition_digest)),
+                json_escape(&hex_lower(&res.prior_state_commitment)),
+                json_escape(&hex_lower(&res.resulting_state_commitment)),
+                json_escape(&hex_lower(&res.auth_transition_commitment)),
                 json_escape(&hex_lower(&res.hook_digest)),
                 res.lms_slot_a,
                 res.lms_slot_b,
@@ -1494,7 +1572,10 @@ fn handle_cmd(
                 res.finalized_height,
                 res.dispatch_us,
                 res.verify_us,
-                res.commit_us
+                res.commit_us,
+                native_auth_us,
+                whir_verify_us,
+                whir_ipc_us
             ))
         }
         "opt_expire_pending" => {
@@ -1598,13 +1679,16 @@ fn handle_cmd(
                 .audit_entry(&txid)
                 .ok_or_else(|| "unknown transition_txid".to_owned())?;
             Ok(format!(
-                "{{\"ok\":true,\"status\":{},\"rolloverSeq\":{},\"verifierVersion\":{},\"assuranceKind\":{},\"stateRootBefore\":{},\"stateRootAfter\":{}}}",
+                "{{\"ok\":true,\"status\":{},\"systemCode\":{},\"rolloverSeq\":{},\"verifierVersion\":{},\"assuranceKind\":{},\"priorStateCommitment\":{},\"resultingStateCommitment\":{},\"stateRootBefore\":{},\"stateRootAfter\":{}}}",
                 json_escape(entry.status.as_tag()),
+                entry.system.code(),
                 entry.rollover_seq,
                 entry.verifier_version,
                 entry
                     .assurance_kind
                     .map_or_else(|| "null".to_owned(), |a| json_escape(a.as_str())),
+                json_escape(&hex_lower(&entry.prior_state_commitment)),
+                json_escape(&hex_lower(&entry.resulting_state_commitment)),
                 json_escape(&hex_lower(&entry.state_root_before)),
                 entry
                     .state_root_after

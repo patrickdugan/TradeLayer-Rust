@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use crate::admission::{AdmissionNetwork, ParentOutpoint, ParentOutput};
+use crate::hash256::sha256;
 use crate::ledger::{AccountId, PropertyId, TxId};
 use crate::pqsb_channel_rollover::{
     parse_tradelayer_carrier, AppliedPqsbTx, PqsbChannelBook, PqsbProtocolPayload, RolloverDelta,
@@ -25,8 +26,9 @@ use crate::pqsb_channel_rollover::{
 };
 use crate::pqsb_vault::{extract_positional_io, hex_lower, PqAttestationHook};
 use crate::qproof_channel_auth::{
-    expected_qproof_onchain_hook, QproofChannelArm, QproofChannelAuthVerifier,
-    QproofChannelTransitionStatement, LMS_PUBKEY_BYTES,
+    compute_provisional_hook_digest, compute_qproof_hook_digest, expected_qproof_onchain_hook,
+    QproofChannelArm, QproofChannelAuthVerifier, QproofChannelTransitionStatement,
+    LMS_PUBKEY_BYTES,
 };
 use crate::registry::{Registry, RegistryAction, RegistryError, RegistryTx};
 use crate::whir_state_oracle_settlement::{CanonicalTradeLayerStateRootV1, WhirSettlementError};
@@ -38,6 +40,12 @@ use crate::zk_verify::{
     binding_element, program_id_of_ext, VerifierAssuranceKind, ZkBindingContext, ZkBlockBudget,
     ZkEffect, ZkFeePolicy, ZkOutcome, ZkProgramExt, ZkReject, ZkRejectReason, ZkSystem, ZkVerifier,
     ZkVerifyPayload, ZK_TX_TYPE,
+};
+use crate::zk_whir_channel::{
+    compute_whir_auth_policy_hash, compute_whir_auth_transition_commitment,
+    compute_whir_domain_root, compute_whir_lms_pubkeys_hash, compute_whir_state_commitment,
+    WhirChannelProofBlobV1, WhirChannelVerifyingKeyV1, BITCOIN_TESTNET4_GENESIS_HEX,
+    WHIR_CHANNEL_PUBLIC_INPUT_LAYOUT,
 };
 
 /// Explicit non-production qualification constants (must remain `false`).
@@ -136,6 +144,7 @@ impl From<WhirSettlementError> for OptimisticFinalityError {
 pub struct ProvisionalAck {
     pub transition_txid: [u8; 32],
     pub status: ProvisionalStatus,
+    pub system: ZkSystem,
     pub from_channel: String,
     pub to_channel: String,
     pub rollover_seq: u64,
@@ -143,6 +152,8 @@ pub struct ProvisionalAck {
     pub verifier_version: u32,
     pub expiry_height: u64,
     pub transition_digest: [u8; 32],
+    pub prior_state_commitment: [u8; 32],
+    pub resulting_state_commitment: [u8; 32],
     pub observed_hook: String,
     pub finalized_state_root_before: [u8; 32],
     pub provisional_state_root: [u8; 32],
@@ -155,10 +166,14 @@ pub struct FinalityReceipt {
     pub transition_txid: [u8; 32],
     pub proof_txid: [u8; 32],
     pub status: ProvisionalStatus,
+    pub system: ZkSystem,
     pub program_id: [u8; 32],
     pub verifier_version: u32,
     pub assurance_kind: VerifierAssuranceKind,
     pub transition_digest: [u8; 32],
+    pub prior_state_commitment: [u8; 32],
+    pub resulting_state_commitment: [u8; 32],
+    pub auth_transition_commitment: [u8; 32],
     pub hook_digest: [u8; 32],
     pub lms_slot_a: u32,
     pub lms_slot_b: u32,
@@ -174,12 +189,15 @@ pub struct FinalityReceipt {
 pub struct TransitionAuditEntry {
     pub transition_txid: [u8; 32],
     pub status: ProvisionalStatus,
+    pub system: ZkSystem,
     pub from_channel: String,
     pub to_channel: String,
     pub rollover_seq: u64,
     pub program_id: [u8; 32],
     pub verifier_version: u32,
     pub transition_digest: [u8; 32],
+    pub prior_state_commitment: [u8; 32],
+    pub resulting_state_commitment: [u8; 32],
     pub state_root_before: [u8; 32],
     pub state_root_after: Option<[u8; 32]>,
     pub assurance_kind: Option<VerifierAssuranceKind>,
@@ -190,6 +208,7 @@ pub struct TransitionAuditEntry {
 #[derive(Debug, Clone)]
 struct PendingChannelTransition {
     transition_txid: [u8; 32],
+    system: ZkSystem,
     from_channel: String,
     to_channel: String,
     program_id: [u8; 32],
@@ -197,6 +216,9 @@ struct PendingChannelTransition {
     arm: QproofChannelArm,
     expiry_height: u64,
     transition_digest: [u8; 32],
+    prior_state_commitment: [u8; 32],
+    resulting_state_commitment: [u8; 32],
+    tap_manifest_next_commitment: Option<[u8; 32]>,
     observed_hook: PqAttestationHook,
     state_root_before: [u8; 32],
     lms_pubkey_a: [u8; LMS_PUBKEY_BYTES],
@@ -402,6 +424,54 @@ impl OptimisticChannelFinalityEngine {
         Ok(program_id)
     }
 
+    /// Registers a `ZkSystem::WhirChannel` program in `Registry` with `statement_key = [4]`
+    /// (single-use `qproof_transition_digest` nullifier), `layout = 6`
+    /// (`[bind, chain_genesis, prior_state, resulting_state, qproof_td, auth_commit]`),
+    /// and `ZkEffect::ChannelTransitionAuth`.
+    pub fn register_whir_program(
+        &mut self,
+        height: u64,
+        vk: &WhirChannelVerifyingKeyV1,
+        verifier_version: u32,
+        max_verify_ms: u32,
+    ) -> Result<[u8; 32], OptimisticFinalityError> {
+        let key_bytes = vk.encode();
+        let ext = ZkProgramExt {
+            z0_pins: Vec::new(),
+            statement_key: vec![4], // lane 4 = qproof_transition_digest
+        };
+        let program_id = program_id_of_ext(
+            ZkSystem::WhirChannel,
+            &key_bytes,
+            WHIR_CHANNEL_PUBLIC_INPUT_LAYOUT,
+            ZkEffect::ChannelTransitionAuth,
+            verifier_version,
+            max_verify_ms,
+            &ext,
+        );
+        let nonce = self.next_admin_nonce;
+        self.next_admin_nonce += 1;
+        let mut txid_bytes = [0u8; 32];
+        txid_bytes[0] = 0xb4;
+        txid_bytes[24..32].copy_from_slice(&nonce.to_be_bytes());
+        self.zk_registry.apply(RegistryTx {
+            txid: TxId::from_bytes(txid_bytes),
+            actor: self.admin.clone(),
+            height,
+            action: RegistryAction::RegisterZkProgram {
+                system: ZkSystem::WhirChannel,
+                program_id,
+                key_bytes,
+                public_input_layout: WHIR_CHANNEL_PUBLIC_INPUT_LAYOUT,
+                effect: ZkEffect::ChannelTransitionAuth,
+                verifier_version,
+                max_verify_ms,
+                ext,
+            },
+        })?;
+        Ok(program_id)
+    }
+
     pub fn credit_available(
         &mut self,
         account: AccountId,
@@ -443,12 +513,7 @@ impl OptimisticChannelFinalityEngine {
         let program = self.zk_registry.zk_program(&req.program_id).ok_or(
             OptimisticFinalityError::ProgramNotRegistered(req.program_id),
         )?;
-        if program.system != ZkSystem::QproofChannel {
-            return Err(OptimisticFinalityError::ProgramSystemMismatch {
-                expected: ZkSystem::QproofChannel,
-                got: program.system,
-            });
-        }
+        let program_system = program.system;
         if program.effect != ZkEffect::ChannelTransitionAuth {
             return Err(OptimisticFinalityError::ProofRejected(
                 "ProgramEffectMustBeChannelTransitionAuth".into(),
@@ -460,8 +525,29 @@ impl OptimisticChannelFinalityEngine {
                 got: req.expected_verifier_version,
             });
         }
-        let vk = QproofChannelVerifyingKeyV1::decode(&program.key_bytes)
-            .map_err(|_| OptimisticFinalityError::ProofRejected("MalformedKey".into()))?;
+        let (arm, lms_pubkey_a, lms_pubkey_b, policy_id) = match program_system {
+            ZkSystem::QproofChannel => {
+                let vk = QproofChannelVerifyingKeyV1::decode(&program.key_bytes)
+                    .map_err(|_| OptimisticFinalityError::ProofRejected("MalformedKey".into()))?;
+                (vk.arm, vk.lms_pubkey_a, vk.lms_pubkey_b, vk.policy_id)
+            }
+            ZkSystem::WhirChannel => {
+                let vk = WhirChannelVerifyingKeyV1::decode(&program.key_bytes)
+                    .map_err(|_| OptimisticFinalityError::ProofRejected("MalformedKey".into()))?;
+                if vk.chain_genesis_hash != self.genesis_hash {
+                    return Err(OptimisticFinalityError::TransitionIdentityMismatch(
+                        "registered WHIR key chain_genesis_hash mismatches engine genesis_hash",
+                    ));
+                }
+                (vk.arm, vk.lms_pubkey_a, vk.lms_pubkey_b, vk.policy_id)
+            }
+            other => {
+                return Err(OptimisticFinalityError::ProgramSystemMismatch {
+                    expected: ZkSystem::WhirChannel,
+                    got: other,
+                });
+            }
+        };
 
         // 2. Parse positional IO & carrier to inspect source/dest channel and hook.
         let io = extract_positional_io(self.network, req.raw_tx, req.parent_vin0)
@@ -498,9 +584,9 @@ impl OptimisticChannelFinalityEngine {
             .pq_attestation_hook
             .clone()
             .ok_or(OptimisticFinalityError::MissingOnchainHook)?;
-        if observed_hook.scheme != vk.arm.hook_scheme() {
+        if observed_hook.scheme != arm.hook_scheme() {
             return Err(OptimisticFinalityError::InvalidHook(
-                "OP_RETURN hook scheme mismatches registered Qproof arm",
+                "OP_RETURN hook scheme mismatches registered channel arm",
             ));
         }
 
@@ -515,6 +601,8 @@ impl OptimisticChannelFinalityEngine {
             .ok_or_else(|| RolloverError::ChannelNotFound(io.sender_identifier.clone()))?;
         let bal_a_before = from_rec.balance_atoms(crate::ledger::ChannelSide::A, prop);
         let bal_b_before = from_rec.balance_atoms(crate::ledger::ChannelSide::B, prop);
+        let fee_sink_before = self.finalized_book.fee_sink_atoms(prop);
+        let seq_before = from_rec.rollover_seq;
         let auth_a = from_rec
             .withdraw_authority(crate::ledger::ChannelSide::A)
             .map(|a| a.as_str().to_owned())
@@ -560,6 +648,7 @@ impl OptimisticChannelFinalityEngine {
             .expect("staged destination channel exists");
         let bal_a_after = to_rec.balance_atoms(crate::ledger::ChannelSide::A, prop);
         let bal_b_after = to_rec.balance_atoms(crate::ledger::ChannelSide::B, prop);
+        let fee_sink_after = staged_book.fee_sink_atoms(prop);
         let delta = payload
             .deltas
             .iter()
@@ -578,14 +667,59 @@ impl OptimisticChannelFinalityEngine {
             .script_pubkey
             .clone();
 
+        // Compute canonical prior & resulting state commitments bound to chain_genesis_hash.
+        let max_whir_atoms: u128 = 1u128 << 51;
+        if program_system == ZkSystem::WhirChannel
+            && (bal_a_before >= max_whir_atoms
+                || bal_b_before >= max_whir_atoms
+                || fee_sink_before >= max_whir_atoms
+                || bal_a_after >= max_whir_atoms
+                || bal_b_after >= max_whir_atoms
+                || fee_sink_after >= max_whir_atoms
+                || seq_before >= (1u64 << 51)
+                || rollover_seq >= (1u64 << 51))
+        {
+            return Err(OptimisticFinalityError::TransitionIdentityMismatch(
+                "WHIR channel circuit requires 51-bit bounded balances and sequence numbers",
+            ));
+        }
+        let auth_policy_hash = compute_whir_auth_policy_hash(&auth_a, &auth_b, &policy_id);
+        let lms_pubkeys_hash = compute_whir_lms_pubkeys_hash(&lms_pubkey_a, &lms_pubkey_b);
+        let domain_root =
+            compute_whir_domain_root(&self.genesis_hash, &auth_policy_hash, &lms_pubkeys_hash);
+        let prev_spk_hash = sha256(&req.parent_vin0.script_pubkey);
+        let next_spk_hash = sha256(&next_spk);
+        let prior_state_commitment = compute_whir_state_commitment(
+            &domain_root,
+            &prev_spk_hash,
+            bal_a_before as u64,
+            bal_b_before as u64,
+            fee_sink_before as u64,
+            seq_before,
+        );
+        let resulting_state_commitment = compute_whir_state_commitment(
+            &domain_root,
+            &next_spk_hash,
+            bal_a_after as u64,
+            bal_b_after as u64,
+            fee_sink_after as u64,
+            rollover_seq,
+        );
+
         let net_name = match self.network {
             AdmissionNetwork::Mainnet => "mainnet",
-            AdmissionNetwork::Testnet => "testnet",
+            AdmissionNetwork::Testnet => {
+                if hex_lower(&self.genesis_hash) == BITCOIN_TESTNET4_GENESIS_HEX {
+                    "testnet4"
+                } else {
+                    "testnet"
+                }
+            }
             AdmissionNetwork::Regtest => "regtest",
         };
         let stmt = QproofChannelTransitionStatement {
             network: net_name.to_owned(),
-            arm: vk.arm,
+            arm,
             prev_outpoint: ParentOutpoint {
                 txid_raw: io.vin0_outpoint.txid_raw,
                 vout: io.vin0_outpoint.vout,
@@ -601,8 +735,8 @@ impl OptimisticChannelFinalityEngine {
             balance_b_after: bal_b_after,
             withdraw_authority_a: auth_a,
             withdraw_authority_b: auth_b,
-            lms_pubkey_a: vk.lms_pubkey_a,
-            lms_pubkey_b: vk.lms_pubkey_b,
+            lms_pubkey_a,
+            lms_pubkey_b,
             tap_manifest_next_commitment: req.tap_manifest_next_commitment,
         };
         let transition_digest = stmt.transition_digest();
@@ -621,17 +755,21 @@ impl OptimisticChannelFinalityEngine {
             txid,
             PendingChannelTransition {
                 transition_txid: txid,
+                system: program_system,
                 from_channel: from_channel.clone(),
                 to_channel: to_channel.clone(),
                 program_id: req.program_id,
                 expected_verifier_version: req.expected_verifier_version,
-                arm: vk.arm,
+                arm,
                 expiry_height: req.expiry_height,
                 transition_digest,
+                prior_state_commitment,
+                resulting_state_commitment,
+                tap_manifest_next_commitment: req.tap_manifest_next_commitment,
                 observed_hook: observed_hook.clone(),
                 state_root_before,
-                lms_pubkey_a: vk.lms_pubkey_a,
-                lms_pubkey_b: vk.lms_pubkey_b,
+                lms_pubkey_a,
+                lms_pubkey_b,
                 staged_block_height: req.block_height,
                 raw_tx: req.raw_tx.to_vec(),
                 parent_vin0: req.parent_vin0.clone(),
@@ -646,12 +784,15 @@ impl OptimisticChannelFinalityEngine {
             TransitionAuditEntry {
                 transition_txid: txid,
                 status: ProvisionalStatus::Pending,
+                system: program_system,
                 from_channel: from_channel.clone(),
                 to_channel: to_channel.clone(),
                 rollover_seq,
                 program_id: req.program_id,
                 verifier_version: req.expected_verifier_version,
                 transition_digest,
+                prior_state_commitment,
+                resulting_state_commitment,
                 state_root_before,
                 state_root_after: None,
                 assurance_kind: None,
@@ -663,6 +804,7 @@ impl OptimisticChannelFinalityEngine {
         Ok(ProvisionalAck {
             transition_txid: txid,
             status: ProvisionalStatus::Pending,
+            system: program_system,
             from_channel,
             to_channel,
             rollover_seq,
@@ -670,6 +812,8 @@ impl OptimisticChannelFinalityEngine {
             verifier_version: req.expected_verifier_version,
             expiry_height: req.expiry_height,
             transition_digest,
+            prior_state_commitment,
+            resulting_state_commitment,
             observed_hook: observed_hook.encode(),
             finalized_state_root_before: state_root_before,
             provisional_state_root,
@@ -840,10 +984,85 @@ impl OptimisticChannelFinalityEngine {
             pending.expiry_height,
             &pending.program_id,
         );
+        let (public_inputs, predecoded_slots, auth_transition_commitment) = match pending.system {
+            ZkSystem::QproofChannel => (
+                vec![bind_el, pending.transition_digest, req.expected_hook_digest],
+                None,
+                [0u8; 32],
+            ),
+            ZkSystem::WhirChannel => {
+                let Some(proof_body) = req.proof_envelope.get(4..) else {
+                    self.reject_pending(pending, "MalformedProofEnvelope".into());
+                    return Err(OptimisticFinalityError::ProofRejected(
+                        "MalformedProofEnvelope".into(),
+                    ));
+                };
+                let whir_blob = match WhirChannelProofBlobV1::decode(pending.arm, proof_body) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let msg = format!("{e:?}");
+                        self.reject_pending(pending, msg.clone());
+                        return Err(OptimisticFinalityError::ProofRejected(msg));
+                    }
+                };
+                let (slot_a, slot_b) = match whir_blob.qproof.slots() {
+                    Ok(s) => s,
+                    Err(e) => {
+                        let msg = format!("{e:?}");
+                        self.reject_pending(pending, msg.clone());
+                        return Err(OptimisticFinalityError::ProofRejected(msg));
+                    }
+                };
+                let computed_sync_hook = compute_qproof_hook_digest(
+                    &pending.transition_digest,
+                    &whir_blob.qproof.sig_a,
+                    &whir_blob.qproof.sig_b,
+                    pending.tap_manifest_next_commitment,
+                );
+                let computed_opt_hook = compute_provisional_hook_digest(
+                    &pending.transition_digest,
+                    pending.tap_manifest_next_commitment,
+                );
+                if req.expected_hook_digest != computed_sync_hook
+                    && req.expected_hook_digest != computed_opt_hook
+                {
+                    self.reject_pending(pending, "WhirHookDigestMismatch".into());
+                    return Err(OptimisticFinalityError::TransitionIdentityMismatch(
+                        "WHIR proof hook digest mismatches provisional/synchronous hook commitment",
+                    ));
+                }
+                let auth_commit = compute_whir_auth_transition_commitment(
+                    &pending.prior_state_commitment,
+                    &pending.resulting_state_commitment,
+                    &pending.transition_digest,
+                    slot_a,
+                    slot_b,
+                );
+                (
+                    vec![
+                        bind_el,
+                        self.genesis_hash,
+                        pending.prior_state_commitment,
+                        pending.resulting_state_commitment,
+                        pending.transition_digest,
+                        auth_commit,
+                    ],
+                    Some((slot_a, slot_b)),
+                    auth_commit,
+                )
+            }
+            other => {
+                self.reject_pending(pending, format!("UnsupportedSystem({other:?})"));
+                return Err(OptimisticFinalityError::ProgramSystemMismatch {
+                    expected: ZkSystem::WhirChannel,
+                    got: other,
+                });
+            }
+        };
         let payload = ZkVerifyPayload {
-            system: ZkSystem::QproofChannel.code(),
+            system: pending.system.code(),
             program_id: pending.program_id,
-            public_inputs: vec![bind_el, pending.transition_digest, req.expected_hook_digest],
+            public_inputs,
             proof: req.proof_envelope.to_vec(),
             expiry: pending.expiry_height,
         };
@@ -887,15 +1106,29 @@ impl OptimisticChannelFinalityEngine {
         }
 
         // 6. Enforce single-use LMS OTS slots atomically before committing!
-        let proof_body = req
-            .proof_envelope
-            .get(4..)
-            .ok_or_else(|| OptimisticFinalityError::ProofRejected("ProofEnvelope".into()))?;
-        let blob = QproofChannelProofBlobV1::decode(pending.arm, proof_body)
-            .map_err(|e| OptimisticFinalityError::ProofRejected(format!("{e:?}")))?;
-        let (slot_a, slot_b) = blob
-            .slots()
-            .map_err(|e| OptimisticFinalityError::ProofRejected(format!("{e:?}")))?;
+        let (slot_a, slot_b) = if let Some(slots) = predecoded_slots {
+            slots
+        } else {
+            let proof_body = req
+                .proof_envelope
+                .get(4..)
+                .ok_or_else(|| OptimisticFinalityError::ProofRejected("ProofEnvelope".into()))?;
+            let blob = QproofChannelProofBlobV1::decode(pending.arm, proof_body)
+                .map_err(|e| OptimisticFinalityError::ProofRejected(format!("{e:?}")))?;
+            blob.slots()
+                .map_err(|e| OptimisticFinalityError::ProofRejected(format!("{e:?}")))?
+        };
+        let final_auth_commit = if pending.system == ZkSystem::WhirChannel {
+            auth_transition_commitment
+        } else {
+            compute_whir_auth_transition_commitment(
+                &pending.prior_state_commitment,
+                &pending.resulting_state_commitment,
+                &pending.transition_digest,
+                slot_a,
+                slot_b,
+            )
+        };
 
         if self
             .qproof_slots
@@ -974,10 +1207,14 @@ impl OptimisticChannelFinalityEngine {
             transition_txid: pending.transition_txid,
             proof_txid: req.proof_txid,
             status: ProvisionalStatus::Finalized,
+            system: pending.system,
             program_id: pending.program_id,
             verifier_version: program.verifier_version,
             assurance_kind: assurance,
             transition_digest: pending.transition_digest,
+            prior_state_commitment: pending.prior_state_commitment,
+            resulting_state_commitment: pending.resulting_state_commitment,
+            auth_transition_commitment: final_auth_commit,
             hook_digest: req.expected_hook_digest,
             lms_slot_a: slot_a,
             lms_slot_b: slot_b,

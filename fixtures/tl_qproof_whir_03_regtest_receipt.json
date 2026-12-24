@@ -1,0 +1,837 @@
+{
+  "schema_version": "tl-qproof-whir-03-regtest-receipt/v1",
+  "environment": {
+    "os": "Windows",
+    "arch": "AMD64",
+    "bitcoin_core_subversion": "/Satoshi:31.1.0/",
+    "bitcoin_core_version": 310100,
+    "bitcoin_chain": "regtest",
+    "regtest_genesis_hash": "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206",
+    "standard_policy_enforced": true,
+    "pure_cpu_zero_cuda": true
+  },
+  "whir_setup": {
+    "cache_hit": true,
+    "composed_classical_merkle_bits": 120.04784815418853,
+    "composed_quantum_bht_merkle_bits": 81.33419563466187,
+    "interactive_union_bound_bits": 100.62058919664102,
+    "nnz": 1388042,
+    "num_cons": 251970,
+    "num_io": 160,
+    "num_vars": 246387,
+    "ok": true,
+    "profile_id": "r1_f6_4_p16",
+    "relation_id": "tl/qproof-channel-transition-whir/v1",
+    "rom_with_pow_union_bound_bits": 113.91634463985923,
+    "setup_ms": 2368.6139000000003,
+    "soundness_gate_passed": true,
+    "soundness_regime": "JohnsonBound",
+    "theorem_backed": true,
+    "verifier_version": 1,
+    "vk_bytes": 27761837,
+    "vk_sha256": "e3c02889b1fde2f2460b1431a1eb48e0bd6d83d7123015449983425e0e2c3ee1"
+  },
+  "whir_prover_process_metrics": {
+    "peak_rss_kib": 908652.0,
+    "cpu_user_ms": 304187.5,
+    "cpu_sys_ms": 61203.125
+  },
+  "registry_inventory": [
+    {
+      "backendId": "zk_stark_reserved",
+      "zkSystemCode": 1,
+      "registeredInZkVerifyV1": true,
+      "verifierVersion": null,
+      "implementedInProcess": false,
+      "status": "STUBBED_RESERVED",
+      "assuranceKind": "unimplemented",
+      "canAuthorizeFinalChannelSettlement": false,
+      "sourceModule": "src/zk_verify.rs + src/registry_zk.rs",
+      "notes": "ZkSystem::Stark = 1 unconditionally rejected at registration (RegistryError::ZkSystemReserved); design doc only."
+    },
+    {
+      "backendId": "zk_nova_pallas_vesta",
+      "zkSystemCode": 2,
+      "registeredInZkVerifyV1": true,
+      "verifierVersion": 1,
+      "implementedInProcess": true,
+      "status": "IMPLEMENTED_RECEIPT_ONLY",
+      "assuranceKind": "actual_cryptographic",
+      "canAuthorizeFinalChannelSettlement": false,
+      "sourceModule": "src/zk_nova/ + src/zk_verify.rs (ZkNovaAdapter)",
+      "notes": "Real zero-dep nova-snark 0.76 CompressedSNARK (ppsnark+IPA) verifier; Phase-1 StatementReceipt only, no balance movement."
+    },
+    {
+      "backendId": "zk_qproof_channel_v1",
+      "zkSystemCode": 3,
+      "registeredInZkVerifyV1": true,
+      "verifierVersion": 1,
+      "implementedInProcess": true,
+      "status": "IMPLEMENTED_OPTIMISTIC_FINALITY",
+      "assuranceKind": "actual_cryptographic",
+      "canAuthorizeFinalChannelSettlement": true,
+      "sourceModule": "src/zk_qproof_adapter.rs + src/qproof_channel_auth.rs + src/qproof_optimistic_finality.rs",
+      "notes": "Real zero-dep RFC 8554 LMS-SHA256-M32-H5 + QPVM-TAP-01 Taproot adjunct verifier integrated with Registry and optimistic finality gate (reference comparator)."
+    },
+    {
+      "backendId": "zk_whir_channel_v1",
+      "zkSystemCode": 4,
+      "registeredInZkVerifyV1": true,
+      "verifierVersion": 1,
+      "implementedInProcess": false,
+      "status": "IMPLEMENTED_WHIR_GATED_OPTIMISTIC_FINALITY",
+      "assuranceKind": "actual_cryptographic",
+      "canAuthorizeFinalChannelSettlement": true,
+      "sourceModule": "src/zk_whir_channel.rs + tl-whir-channel (ethereum/spartan-whir + p3-whir pure-CPU verifier)",
+      "notes": "Version-pinned Spartan-WHIR SPARK R1CS verifier (tl/qproof-channel-transition-whir/v1, 116-bit JohnsonBound/UniqueDecoding) + native RFC 8554 LMS/QPVM-TAP-01 gated via ZkVerifyV1 Registry."
+    },
+    {
+      "backendId": "whir_state_oracle_external",
+      "zkSystemCode": null,
+      "registeredInZkVerifyV1": false,
+      "verifierVersion": 1,
+      "implementedInProcess": false,
+      "status": "EXTERNAL_SUBPROCESS_VERIFIER_STATEMENT_ONLY_IN_CRATE",
+      "assuranceKind": "external_cryptographic_not_in_zk_registry",
+      "canAuthorizeFinalChannelSettlement": false,
+      "sourceModule": "src/whir_state_oracle_settlement.rs",
+      "notes": "Canonical state root & WHIR statement builder in Rust; cryptographic WHIR verification runs in external shz-whir-verifier process."
+    },
+    {
+      "backendId": "zktl_cairo_stwo_batch",
+      "zkSystemCode": null,
+      "registeredInZkVerifyV1": false,
+      "verifierVersion": null,
+      "implementedInProcess": false,
+      "status": "METADATA_INSPECTOR_ONLY_UNVERIFIED",
+      "assuranceKind": "unverified_claim_parser",
+      "canAuthorizeFinalChannelSettlement": false,
+      "sourceModule": "src/zk_batch.rs + src/bin/tradelayer-zk-inspect.rs",
+      "notes": "Checks JSON/TSV receipt hash chain consistency only; prints stwo_proof=UNVERIFIED."
+    },
+    {
+      "backendId": "sp1_m16_deposit_attestation",
+      "zkSystemCode": null,
+      "registeredInZkVerifyV1": false,
+      "verifierVersion": null,
+      "implementedInProcess": false,
+      "status": "PUBLIC_VALUES_PARSER_ONLY_UNVERIFIED",
+      "assuranceKind": "external_wrap_unverified_in_crate",
+      "canAuthorizeFinalChannelSettlement": false,
+      "sourceModule": "src/zk_deposit.rs",
+      "notes": "Parses 1,292-byte NHC1+PAY1 committed public values against caller WrapStatement; SP1 wrap proof is verified externally."
+    },
+    {
+      "backendId": "mock_zk_verifier",
+      "zkSystemCode": 2,
+      "registeredInZkVerifyV1": false,
+      "verifierVersion": 1,
+      "implementedInProcess": true,
+      "status": "TEST_MOCK_ONLY",
+      "assuranceKind": "mock_only",
+      "canAuthorizeFinalChannelSettlement": false,
+      "sourceModule": "src/zk_verify.rs (MockZkVerifier)",
+      "notes": "Accepts literal TL-MOCK-ZK-PROOF/v1 magic bytes for unit tests; explicitly blocked by optimistic finality gate."
+    },
+    {
+      "backendId": "recorded_zk_verifier",
+      "zkSystemCode": null,
+      "registeredInZkVerifyV1": false,
+      "verifierVersion": null,
+      "implementedInProcess": true,
+      "status": "RECEIPT_REPLAY_ONLY",
+      "assuranceKind": "receipt_replay_only",
+      "canAuthorizeFinalChannelSettlement": false,
+      "sourceModule": "src/zk_verify.rs (RecordedZkVerifier)",
+      "notes": "Replays prior block receipt strings during rollback/checkpoint rebuild without running proof math; explicitly blocked by finality gate."
+    }
+  ],
+  "accounting_equivalence_across_modes": true,
+  "modes": {
+    "mode_a_native_qproof_optimistic": {
+      "mode_id": "mode_a_native_qproof_optimistic",
+      "label": "Comparator (Native Qproof Optimistic, ZkSystem::QproofChannel = 3)",
+      "verifier_system": "ZkSystem::QproofChannel (code=3)",
+      "whir_proof_verified": false,
+      "optimistic_provisional": true,
+      "verifier_version": 1,
+      "assurance_kind": "actual_cryptographic",
+      "n_transitions": 10,
+      "lms_tree_keygen_ms": 3355.427,
+      "final_accounting": {
+        "col_a_atoms": 99311500,
+        "col_b_atoms": 100686500,
+        "fee_sink_atoms": 2000,
+        "total_conserved_atoms": 200000000,
+        "withdraw_txids": [
+          "d8ee803ab06fe35b94591c927d9ec5b70ad4caf0f20cd65ce751ccc4f9570c31",
+          "d43b9d1623a4d3e7cae97b7624a21ccc27b067f03d68b32ce267d4735edc104f"
+        ]
+      },
+      "bytes": {
+        "tx_vsize_vbytes": {
+          "n": 10,
+          "min": 197.0,
+          "p50": 198.0,
+          "p95": 206.0,
+          "max": 206.0,
+          "mean": 199.2
+        },
+        "witness_bytes": {
+          "n": 10,
+          "min": 68.0,
+          "p50": 68.0,
+          "p95": 68.0,
+          "max": 68.0,
+          "mean": 68.0
+        },
+        "qproof_blob_bytes": 3170,
+        "whir_shzw01_bytes": 0,
+        "total_proof_envelope_bytes": 3174
+      },
+      "tradelayer_compute_latency_ms": {
+        "perceived_initial_ack": {
+          "n": 10,
+          "min": 28.7649,
+          "p50": 34.5758,
+          "p95": 64.356,
+          "max": 71.3933,
+          "mean": 38.9921
+        },
+        "total_time_to_finality": {
+          "n": 10,
+          "min": 41.8489,
+          "p50": 52.4474,
+          "p95": 93.9386,
+          "max": 97.5125,
+          "mean": 59.7224
+        },
+        "components": {
+          "cosign": {
+            "n": 10,
+            "min": 27.7595,
+            "p50": 33.625,
+            "p95": 63.2628,
+            "max": 70.5237,
+            "mean": 37.9845
+          },
+          "lms_prove": {
+            "n": 10,
+            "min": 37.3719,
+            "p50": 47.5105,
+            "p95": 88.4343,
+            "max": 92.7092,
+            "mean": 54.3428
+          },
+          "whir_prove": {
+            "n": 10,
+            "min": 0.0,
+            "p50": 0.0,
+            "p95": 0.0,
+            "max": 0.0,
+            "mean": 0.0
+          },
+          "stage_provisional": {
+            "n": 10,
+            "min": 0.8696,
+            "p50": 0.9936,
+            "p95": 1.2666,
+            "max": 1.3665,
+            "mean": 1.0076
+          },
+          "transport_ipc": {
+            "n": 10,
+            "min": 0.7,
+            "p50": 0.8478,
+            "p95": 1.259,
+            "max": 1.2712,
+            "mean": 0.9389
+          },
+          "verifier_dispatch": {
+            "n": 10,
+            "min": 0.028,
+            "p50": 0.0315,
+            "p95": 0.1371,
+            "max": 0.147,
+            "mean": 0.0549
+          },
+          "native_auth_verify": {
+            "n": 10,
+            "min": 3.361,
+            "p50": 3.8655,
+            "p95": 4.4101,
+            "max": 4.46,
+            "mean": 3.8847
+          },
+          "whir_verify": {
+            "n": 10,
+            "min": 0.0,
+            "p50": 0.0,
+            "p95": 0.0,
+            "max": 0.0,
+            "mean": 0.0
+          },
+          "settlement_commit": {
+            "n": 10,
+            "min": 0.383,
+            "p50": 0.424,
+            "p95": 0.7169,
+            "max": 0.721,
+            "mean": 0.501
+          }
+        }
+      },
+      "bitcoin_regtest_confirmation_ms": {
+        "n": 10,
+        "min": 15.1622,
+        "p50": 27.4864,
+        "p95": 42.7366,
+        "max": 46.3694,
+        "mean": 27.8004
+      },
+      "throughput_tx_per_sec": {
+        "perceived_ack_tradelayer_only": 25.65,
+        "finalized_tradelayer_only": 16.744
+      },
+      "rust_process_metrics": {
+        "peak_rss_kib": 6052.0,
+        "cpu_user_ms": 62.5,
+        "cpu_sys_ms": 0.0
+      },
+      "lms_worker_metrics": {
+        "peak_rss_kib": 43236.0,
+        "cpu_user_ms": 2531.25,
+        "cpu_sys_ms": 1000.0
+      }
+    },
+    "mode_b_whir_sync": {
+      "mode_id": "mode_b_whir_sync",
+      "label": "WHIR-Backed Synchronous (ZkSystem::WhirChannel = 4)",
+      "verifier_system": "ZkSystem::WhirChannel (code=4)",
+      "whir_proof_verified": true,
+      "whir_relation_id": "tl/qproof-channel-transition-whir/v1",
+      "whir_profile_id": "r1_f6_4_p16",
+      "whir_vk_sha256": "e3c02889b1fde2f2460b1431a1eb48e0bd6d83d7123015449983425e0e2c3ee1",
+      "optimistic_provisional": false,
+      "verifier_version": 1,
+      "assurance_kind": "actual_cryptographic",
+      "program_id": "cb8e3a934ee601e68d7817d47ba372be9eb127939dcbec1a074fccee3e135e36",
+      "vk_bytes": 246,
+      "lms_tree_keygen_ms": 3288.08,
+      "n_transitions": 10,
+      "pre_withdraw_snapshot": {
+        "ok": true,
+        "finalizedStateRoot": "415bd2acc358d0257a52064414069293938f48156e04882cb6e01f79963f8808",
+        "pendingCount": 0,
+        "finalizedCount": 10,
+        "rejectedCount": 0,
+        "expiredCount": 0,
+        "zkProgramCount": 1,
+        "zkReceiptCount": 10,
+        "zkStatementCount": 10,
+        "spentLmsSlotCount": 20,
+        "requireActualVerification": true,
+        "pinnedVerifierVersion": 1,
+        "qualification": {
+          "productionQualified": false,
+          "publicChainQualified": false
+        }
+      },
+      "final_accounting": {
+        "col_a_atoms": 99311500,
+        "col_b_atoms": 100686500,
+        "fee_sink_atoms": 2000,
+        "total_conserved_atoms": 200000000,
+        "withdraw_txids": [
+          "fcfdac0331065e12fa2c27c751a3d2a707c5cc45fe10daa9f6fb1e8882f14843",
+          "78c947a8b16638af52df29fb6da15f9a2bcc19e335a6d333cddffce4116779ef"
+        ]
+      },
+      "bytes": {
+        "tx_vsize_vbytes": {
+          "n": 10,
+          "min": 197.0,
+          "p50": 198.0,
+          "p95": 206.0,
+          "max": 206.0,
+          "mean": 199.2
+        },
+        "witness_bytes": {
+          "n": 10,
+          "min": 68.0,
+          "p50": 68.0,
+          "p95": 68.0,
+          "max": 68.0,
+          "mean": 68.0
+        },
+        "qproof_blob_bytes": 3170,
+        "whir_raw_proof_bytes": {
+          "n": 10,
+          "min": 1016797.0,
+          "p50": 1021869.0,
+          "p95": 1024790.6,
+          "max": 1025309.0,
+          "mean": 1021801.8
+        },
+        "whir_shzw01_bytes": {
+          "n": 10,
+          "min": 1017584.0,
+          "p50": 1022656.0,
+          "p95": 1025577.6,
+          "max": 1026096.0,
+          "mean": 1022588.8
+        },
+        "total_proof_envelope_bytes": {
+          "n": 10,
+          "min": 1020766.0,
+          "p50": 1025838.0,
+          "p95": 1028759.6,
+          "max": 1029278.0,
+          "mean": 1025770.8
+        }
+      },
+      "tradelayer_compute_latency_ms": {
+        "perceived_initial_ack": {
+          "n": 10,
+          "min": 3028.2949,
+          "p50": 4656.4724,
+          "p95": 6463.1347,
+          "max": 7105.2979,
+          "mean": 4542.4227
+        },
+        "total_time_to_finality": {
+          "n": 10,
+          "min": 3028.2949,
+          "p50": 4656.4724,
+          "p95": 6463.1347,
+          "max": 7105.2979,
+          "mean": 4542.4227
+        },
+        "components": {
+          "cosign": {
+            "n": 10,
+            "min": 23.1672,
+            "p50": 25.5713,
+            "p95": 43.8536,
+            "max": 50.6755,
+            "mean": 29.0197
+          },
+          "lms_prove": {
+            "n": 10,
+            "min": 30.1531,
+            "p50": 53.357,
+            "p95": 98.9485,
+            "max": 115.7001,
+            "mean": 59.6894
+          },
+          "whir_r1cs_synth": {
+            "n": 10,
+            "min": 87.944,
+            "p50": 123.6065,
+            "p95": 139.9456,
+            "max": 141.724,
+            "mean": 120.5158
+          },
+          "whir_prove": {
+            "n": 10,
+            "min": 2670.853,
+            "p50": 4243.605,
+            "p95": 4977.5078,
+            "max": 5329.838,
+            "mean": 3913.2961
+          },
+          "whir_prove_with_ipc": {
+            "n": 10,
+            "min": 2801.7634,
+            "p50": 4393.8735,
+            "p95": 5103.3191,
+            "max": 5438.9788,
+            "mean": 4051.1542
+          },
+          "stage_provisional": {
+            "n": 10,
+            "min": 0.7577,
+            "p50": 1.077,
+            "p95": 1.5768,
+            "max": 1.6245,
+            "mean": 1.1587
+          },
+          "transport_ipc": {
+            "n": 10,
+            "min": 70.2676,
+            "p50": 83.9162,
+            "p95": 93.0208,
+            "max": 93.2264,
+            "mean": 83.3213
+          },
+          "verifier_dispatch": {
+            "n": 10,
+            "min": 0.357,
+            "p50": 0.675,
+            "p95": 1.2035,
+            "max": 1.478,
+            "mean": 0.6934
+          },
+          "native_auth_verify": {
+            "n": 10,
+            "min": 2.89,
+            "p50": 4.1805,
+            "p95": 8.5267,
+            "max": 10.923,
+            "mean": 4.9217
+          },
+          "whir_verify": {
+            "n": 10,
+            "min": 40.659,
+            "p50": 47.507,
+            "p95": 74.8576,
+            "max": 75.012,
+            "mean": 53.3758
+          },
+          "whir_verifier_ipc": {
+            "n": 10,
+            "min": 25.585,
+            "p50": 30.838,
+            "p95": 35.6362,
+            "max": 35.696,
+            "mean": 31.2909
+          },
+          "total_verify_in_registry": {
+            "n": 10,
+            "min": 70.142,
+            "p50": 86.555,
+            "p95": 1348.9524,
+            "max": 2358.842,
+            "mean": 316.9335
+          },
+          "settlement_commit": {
+            "n": 10,
+            "min": 0.389,
+            "p50": 0.4305,
+            "p95": 0.547,
+            "max": 0.583,
+            "mean": 0.4525
+          }
+        }
+      },
+      "bitcoin_regtest_confirmation_ms": {
+        "n": 10,
+        "min": 16.3574,
+        "p50": 32.4765,
+        "p95": 71.5053,
+        "max": 86.4488,
+        "mean": 38.773
+      },
+      "throughput_tx_per_sec": {
+        "perceived_ack_tradelayer_only": 0.22,
+        "finalized_tradelayer_only": 0.22
+      },
+      "rust_process_metrics": {
+        "peak_rss_kib": 20748.0,
+        "cpu_user_ms": 562.5,
+        "cpu_sys_ms": 203.125
+      },
+      "lms_worker_metrics": {
+        "peak_rss_kib": 42760.0,
+        "cpu_user_ms": 2062.5,
+        "cpu_sys_ms": 984.375
+      },
+      "sample_txids": [
+        "4d8328dfe843897ba8a37da3f4c74c56de5d2c414c29dc69c583b22f8302c312",
+        "0bf5bd5648f369500eee902106f3828cf263f1e69093f6d3e9d1de80d09f49d7"
+      ]
+    },
+    "mode_c_whir_optimistic": {
+      "mode_id": "mode_c_whir_optimistic",
+      "label": "WHIR-Backed Optimistic Provisional -> Async Verified Finality (ZkSystem::WhirChannel = 4)",
+      "verifier_system": "ZkSystem::WhirChannel (code=4)",
+      "whir_proof_verified": true,
+      "whir_relation_id": "tl/qproof-channel-transition-whir/v1",
+      "whir_profile_id": "r1_f6_4_p16",
+      "whir_vk_sha256": "e3c02889b1fde2f2460b1431a1eb48e0bd6d83d7123015449983425e0e2c3ee1",
+      "optimistic_provisional": true,
+      "verifier_version": 1,
+      "assurance_kind": "actual_cryptographic",
+      "program_id": "a86862f005826f3a5dbb3e19d2bc3adfbbc00e7c0bf72b4d8512bfea328c5e95",
+      "vk_bytes": 246,
+      "lms_tree_keygen_ms": 3886.545,
+      "n_transitions": 10,
+      "pre_withdraw_snapshot": {
+        "ok": true,
+        "finalizedStateRoot": "fac699d0bce853038a7c01b20ac1778c6f36b487abb1f1f669f6ccaffbae0ca3",
+        "pendingCount": 0,
+        "finalizedCount": 10,
+        "rejectedCount": 0,
+        "expiredCount": 0,
+        "zkProgramCount": 1,
+        "zkReceiptCount": 10,
+        "zkStatementCount": 10,
+        "spentLmsSlotCount": 20,
+        "requireActualVerification": true,
+        "pinnedVerifierVersion": 1,
+        "qualification": {
+          "productionQualified": false,
+          "publicChainQualified": false
+        }
+      },
+      "final_accounting": {
+        "col_a_atoms": 99311500,
+        "col_b_atoms": 100686500,
+        "fee_sink_atoms": 2000,
+        "total_conserved_atoms": 200000000,
+        "withdraw_txids": [
+          "063a6908affc85334bc3d8dcfd7a3ebfc7d36313ab0ba5c60bc786e044a15462",
+          "e72a1fa721c6c8918b64fb0c1861ff56e46fb352882bd47097fe4da20fa4d076"
+        ]
+      },
+      "bytes": {
+        "tx_vsize_vbytes": {
+          "n": 10,
+          "min": 197.0,
+          "p50": 198.0,
+          "p95": 206.0,
+          "max": 206.0,
+          "mean": 199.2
+        },
+        "witness_bytes": {
+          "n": 10,
+          "min": 68.0,
+          "p50": 68.0,
+          "p95": 68.0,
+          "max": 68.0,
+          "mean": 68.0
+        },
+        "qproof_blob_bytes": 3170,
+        "whir_raw_proof_bytes": {
+          "n": 10,
+          "min": 1019005.0,
+          "p50": 1021437.0,
+          "p95": 1023029.0,
+          "max": 1023389.0,
+          "mean": 1021277.0
+        },
+        "whir_shzw01_bytes": {
+          "n": 10,
+          "min": 1019792.0,
+          "p50": 1022224.0,
+          "p95": 1023816.0,
+          "max": 1024176.0,
+          "mean": 1022064.0
+        },
+        "total_proof_envelope_bytes": {
+          "n": 10,
+          "min": 1022974.0,
+          "p50": 1025406.0,
+          "p95": 1026998.0,
+          "max": 1027358.0,
+          "mean": 1025246.0
+        }
+      },
+      "tradelayer_compute_latency_ms": {
+        "perceived_initial_ack": {
+          "n": 10,
+          "min": 24.2006,
+          "p50": 27.7471,
+          "p95": 66.0754,
+          "max": 67.7928,
+          "mean": 35.8054
+        },
+        "total_time_to_finality": {
+          "n": 10,
+          "min": 3098.6529,
+          "p50": 4535.7309,
+          "p95": 6187.2671,
+          "max": 7146.3982,
+          "mean": 4538.2559
+        },
+        "components": {
+          "cosign": {
+            "n": 10,
+            "min": 23.3797,
+            "p50": 26.5637,
+            "p95": 65.0722,
+            "max": 66.9676,
+            "mean": 34.7204
+          },
+          "lms_prove": {
+            "n": 10,
+            "min": 30.213,
+            "p50": 66.6919,
+            "p95": 98.8351,
+            "max": 100.7136,
+            "mean": 62.6662
+          },
+          "whir_r1cs_synth": {
+            "n": 10,
+            "min": 91.281,
+            "p50": 128.533,
+            "p95": 163.2903,
+            "max": 167.546,
+            "mean": 126.7796
+          },
+          "whir_prove": {
+            "n": 10,
+            "min": 2810.06,
+            "p50": 4106.78,
+            "p95": 4766.82,
+            "max": 4907.836,
+            "mean": 3971.1774
+          },
+          "whir_prove_with_ipc": {
+            "n": 10,
+            "min": 2914.8841,
+            "p50": 4268.3899,
+            "p95": 4914.0564,
+            "max": 5073.3123,
+            "mean": 4114.8712
+          },
+          "stage_provisional": {
+            "n": 10,
+            "min": 0.8209,
+            "p50": 1.0453,
+            "p95": 1.4605,
+            "max": 1.501,
+            "mean": 1.085
+          },
+          "transport_ipc": {
+            "n": 10,
+            "min": 69.4448,
+            "p50": 76.9342,
+            "p95": 103.8498,
+            "max": 117.9851,
+            "mean": 80.9332
+          },
+          "verifier_dispatch": {
+            "n": 10,
+            "min": 0.313,
+            "p50": 0.4695,
+            "p95": 0.743,
+            "max": 0.829,
+            "mean": 0.4835
+          },
+          "native_auth_verify": {
+            "n": 10,
+            "min": 3.441,
+            "p50": 3.827,
+            "p95": 29.5621,
+            "max": 40.035,
+            "mean": 8.8155
+          },
+          "whir_verify": {
+            "n": 10,
+            "min": 40.957,
+            "p50": 51.253,
+            "p95": 69.7191,
+            "max": 70.391,
+            "mean": 53.2907
+          },
+          "whir_verifier_ipc": {
+            "n": 10,
+            "min": 24.387,
+            "p50": 29.828,
+            "p95": 45.0339,
+            "max": 50.285,
+            "mean": 31.6504
+          },
+          "total_verify_in_registry": {
+            "n": 10,
+            "min": 69.302,
+            "p50": 99.8675,
+            "p95": 1118.3,
+            "max": 1933.853,
+            "mean": 278.7612
+          },
+          "settlement_commit": {
+            "n": 10,
+            "min": 0.351,
+            "p50": 0.5095,
+            "p95": 0.8204,
+            "max": 0.896,
+            "mean": 0.5407
+          }
+        }
+      },
+      "bitcoin_regtest_confirmation_ms": {
+        "n": 10,
+        "min": 28.9161,
+        "p50": 53.2602,
+        "p95": 67.013,
+        "max": 70.1502,
+        "mean": 50.7353
+      },
+      "throughput_tx_per_sec": {
+        "perceived_ack_tradelayer_only": 27.93,
+        "finalized_tradelayer_only": 0.22
+      },
+      "rust_process_metrics": {
+        "peak_rss_kib": 20336.0,
+        "cpu_user_ms": 453.125,
+        "cpu_sys_ms": 250.0
+      },
+      "lms_worker_metrics": {
+        "peak_rss_kib": 42924.0,
+        "cpu_user_ms": 2062.5,
+        "cpu_sys_ms": 953.125
+      },
+      "sample_txids": [
+        "525e3c81939d77ca07ac89790fc66d5dee220ac00363244ac64ea0800204a518",
+        "a6886ceac216d3fbf39d481166dacf4eb75e602ea7cbd04f0a578abf68a2b72a"
+      ]
+    }
+  },
+  "gates": {
+    "W_REPLAY_independent_cold_replay": {
+      "gate": "W_REPLAY",
+      "passed": true,
+      "replayed_transitions": 10,
+      "replay_wall_ms": 3816.48,
+      "replayed_state_root": "fac699d0bce853038a7c01b20ac1778c6f36b487abb1f1f669f6ccaffbae0ca3",
+      "matches_primary_state_root": true
+    },
+    "W1_missing_proof_locked_and_expired": {
+      "passed": true,
+      "withdraw_error": "ProvisionalValueLocked { channel: \"bcrt1pfvz3wcswh5qyzfvuukkupdkh3ckvzaq60wyalk966fqvfsdtfs6q6w3px7\" }",
+      "final_status": "Expired",
+      "state_root_unchanged": true
+    },
+    "W2_tampered_whir_proof_rejected": {
+      "passed": true,
+      "error": "ProofRejected(\"Verifier(InvalidProof)\")",
+      "final_status": "Rejected",
+      "state_root_unchanged": true
+    },
+    "W3_wrong_chain_and_swapped_state_proof_rejected": {
+      "passed": true,
+      "wrong_chain_error": "TransitionIdentityMismatch(\"registered WHIR key chain_genesis_hash mismatches engine genesis_hash\")",
+      "swapped_whir_proof_error": "ProofRejected(\"Verifier(InvalidProof)\")",
+      "state_root_unchanged": true
+    },
+    "W4_unavailable_verifier_blocks_then_recovers": {
+      "passed": true,
+      "unavailable_error": "VerifierUnavailable",
+      "status_while_unavailable": "Pending",
+      "recovered_status": "Finalized",
+      "recovered_state_root": "dc1ca960ee5a3fc56420c4114d0b4c8fbf2788a987c33c78bf585bdfd1c11fdb"
+    },
+    "W5_version_mock_recorded_and_ots_reuse_rejected": {
+      "passed": true,
+      "wrong_version_error": "VerifierVersionMismatch { expected: 1, got: 2 }",
+      "mock_verifier_error": "NonAuthoritativeVerifier(MockOnly)",
+      "recorded_verifier_error": "NonAuthoritativeVerifier(ReceiptReplayOnly)",
+      "ots_reuse_error": "OtsSlotAlreadyUsed { party: \"A\", slot: 2 }",
+      "state_root_preserved_after_all_rejections": true
+    },
+    "W6_bitcoin_core_verifychain": {
+      "passed": true,
+      "verifychain_4_0": true,
+      "regtest_height": 198
+    }
+  },
+  "qualification": {
+    "productionQualified": false,
+    "mainnetQualified": false,
+    "l1ScriptPqVerified": false,
+    "regtestQualified": true,
+    "publicTestnet4Qualified": false
+  }
+}

@@ -1,0 +1,237 @@
+{
+  "schema_version": "tl-qproof-whir-03-testnet4-receipt/v1",
+  "network": "testnet4",
+  "genesis_hash": "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043",
+  "bitcoin_core_subversion": "/Satoshi:31.1.0/",
+  "pure_cpu_zero_cuda": true,
+  "program_id": "cc6717146fdbad87e3488610c5489886e061ae85376d5731e0813501e9c001b5",
+  "whir_relation_id": "tl/qproof-channel-transition-whir/v1",
+  "whir_profile_id": "r1_f6_4_p16",
+  "whir_vk_sha256": "e3c02889b1fde2f2460b1431a1eb48e0bd6d83d7123015449983425e0e2c3ee1",
+  "whir_setup": {
+    "cache_hit": true,
+    "composed_classical_merkle_bits": 120.04784815418853,
+    "composed_quantum_bht_merkle_bits": 81.33419563466187,
+    "interactive_union_bound_bits": 100.62058919664102,
+    "nnz": 1388042,
+    "num_cons": 251970,
+    "num_io": 160,
+    "num_vars": 246387,
+    "ok": true,
+    "profile_id": "r1_f6_4_p16",
+    "relation_id": "tl/qproof-channel-transition-whir/v1",
+    "rom_with_pow_union_bound_bits": 113.91634463985923,
+    "setup_ms": 2187.9195,
+    "soundness_gate_passed": true,
+    "soundness_regime": "JohnsonBound",
+    "theorem_backed": true,
+    "verifier_version": 1,
+    "vk_bytes": 27761837,
+    "vk_sha256": "e3c02889b1fde2f2460b1431a1eb48e0bd6d83d7123015449983425e0e2c3ee1"
+  },
+  "participants": {
+    "col_a_address": "tb1qt20y2qgrh4s9fnw2ymu6m0fz260rnnwygd8dfk",
+    "col_b_address": "tb1qv8y7kpgywpn79yh82kszqav3qrx2ny8x6pz8gh",
+    "change_returned_sats": 90394
+  },
+  "channels": {
+    "c0": "tb1pxwj8cpqm0mnadu0mlnt56fvt7r5w4wee7j8qp3gj9y6rkjrz6p8qypxz3r",
+    "c1": "tb1pcz4qp9prrke85s0lmw0xhvq4lkl443ajgvll2p25h5tguj9l7cvq8zwvh3",
+    "c2": "tb1pqxe3tl67cedxgdkq4mm674k0xrfplsqkusvupejg0cvs45yl44fq08qaqy"
+  },
+  "total_miner_fees_sats": 2600,
+  "bitcoin_testnet4_confirmation": {
+    "wave1_commit_confirmation_secs": 707.34,
+    "wave2_rollover_confirmation_secs": 2365.25,
+    "transactions": {
+      "funding_split": {
+        "txid": "a5b43382e5470f29d6e08ce7efbe448e7522d38204e08f70d9f7a1eb2657c8f7",
+        "block_height": 168117,
+        "block_hash": "0000000000000000aa2fb0f7c8afd313a8253bf3ee19856d2cc221db7c751c72",
+        "block_time": 1798116913,
+        "confirmations": 6,
+        "confirmation_wait_secs": 707.2,
+        "vsize": 161,
+        "fee_sats": 400
+      },
+      "commit_a": {
+        "txid": "8eb8d0cd0c78ff380242a6eb02a3852677583ec29fc870d6ec829b2558678da7",
+        "block_height": 168117,
+        "block_hash": "0000000000000000aa2fb0f7c8afd313a8253bf3ee19856d2cc221db7c751c72",
+        "block_time": 1798116913,
+        "confirmations": 6,
+        "confirmation_wait_secs": 707.22,
+        "vsize": 150,
+        "fee_sats": 500,
+        "op_return": "tl41,1njchs,,0,,0"
+      },
+      "commit_b": {
+        "txid": "0dc4d7e5229736acb8681164669d8dde504093571ba4ab132daa180872484981",
+        "block_height": 168117,
+        "block_hash": "0000000000000000aa2fb0f7c8afd313a8253bf3ee19856d2cc221db7c751c72",
+        "block_time": 1798116913,
+        "confirmations": 6,
+        "confirmation_wait_secs": 707.22,
+        "vsize": 150,
+        "fee_sats": 500,
+        "op_return": "tl41,1njchs,,0,,0"
+      },
+      "rollover_1": {
+        "txid": "24683d02581437cd76dbcf1cf01e0f692d7c65206777cc3fa93126cfdea17c9f",
+        "block_height": 168123,
+        "block_hash": "000000002ac4634711c4b120a0cd4f3e76c42f6102f1a8e1c3ba7ac5bbd18d6e",
+        "block_time": 1798124119,
+        "confirmations": 2,
+        "confirmation_wait_secs": 2365.17,
+        "fee_sats": 600,
+        "op_return": "tl~11,1,1:5cwg:-5do8:rs,qptap1:1ed9f01560a16f82e8c8110f7678202a8e01a8a4",
+        "whir_statement_sha256": "df421957d6fae5e1354fc9ab59c3a33b83a03081ba938da59f8b2012e6e37df2",
+        "whir_envelope_sha256": "ad117dd068d0f04c93c4ff55fb560066b8fa617e8bb60c4d7e93344d5d2264b3",
+        "whir_shzw01_bytes": 1024080,
+        "prove_metrics": {
+          "cosign_ms": 53.863,
+          "lms_prove_ms": 40.235,
+          "whir_synth_ms": 110.029,
+          "whir_prove_ms": 2490.634,
+          "whir_prove_wall_ms": 2621.861
+        }
+      },
+      "rollover_2": {
+        "txid": "f1610d67c445b4e724a0ecf252d3980f5809a8561fec1464b07824a9440089c6",
+        "block_height": 168123,
+        "block_hash": "000000002ac4634711c4b120a0cd4f3e76c42f6102f1a8e1c3ba7ac5bbd18d6e",
+        "block_time": 1798124119,
+        "confirmations": 2,
+        "confirmation_wait_secs": 2365.17,
+        "fee_sats": 600,
+        "op_return": "tl~11,2,1:-2klc:2jtk:rs,qptap1:384bdf77c59cfcd05fcfcfea90a0b62fc8b8052a",
+        "whir_statement_sha256": "c4dba3e6436c400770c096bd8d2e911fc59626ceec9593de6f5a1ba4a4878a9e",
+        "whir_envelope_sha256": "226fe1bea4f95fdddedc6697656167ae868e493f371388b906cfabe85c61dd85",
+        "whir_shzw01_bytes": 1024912,
+        "prove_metrics": {
+          "cosign_ms": 23.051,
+          "lms_prove_ms": 50.709,
+          "whir_synth_ms": 123.875,
+          "whir_prove_ms": 2415.492,
+          "whir_prove_wall_ms": 2555.6
+        }
+      }
+    }
+  },
+  "two_node_independent_replay": {
+    "exact_agreement": true,
+    "agreed_finalized_state_root": "245c1f94537d7dbb5bf97f72d33b3806e9573e9bd42c2dde49e997635df35c89",
+    "agreed_balances": {
+      "col_a_atoms": 100130000,
+      "col_b_atoms": 99868000,
+      "fee_sink_atoms": 2000,
+      "total_conserved_atoms": 200000000
+    },
+    "node_a": {
+      "node_label": "isolated_node_a",
+      "finalized_state_root": "245c1f94537d7dbb5bf97f72d33b3806e9573e9bd42c2dde49e997635df35c89",
+      "final_channel": "tb1pqxe3tl67cedxgdkq4mm674k0xrfplsqkusvupejg0cvs45yl44fq08qaqy",
+      "col_a_atoms": 100130000,
+      "col_b_atoms": 99868000,
+      "fee_sink_atoms": 2000,
+      "zk_receipt_count": 2,
+      "spent_lms_slot_count": 4,
+      "total_replay_compute_ms": 4536.56,
+      "steps": [
+        {
+          "seq": 1,
+          "txid": "24683d02581437cd76dbcf1cf01e0f692d7c65206777cc3fa93126cfdea17c9f",
+          "block_height": 168123,
+          "block_hash": "000000002ac4634711c4b120a0cd4f3e76c42f6102f1a8e1c3ba7ac5bbd18d6e",
+          "prior_state_commitment": "cfe0d154c2523b91507e09ed1cfb925159072fa8b7ec9bd1aa7cabba55cb806c",
+          "resulting_state_commitment": "8d534a934bbee144d08ef18b1bc49e5d5ee22f73773eff53525bef1adab64d6c",
+          "auth_transition_commitment": "0dac84fc4aeebed83af7db27604f7ae552e92f0aecf12e2212b3cf687ed17a13",
+          "state_root_before": "b90d66b92046311bc6a8ca4a116dbc5e53987c8e0aae77d5959283768176bb2f",
+          "state_root_after": "5d5147e2f4e840f25e5477fcc7dc552f4e5fde2ce1566ccf0f6514c2beb76d9b",
+          "dispatch_ms": 0.859,
+          "native_auth_ms": 4.551,
+          "whir_verify_ms": 56.227,
+          "whir_ipc_ms": 37.041,
+          "commit_ms": 4.139
+        },
+        {
+          "seq": 2,
+          "txid": "f1610d67c445b4e724a0ecf252d3980f5809a8561fec1464b07824a9440089c6",
+          "block_height": 168123,
+          "block_hash": "000000002ac4634711c4b120a0cd4f3e76c42f6102f1a8e1c3ba7ac5bbd18d6e",
+          "prior_state_commitment": "8d534a934bbee144d08ef18b1bc49e5d5ee22f73773eff53525bef1adab64d6c",
+          "resulting_state_commitment": "875f4e07244f51c7171d4812cd4cb60c46389d0f48cd2de2d7b3ff99419ad9d8",
+          "auth_transition_commitment": "5f1d2d3b4da40a8f0d9d1c31a71c955206fdd3b53546645b809a01cf31fd414b",
+          "state_root_before": "5d5147e2f4e840f25e5477fcc7dc552f4e5fde2ce1566ccf0f6514c2beb76d9b",
+          "state_root_after": "245c1f94537d7dbb5bf97f72d33b3806e9573e9bd42c2dde49e997635df35c89",
+          "dispatch_ms": 0.343,
+          "native_auth_ms": 4.511,
+          "whir_verify_ms": 58.293,
+          "whir_ipc_ms": 38.03,
+          "commit_ms": 0.437
+        }
+      ],
+      "rust_process_metrics": {
+        "peak_rss_kib": 19816.0,
+        "cpu_user_ms": 78.125,
+        "cpu_sys_ms": 31.25
+      }
+    },
+    "node_b": {
+      "node_label": "isolated_node_b",
+      "finalized_state_root": "245c1f94537d7dbb5bf97f72d33b3806e9573e9bd42c2dde49e997635df35c89",
+      "final_channel": "tb1pqxe3tl67cedxgdkq4mm674k0xrfplsqkusvupejg0cvs45yl44fq08qaqy",
+      "col_a_atoms": 100130000,
+      "col_b_atoms": 99868000,
+      "fee_sink_atoms": 2000,
+      "zk_receipt_count": 2,
+      "spent_lms_slot_count": 4,
+      "total_replay_compute_ms": 2597.33,
+      "steps": [
+        {
+          "seq": 1,
+          "txid": "24683d02581437cd76dbcf1cf01e0f692d7c65206777cc3fa93126cfdea17c9f",
+          "block_height": 168123,
+          "block_hash": "000000002ac4634711c4b120a0cd4f3e76c42f6102f1a8e1c3ba7ac5bbd18d6e",
+          "prior_state_commitment": "cfe0d154c2523b91507e09ed1cfb925159072fa8b7ec9bd1aa7cabba55cb806c",
+          "resulting_state_commitment": "8d534a934bbee144d08ef18b1bc49e5d5ee22f73773eff53525bef1adab64d6c",
+          "auth_transition_commitment": "0dac84fc4aeebed83af7db27604f7ae552e92f0aecf12e2212b3cf687ed17a13",
+          "state_root_before": "b90d66b92046311bc6a8ca4a116dbc5e53987c8e0aae77d5959283768176bb2f",
+          "state_root_after": "5d5147e2f4e840f25e5477fcc7dc552f4e5fde2ce1566ccf0f6514c2beb76d9b",
+          "dispatch_ms": 0.376,
+          "native_auth_ms": 8.77,
+          "whir_verify_ms": 86.63,
+          "whir_ipc_ms": 30.57,
+          "commit_ms": 0.395
+        },
+        {
+          "seq": 2,
+          "txid": "f1610d67c445b4e724a0ecf252d3980f5809a8561fec1464b07824a9440089c6",
+          "block_height": 168123,
+          "block_hash": "000000002ac4634711c4b120a0cd4f3e76c42f6102f1a8e1c3ba7ac5bbd18d6e",
+          "prior_state_commitment": "8d534a934bbee144d08ef18b1bc49e5d5ee22f73773eff53525bef1adab64d6c",
+          "resulting_state_commitment": "875f4e07244f51c7171d4812cd4cb60c46389d0f48cd2de2d7b3ff99419ad9d8",
+          "auth_transition_commitment": "5f1d2d3b4da40a8f0d9d1c31a71c955206fdd3b53546645b809a01cf31fd414b",
+          "state_root_before": "5d5147e2f4e840f25e5477fcc7dc552f4e5fde2ce1566ccf0f6514c2beb76d9b",
+          "state_root_after": "245c1f94537d7dbb5bf97f72d33b3806e9573e9bd42c2dde49e997635df35c89",
+          "dispatch_ms": 0.333,
+          "native_auth_ms": 3.571,
+          "whir_verify_ms": 65.474,
+          "whir_ipc_ms": 27.737,
+          "commit_ms": 0.343
+        }
+      ],
+      "rust_process_metrics": {
+        "peak_rss_kib": 19852.0,
+        "cpu_user_ms": 109.375,
+        "cpu_sys_ms": 46.875
+      }
+    }
+  },
+  "qualification": {
+    "productionQualified": false,
+    "mainnetQualified": false,
+    "l1ScriptPqVerified": false,
+    "publicTestnet4ConsensusReplayVerified": true
+  }
+}

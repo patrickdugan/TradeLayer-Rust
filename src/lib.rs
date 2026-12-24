@@ -275,3 +275,4 @@ pub mod qproof_channel_auth; // QproofVM RFC 8554 LMS + QPVM-TAP-01 token-state 
 pub mod qproof_optimistic_finality; // Optimistic provisional-to-finalized channel settlement coordinator gated by ZkVerifyV1 Registry.
 pub mod whir_state_oracle_settlement; // Canonical state root, incorporated State Oracle checkpoint, and ZK WHIR settlement statement.
 pub mod zk_qproof_adapter; // ZkVerifyV1 adapter & multi-backend dispatcher for ZkSystem::QproofChannel.
+pub mod zk_whir_channel; // ZkVerifyV1 Spartan-WHIR channel transition verifier adapter & commitments (TL-QPROOF-WHIR-03).

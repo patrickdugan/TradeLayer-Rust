@@ -18,6 +18,7 @@ use crate::zk_verify::{
     public_inputs_hash, VerifiedStatement, VerifierAssuranceKind, ZkNovaAdapter, ZkReject,
     ZkSystem, ZkVerifier,
 };
+use crate::zk_whir_channel::{ZkWhirChannelSubprocessAdapter, WHIR_CHANNEL_VERIFIER_VERSION};
 
 /// Current pinned verifier version for `ZkSystem::QproofChannel`.
 pub const QPROOF_CHANNEL_VERIFIER_VERSION: u32 = 1;
@@ -316,11 +317,13 @@ impl ZkVerifier for ZkQproofChannelAdapter {
 }
 
 /// Multi-backend `ZkVerifier` dispatcher routing `(ZkSystem, verifier_version)` to
-/// registered in-process cryptographic backends with explicit fail-closed availability gating.
+/// registered cryptographic backends with explicit fail-closed availability gating.
 #[derive(Debug, Clone)]
 pub struct ZkVerifierRegistryDispatcher {
     pub nova_enabled: bool,
     pub qproof_channel_enabled: bool,
+    pub whir_channel_enabled: bool,
+    pub whir_channel_adapter: Option<ZkWhirChannelSubprocessAdapter>,
 }
 
 impl Default for ZkVerifierRegistryDispatcher {
@@ -334,7 +337,20 @@ impl ZkVerifierRegistryDispatcher {
         Self {
             nova_enabled: true,
             qproof_channel_enabled: true,
+            whir_channel_enabled: false,
+            whir_channel_adapter: None,
         }
+    }
+
+    pub fn configure_whir_channel(&mut self, adapter: ZkWhirChannelSubprocessAdapter) {
+        self.whir_channel_adapter = Some(adapter);
+        self.whir_channel_enabled = true;
+    }
+
+    pub fn last_whir_timings_us(&self) -> (u128, u128, u128) {
+        self.whir_channel_adapter
+            .as_ref()
+            .map_or((0, 0, 0), |a| a.last_timings_us())
     }
 }
 
@@ -350,6 +366,7 @@ impl ZkVerifier for ZkVerifierRegistryDispatcher {
             ZkSystem::QproofChannel => {
                 ZkQproofChannelAdapter.supports_version(system, verifier_version)
             }
+            ZkSystem::WhirChannel => verifier_version == WHIR_CHANNEL_VERIFIER_VERSION,
         }
     }
 
@@ -382,6 +399,22 @@ impl ZkVerifier for ZkVerifierRegistryDispatcher {
                     return Err(ZkReject::VerifierUnavailable);
                 }
                 ZkQproofChannelAdapter.verify_versioned(
+                    system,
+                    verifier_version,
+                    key_bytes,
+                    num_steps,
+                    public_inputs,
+                    proof,
+                )
+            }
+            ZkSystem::WhirChannel => {
+                if !self.whir_channel_enabled {
+                    return Err(ZkReject::VerifierUnavailable);
+                }
+                let Some(adapter) = self.whir_channel_adapter.as_ref() else {
+                    return Err(ZkReject::VerifierUnavailable);
+                };
+                adapter.verify_versioned(
                     system,
                     verifier_version,
                     key_bytes,
@@ -457,7 +490,19 @@ pub fn registry_inventory() -> &'static [RegistryBackendInventoryEntry] {
             assurance_kind: "actual_cryptographic",
             can_authorize_final_channel_settlement: true,
             source_module: "src/zk_qproof_adapter.rs + src/qproof_channel_auth.rs + src/qproof_optimistic_finality.rs",
-            notes: "Real zero-dep RFC 8554 LMS-SHA256-M32-H5 + QPVM-TAP-01 Taproot adjunct verifier integrated with Registry and optimistic finality gate.",
+            notes: "Real zero-dep RFC 8554 LMS-SHA256-M32-H5 + QPVM-TAP-01 Taproot adjunct verifier integrated with Registry and optimistic finality gate (reference comparator).",
+        },
+        RegistryBackendInventoryEntry {
+            backend_id: "zk_whir_channel_v1",
+            zk_system_code: Some(4),
+            registered_in_zk_verify_v1: true,
+            verifier_version: Some(1),
+            implemented_in_process: false,
+            status: "IMPLEMENTED_WHIR_GATED_OPTIMISTIC_FINALITY",
+            assurance_kind: "actual_cryptographic",
+            can_authorize_final_channel_settlement: true,
+            source_module: "src/zk_whir_channel.rs + tl-whir-channel (ethereum/spartan-whir + p3-whir pure-CPU verifier)",
+            notes: "Version-pinned Spartan-WHIR SPARK R1CS verifier (tl/qproof-channel-transition-whir/v1, 116-bit JohnsonBound/UniqueDecoding) + native RFC 8554 LMS/QPVM-TAP-01 gated via ZkVerifyV1 Registry.",
         },
         RegistryBackendInventoryEntry {
             backend_id: "whir_state_oracle_external",

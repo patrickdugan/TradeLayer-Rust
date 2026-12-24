@@ -356,7 +356,10 @@ fn assurance_kind_distinguishes_actual_vs_mock_vs_receipt_replay_and_inventory()
         .filter(|e| e.can_authorize_final_channel_settlement)
         .map(|e| e.backend_id)
         .collect();
-    assert_eq!(authorized, vec!["zk_qproof_channel_v1"]);
+    assert_eq!(
+        authorized,
+        vec!["zk_qproof_channel_v1", "zk_whir_channel_v1"]
+    );
 
     // Engine initializes cleanly and rejects unknown transition finalization cleanly.
     let mut engine = OptimisticChannelFinalityEngine::new(
