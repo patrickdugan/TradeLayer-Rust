@@ -1,0 +1,1261 @@
+{
+  "arms": {
+    "arm1_segwit_baseline": {
+      "accounting_invariant": {
+        "c0_retired": true,
+        "dispute_window_blocks": 7,
+        "fee_sink_atoms": 6000,
+        "final_col_a": 99934500,
+        "final_col_b": 100059500,
+        "first_rollover_txid": "6797be3e6a591f888cda5d462365d92e219442883bf1e532e09ac391909d6a0e",
+        "initial_col_a": 100000000,
+        "initial_col_b": 100000000,
+        "last_rollover_txid": "1f0c6bebb7269e1a2510fcfeb30aa30de09d4e6da7dc2e4a7f85dc4e1d484c3d",
+        "property_id": 1,
+        "rollovers_mined": 30,
+        "total_supply_conserved": true
+      },
+      "arm_id": "arm1_segwit_baseline",
+      "channel_script_type": "p2wsh",
+      "lms_params": null,
+      "p2tr_spend_mode": null,
+      "qproof_enabled": false,
+      "qproof_hook_scheme": null,
+      "relay_and_consensus": {
+        "all_rollovers_mined_and_replayed": true,
+        "all_rollovers_standard_under_acceptnonstdtxn_0": true
+      },
+      "rollover_latency_ms": {
+        "bitcoin_sign": {
+          "max": 97.975,
+          "mean": 59.6967,
+          "min": 38.2308,
+          "n": 30,
+          "p50": 58.8965,
+          "p95": 87.088
+        },
+        "core_testmempoolaccept": {
+          "max": 7.7136,
+          "mean": 4.172,
+          "min": 2.2105,
+          "n": 30,
+          "p50": 4.0795,
+          "p95": 6.5701
+        },
+        "qproof_prove_bilateral": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "n": 30,
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "qproof_verify_node": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "n": 30,
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "qproof_verify_rust": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "n": 30,
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "regtest_mine_block": {
+          "max": 50.3214,
+          "mean": 25.0276,
+          "min": 7.4574,
+          "n": 30,
+          "p50": 22.7754,
+          "p95": 45.7419
+        },
+        "total_e2e_incl_mine": {
+          "max": 167.9091,
+          "mean": 116.8531,
+          "min": 80.9107,
+          "n": 30,
+          "p50": 108.428,
+          "p95": 155.9582
+        },
+        "total_protocol_wall_excl_mine": {
+          "max": 104.1121,
+          "mean": 67.9041,
+          "min": 45.7338,
+          "n": 30,
+          "p50": 66.9169,
+          "p95": 94.6404
+        },
+        "tradelayer_rust_replay": {
+          "max": 23.6517,
+          "mean": 4.0354,
+          "min": 2.4495,
+          "n": 30,
+          "p50": 2.9545,
+          "p95": 9.1794
+        }
+      },
+      "rollover_size_and_weight": {
+        "offchain_proof_bytes_per_rollover": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "n": 30,
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "op_return_payload_bytes": {
+          "max": 25.0,
+          "mean": 16.5333,
+          "min": 14.0,
+          "n": 30,
+          "p50": 15.0,
+          "p95": 23.0
+        },
+        "raw_tx_bytes": {
+          "max": 364.0,
+          "mean": 355.6667,
+          "min": 352.0,
+          "n": 30,
+          "p50": 354.5,
+          "p95": 362.55
+        },
+        "vbytes": {
+          "max": 199.0,
+          "mean": 190.3,
+          "min": 187.0,
+          "n": 30,
+          "p50": 189.0,
+          "p95": 197.0
+        },
+        "weight_wu": {
+          "max": 793.0,
+          "mean": 759.2667,
+          "min": 748.0,
+          "n": 30,
+          "p50": 753.5,
+          "p95": 785.55
+        },
+        "witness_bytes": {
+          "max": 222.0,
+          "mean": 221.1333,
+          "min": 220.0,
+          "n": 30,
+          "p50": 221.0,
+          "p95": 222.0
+        }
+      },
+      "settlement_latency_ms": {
+        "bitcoin_sign": {
+          "max": 45.3866,
+          "mean": 34.058,
+          "min": 28.1958,
+          "n": 10,
+          "p50": 33.3019,
+          "p95": 41.9388
+        },
+        "qproof_prove": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "n": 10,
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "qproof_verify_node": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "n": 10,
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "qproof_verify_rust": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "n": 10,
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "total_protocol_wall_excl_mine": {
+          "max": 62.2715,
+          "mean": 39.0848,
+          "min": 30.7056,
+          "n": 10,
+          "p50": 37.7447,
+          "p95": 53.4912
+        },
+        "tradelayer_rust_replay": {
+          "max": 16.8849,
+          "mean": 5.0267,
+          "min": 2.0378,
+          "n": 10,
+          "p50": 3.6531,
+          "p95": 12.3212
+        },
+        "withdraw_tx_vbytes_avg": 144.0,
+        "withdraw_tx_witness_bytes_avg": 109.0
+      },
+      "taproot_adjunct_bytes": null,
+      "tradelayer_rust_process_metrics": {
+        "cpu_sys_ms": 31.25,
+        "cpu_user_ms": 31.25,
+        "peak_rss_kib": 5520.0
+      },
+      "update_latency_ms": {
+        "qproof_prove_bilateral": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "n": 30,
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "qproof_verify_node": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "n": 30,
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "qproof_verify_rust": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "n": 30,
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "tl_trade_check": {
+          "max": 0.401,
+          "mean": 0.0806,
+          "min": 0.0453,
+          "n": 30,
+          "p50": 0.0495,
+          "p95": 0.1984
+        },
+        "total_wall": {
+          "max": 0.4034,
+          "mean": 0.0815,
+          "min": 0.0458,
+          "n": 30,
+          "p50": 0.0501,
+          "p95": 0.2015
+        }
+      }
+    },
+    "arm2_segwit_qproof": {
+      "accounting_invariant": {
+        "c0_retired": true,
+        "dispute_window_blocks": 7,
+        "fee_sink_atoms": 6000,
+        "final_col_a": 99934500,
+        "final_col_b": 100059500,
+        "first_rollover_txid": "baf69f041a67c8d9fe2116a1c56a23d724fbebffc987df9a5b7837df6be50d82",
+        "initial_col_a": 100000000,
+        "initial_col_b": 100000000,
+        "last_rollover_txid": "c798ad5ca25bf6863cc6db2944f74a0283aeeb34b5328487d6de5b5eb5008e98",
+        "property_id": 1,
+        "rollovers_mined": 30,
+        "total_supply_conserved": true
+      },
+      "arm_id": "arm2_segwit_qproof",
+      "channel_script_type": "p2wsh",
+      "lms_params": {
+        "algorithm": "RFC 8554 LMS-SHA256-M32-H5 / LMOTS-SHA256-N32-W8",
+        "amortized_root_grant_slh_dsa_128f_bytes": 17088,
+        "bilateral_signature_bytes": 2584,
+        "public_key_bytes": 56,
+        "signature_bytes_per_party": 1292,
+        "slots_per_tree": 32,
+        "tree_keygen_ms_each": [
+          2381.851,
+          1988.793,
+          1133.397,
+          1083.95,
+          1020.923
+        ]
+      },
+      "p2tr_spend_mode": null,
+      "qproof_enabled": true,
+      "qproof_hook_scheme": "qplms1",
+      "relay_and_consensus": {
+        "all_rollovers_mined_and_replayed": true,
+        "all_rollovers_standard_under_acceptnonstdtxn_0": true
+      },
+      "rollover_latency_ms": {
+        "bitcoin_sign": {
+          "max": 75.7425,
+          "mean": 31.5084,
+          "min": 21.236,
+          "n": 30,
+          "p50": 26.7947,
+          "p95": 60.2772
+        },
+        "core_testmempoolaccept": {
+          "max": 23.9341,
+          "mean": 4.8302,
+          "min": 1.858,
+          "n": 30,
+          "p50": 2.3602,
+          "p95": 17.6998
+        },
+        "qproof_prove_bilateral": {
+          "max": 132.8992,
+          "mean": 42.5325,
+          "min": 22.5869,
+          "n": 30,
+          "p50": 31.4824,
+          "p95": 85.1988
+        },
+        "qproof_verify_node": {
+          "max": 117.9649,
+          "mean": 43.3728,
+          "min": 22.0409,
+          "n": 30,
+          "p50": 35.0157,
+          "p95": 89.0954
+        },
+        "qproof_verify_rust": {
+          "max": 11.274,
+          "mean": 4.5631,
+          "min": 3.177,
+          "n": 30,
+          "p50": 4.064,
+          "p95": 6.7148
+        },
+        "regtest_mine_block": {
+          "max": 89.5769,
+          "mean": 32.1948,
+          "min": 5.9844,
+          "n": 30,
+          "p50": 32.2427,
+          "p95": 57.8917
+        },
+        "total_e2e_incl_mine": {
+          "max": 358.6203,
+          "mean": 187.9142,
+          "min": 118.5896,
+          "n": 30,
+          "p50": 176.9498,
+          "p95": 299.9375
+        },
+        "total_protocol_wall_excl_mine": {
+          "max": 209.1264,
+          "mean": 89.1937,
+          "min": 57.573,
+          "n": 30,
+          "p50": 75.7172,
+          "p95": 156.7339
+        },
+        "tradelayer_rust_replay": {
+          "max": 25.4348,
+          "mean": 5.7595,
+          "min": 2.4702,
+          "n": 30,
+          "p50": 3.188,
+          "p95": 21.2296
+        }
+      },
+      "rollover_size_and_weight": {
+        "offchain_proof_bytes_per_rollover": {
+          "max": 2584.0,
+          "mean": 2584.0,
+          "min": 2584.0,
+          "n": 30,
+          "p50": 2584.0,
+          "p95": 2584.0
+        },
+        "op_return_payload_bytes": {
+          "max": 73.0,
+          "mean": 64.5333,
+          "min": 62.0,
+          "n": 30,
+          "p50": 63.0,
+          "p95": 71.0
+        },
+        "raw_tx_bytes": {
+          "max": 412.0,
+          "mean": 403.6333,
+          "min": 400.0,
+          "n": 30,
+          "p50": 402.0,
+          "p95": 411.0
+        },
+        "vbytes": {
+          "max": 247.0,
+          "mean": 238.3,
+          "min": 235.0,
+          "n": 30,
+          "p50": 237.0,
+          "p95": 245.0
+        },
+        "weight_wu": {
+          "max": 985.0,
+          "mean": 951.2333,
+          "min": 940.0,
+          "n": 30,
+          "p50": 945.0,
+          "p95": 978.0
+        },
+        "witness_bytes": {
+          "max": 222.0,
+          "mean": 221.1,
+          "min": 220.0,
+          "n": 30,
+          "p50": 221.0,
+          "p95": 222.0
+        }
+      },
+      "settlement_latency_ms": {
+        "bitcoin_sign": {
+          "max": 165.413,
+          "mean": 46.3674,
+          "min": 11.6413,
+          "n": 10,
+          "p50": 28.4248,
+          "p95": 118.5637
+        },
+        "qproof_prove": {
+          "max": 46.9092,
+          "mean": 24.2868,
+          "min": 10.1843,
+          "n": 10,
+          "p50": 19.0579,
+          "p95": 45.5261
+        },
+        "qproof_verify_node": {
+          "max": 51.2815,
+          "mean": 25.3916,
+          "min": 11.0747,
+          "n": 10,
+          "p50": 19.3815,
+          "p95": 48.7145
+        },
+        "qproof_verify_rust": {
+          "max": 2.888,
+          "mean": 1.844,
+          "min": 1.367,
+          "n": 10,
+          "p50": 1.686,
+          "p95": 2.87
+        },
+        "total_protocol_wall_excl_mine": {
+          "max": 198.4955,
+          "mean": 79.6572,
+          "min": 29.7178,
+          "n": 10,
+          "p50": 57.4453,
+          "p95": 158.7605
+        },
+        "tradelayer_rust_replay": {
+          "max": 24.2112,
+          "mean": 7.159,
+          "min": 2.0219,
+          "n": 10,
+          "p50": 2.623,
+          "p95": 20.2755
+        },
+        "withdraw_tx_vbytes_avg": 144.0,
+        "withdraw_tx_witness_bytes_avg": 109.5
+      },
+      "taproot_adjunct_bytes": null,
+      "tradelayer_rust_process_metrics": {
+        "cpu_sys_ms": 46.875,
+        "cpu_user_ms": 171.875,
+        "peak_rss_kib": 5776.0
+      },
+      "update_latency_ms": {
+        "qproof_prove_bilateral": {
+          "max": 38.7342,
+          "mean": 28.4128,
+          "min": 20.3151,
+          "n": 30,
+          "p50": 28.3935,
+          "p95": 35.7354
+        },
+        "qproof_verify_node": {
+          "max": 44.6177,
+          "mean": 28.7325,
+          "min": 20.6942,
+          "n": 30,
+          "p50": 28.0063,
+          "p95": 40.1603
+        },
+        "qproof_verify_rust": {
+          "max": 6.7,
+          "mean": 3.3088,
+          "min": 2.597,
+          "n": 30,
+          "p50": 3.1185,
+          "p95": 4.7707
+        },
+        "tl_trade_check": {
+          "max": 0.406,
+          "mean": 0.1704,
+          "min": 0.0776,
+          "n": 30,
+          "p50": 0.1681,
+          "p95": 0.2609
+        },
+        "total_wall": {
+          "max": 84.6546,
+          "mean": 64.7017,
+          "min": 52.3674,
+          "n": 30,
+          "p50": 63.207,
+          "p95": 83.237
+        }
+      }
+    },
+    "arm3a_taproot_keypath_qproof": {
+      "accounting_invariant": {
+        "c0_retired": true,
+        "dispute_window_blocks": 7,
+        "fee_sink_atoms": 6000,
+        "final_col_a": 99934500,
+        "final_col_b": 100059500,
+        "first_rollover_txid": "ddf7b2a2ceb0908c5967195e361e8a6ae90bc2510c9f38f56b956e11a2dcf092",
+        "initial_col_a": 100000000,
+        "initial_col_b": 100000000,
+        "last_rollover_txid": "afaeab3351e5eb4ad149be74eedbf90dfc19891ab27ec7190ef20f58b5e30ce9",
+        "property_id": 1,
+        "rollovers_mined": 30,
+        "total_supply_conserved": true
+      },
+      "arm_id": "arm3a_taproot_keypath_qproof",
+      "channel_script_type": "p2tr",
+      "lms_params": {
+        "algorithm": "RFC 8554 LMS-SHA256-M32-H5 / LMOTS-SHA256-N32-W8",
+        "amortized_root_grant_slh_dsa_128f_bytes": 17088,
+        "bilateral_signature_bytes": 2584,
+        "public_key_bytes": 56,
+        "signature_bytes_per_party": 1292,
+        "slots_per_tree": 32,
+        "tree_keygen_ms_each": [
+          1052.776,
+          1022.27,
+          983.44,
+          958.576,
+          1118.027
+        ]
+      },
+      "p2tr_spend_mode": "keypath",
+      "qproof_enabled": true,
+      "qproof_hook_scheme": "qptap1",
+      "relay_and_consensus": {
+        "all_rollovers_mined_and_replayed": true,
+        "all_rollovers_standard_under_acceptnonstdtxn_0": true
+      },
+      "rollover_latency_ms": {
+        "bitcoin_sign": {
+          "max": 35.3633,
+          "mean": 24.6243,
+          "min": 18.7161,
+          "n": 30,
+          "p50": 23.9707,
+          "p95": 30.6947
+        },
+        "core_testmempoolaccept": {
+          "max": 21.6686,
+          "mean": 5.0926,
+          "min": 1.8192,
+          "n": 30,
+          "p50": 2.2921,
+          "p95": 19.6592
+        },
+        "qproof_prove_bilateral": {
+          "max": 61.228,
+          "mean": 31.98,
+          "min": 22.142,
+          "n": 30,
+          "p50": 30.9023,
+          "p95": 41.1534
+        },
+        "qproof_verify_node": {
+          "max": 197.4523,
+          "mean": 64.2101,
+          "min": 45.5732,
+          "n": 30,
+          "p50": 55.9089,
+          "p95": 125.6773
+        },
+        "qproof_verify_rust": {
+          "max": 7.713,
+          "mean": 4.734,
+          "min": 3.62,
+          "n": 30,
+          "p50": 4.695,
+          "p95": 5.6328
+        },
+        "regtest_mine_block": {
+          "max": 62.9212,
+          "mean": 33.5859,
+          "min": 10.097,
+          "n": 30,
+          "p50": 33.6912,
+          "p95": 54.9267
+        },
+        "total_e2e_incl_mine": {
+          "max": 390.214,
+          "mean": 235.0967,
+          "min": 182.5675,
+          "n": 30,
+          "p50": 225.325,
+          "p95": 337.6935
+        },
+        "total_protocol_wall_excl_mine": {
+          "max": 106.5444,
+          "mean": 74.211,
+          "min": 53.9178,
+          "n": 30,
+          "p50": 72.3755,
+          "p95": 98.9377
+        },
+        "tradelayer_rust_replay": {
+          "max": 25.1623,
+          "mean": 7.7802,
+          "min": 2.1192,
+          "n": 30,
+          "p50": 2.9226,
+          "p95": 24.1314
+        }
+      },
+      "rollover_size_and_weight": {
+        "offchain_proof_bytes_per_rollover": {
+          "max": 2877.0,
+          "mean": 2877.0,
+          "min": 2877.0,
+          "n": 30,
+          "p50": 2877.0,
+          "p95": 2877.0
+        },
+        "op_return_payload_bytes": {
+          "max": 73.0,
+          "mean": 64.5333,
+          "min": 62.0,
+          "n": 30,
+          "p50": 63.0,
+          "p95": 71.0
+        },
+        "raw_tx_bytes": {
+          "max": 259.0,
+          "mean": 250.5333,
+          "min": 248.0,
+          "n": 30,
+          "p50": 249.0,
+          "p95": 257.0
+        },
+        "vbytes": {
+          "max": 208.0,
+          "mean": 199.5333,
+          "min": 197.0,
+          "n": 30,
+          "p50": 198.0,
+          "p95": 206.0
+        },
+        "weight_wu": {
+          "max": 832.0,
+          "mean": 798.1333,
+          "min": 788.0,
+          "n": 30,
+          "p50": 792.0,
+          "p95": 824.0
+        },
+        "witness_bytes": {
+          "max": 68.0,
+          "mean": 68.0,
+          "min": 68.0,
+          "n": 30,
+          "p50": 68.0,
+          "p95": 68.0
+        }
+      },
+      "settlement_latency_ms": {
+        "bitcoin_sign": {
+          "max": 135.5215,
+          "mean": 56.1399,
+          "min": 12.5954,
+          "n": 10,
+          "p50": 49.7279,
+          "p95": 104.0667
+        },
+        "qproof_prove": {
+          "max": 46.1946,
+          "mean": 34.9636,
+          "min": 14.5191,
+          "n": 10,
+          "p50": 35.944,
+          "p95": 44.7988
+        },
+        "qproof_verify_node": {
+          "max": 69.5028,
+          "mean": 41.5962,
+          "min": 11.0704,
+          "n": 10,
+          "p50": 39.6663,
+          "p95": 67.6506
+        },
+        "qproof_verify_rust": {
+          "max": 1.822,
+          "mean": 1.6068,
+          "min": 1.388,
+          "n": 10,
+          "p50": 1.603,
+          "p95": 1.8067
+        },
+        "total_protocol_wall_excl_mine": {
+          "max": 187.1221,
+          "mean": 96.4908,
+          "min": 31.7706,
+          "n": 10,
+          "p50": 89.1609,
+          "p95": 156.6794
+        },
+        "tradelayer_rust_replay": {
+          "max": 6.7207,
+          "mean": 3.7805,
+          "min": 2.0763,
+          "n": 10,
+          "p50": 2.9886,
+          "p95": 6.4391
+        },
+        "withdraw_tx_vbytes_avg": 144.0,
+        "withdraw_tx_witness_bytes_avg": 110.0
+      },
+      "taproot_adjunct_bytes": {
+        "adjunct_control_block_bytes": 65,
+        "adjunct_leaf_script_bytes": 34,
+        "funding_output_delta_bytes": 0,
+        "keypath_witness_delta_wu": 0,
+        "offchain_adjunct_opening_total_bytes": 293,
+        "offchain_manifest_bytes": 194,
+        "scriptpath_control_block_delta_wu": 32
+      },
+      "tradelayer_rust_process_metrics": {
+        "cpu_sys_ms": 62.5,
+        "cpu_user_ms": 296.875,
+        "peak_rss_kib": 5788.0
+      },
+      "update_latency_ms": {
+        "qproof_prove_bilateral": {
+          "max": 183.9942,
+          "mean": 45.8411,
+          "min": 18.3833,
+          "n": 30,
+          "p50": 35.576,
+          "p95": 83.7679
+        },
+        "qproof_verify_node": {
+          "max": 213.8159,
+          "mean": 54.9425,
+          "min": 20.6134,
+          "n": 30,
+          "p50": 37.0474,
+          "p95": 147.3533
+        },
+        "qproof_verify_rust": {
+          "max": 7.496,
+          "mean": 4.1473,
+          "min": 2.249,
+          "n": 30,
+          "p50": 3.657,
+          "p95": 6.7162
+        },
+        "tl_trade_check": {
+          "max": 2.2227,
+          "mean": 0.2997,
+          "min": 0.1241,
+          "n": 30,
+          "p50": 0.183,
+          "p95": 0.6623
+        },
+        "total_wall": {
+          "max": 351.8266,
+          "mean": 115.3777,
+          "min": 58.5892,
+          "n": 30,
+          "p50": 86.6587,
+          "p95": 282.5396
+        }
+      }
+    },
+    "arm3b_taproot_scriptpath_qproof": {
+      "accounting_invariant": {
+        "c0_retired": true,
+        "dispute_window_blocks": 7,
+        "fee_sink_atoms": 6000,
+        "final_col_a": 99934500,
+        "final_col_b": 100059500,
+        "first_rollover_txid": "a8e236e2f1171f0554f198b49fc4ae5db5abcc483acec4d89b0b41bb282314bf",
+        "initial_col_a": 100000000,
+        "initial_col_b": 100000000,
+        "last_rollover_txid": "886ef770354e9a701fdf184360ecaf353587aff14bc0d44f4a7775b2a6391e3d",
+        "property_id": 1,
+        "rollovers_mined": 30,
+        "total_supply_conserved": true
+      },
+      "arm_id": "arm3b_taproot_scriptpath_qproof",
+      "channel_script_type": "p2tr",
+      "lms_params": {
+        "algorithm": "RFC 8554 LMS-SHA256-M32-H5 / LMOTS-SHA256-N32-W8",
+        "amortized_root_grant_slh_dsa_128f_bytes": 17088,
+        "bilateral_signature_bytes": 2584,
+        "public_key_bytes": 56,
+        "signature_bytes_per_party": 1292,
+        "slots_per_tree": 32,
+        "tree_keygen_ms_each": [
+          1305.024,
+          1045.795,
+          1112.779,
+          1078.282,
+          1042.147
+        ]
+      },
+      "p2tr_spend_mode": "scriptpath",
+      "qproof_enabled": true,
+      "qproof_hook_scheme": "qptap1",
+      "relay_and_consensus": {
+        "all_rollovers_mined_and_replayed": true,
+        "all_rollovers_standard_under_acceptnonstdtxn_0": true
+      },
+      "rollover_latency_ms": {
+        "bitcoin_sign": {
+          "max": 26.7181,
+          "mean": 22.8706,
+          "min": 19.0796,
+          "n": 30,
+          "p50": 22.6883,
+          "p95": 25.78
+        },
+        "core_testmempoolaccept": {
+          "max": 27.4737,
+          "mean": 10.4719,
+          "min": 1.9574,
+          "n": 30,
+          "p50": 2.6334,
+          "p95": 26.5141
+        },
+        "qproof_prove_bilateral": {
+          "max": 33.4851,
+          "mean": 28.445,
+          "min": 23.108,
+          "n": 30,
+          "p50": 29.0402,
+          "p95": 33.0376
+        },
+        "qproof_verify_node": {
+          "max": 63.7097,
+          "mean": 52.5648,
+          "min": 42.1321,
+          "n": 30,
+          "p50": 51.4997,
+          "p95": 59.0028
+        },
+        "qproof_verify_rust": {
+          "max": 5.338,
+          "mean": 4.2793,
+          "min": 3.673,
+          "n": 30,
+          "p50": 4.309,
+          "p95": 4.884
+        },
+        "regtest_mine_block": {
+          "max": 58.4027,
+          "mean": 36.8416,
+          "min": 17.3318,
+          "n": 30,
+          "p50": 34.1752,
+          "p95": 55.0551
+        },
+        "total_e2e_incl_mine": {
+          "max": 251.2572,
+          "mean": 218.7742,
+          "min": 181.7484,
+          "n": 30,
+          "p50": 220.9791,
+          "p95": 244.3916
+        },
+        "total_protocol_wall_excl_mine": {
+          "max": 100.868,
+          "mean": 72.8011,
+          "min": 57.6953,
+          "n": 30,
+          "p50": 71.9596,
+          "p95": 94.7491
+        },
+        "tradelayer_rust_replay": {
+          "max": 26.9052,
+          "mean": 6.7342,
+          "min": 2.4856,
+          "n": 30,
+          "p50": 2.9466,
+          "p95": 26.8398
+        }
+      },
+      "rollover_size_and_weight": {
+        "offchain_proof_bytes_per_rollover": {
+          "max": 2877.0,
+          "mean": 2877.0,
+          "min": 2877.0,
+          "n": 30,
+          "p50": 2877.0,
+          "p95": 2877.0
+        },
+        "op_return_payload_bytes": {
+          "max": 73.0,
+          "mean": 64.5333,
+          "min": 62.0,
+          "n": 30,
+          "p50": 63.0,
+          "p95": 71.0
+        },
+        "raw_tx_bytes": {
+          "max": 461.0,
+          "mean": 452.5333,
+          "min": 450.0,
+          "n": 30,
+          "p50": 451.0,
+          "p95": 459.0
+        },
+        "vbytes": {
+          "max": 259.0,
+          "mean": 250.5333,
+          "min": 248.0,
+          "n": 30,
+          "p50": 249.0,
+          "p95": 257.0
+        },
+        "weight_wu": {
+          "max": 1034.0,
+          "mean": 1000.1333,
+          "min": 990.0,
+          "n": 30,
+          "p50": 994.0,
+          "p95": 1026.0
+        },
+        "witness_bytes": {
+          "max": 270.0,
+          "mean": 270.0,
+          "min": 270.0,
+          "n": 30,
+          "p50": 270.0,
+          "p95": 270.0
+        }
+      },
+      "settlement_latency_ms": {
+        "bitcoin_sign": {
+          "max": 23.2157,
+          "mean": 19.8489,
+          "min": 13.1333,
+          "n": 10,
+          "p50": 21.3441,
+          "p95": 22.8365
+        },
+        "qproof_prove": {
+          "max": 17.7941,
+          "mean": 14.2083,
+          "min": 10.7187,
+          "n": 10,
+          "p50": 14.8136,
+          "p95": 17.4319
+        },
+        "qproof_verify_node": {
+          "max": 17.8551,
+          "mean": 14.7692,
+          "min": 9.2034,
+          "n": 10,
+          "p50": 15.2906,
+          "p95": 17.8158
+        },
+        "qproof_verify_rust": {
+          "max": 2.007,
+          "mean": 1.5475,
+          "min": 1.274,
+          "n": 10,
+          "p50": 1.5385,
+          "p95": 1.9107
+        },
+        "total_protocol_wall_excl_mine": {
+          "max": 57.1297,
+          "mean": 42.125,
+          "min": 33.1275,
+          "n": 10,
+          "p50": 40.0463,
+          "p95": 55.1763
+        },
+        "tradelayer_rust_replay": {
+          "max": 24.0818,
+          "mean": 6.5203,
+          "min": 1.7183,
+          "n": 10,
+          "p50": 2.1656,
+          "p95": 19.4865
+        },
+        "withdraw_tx_vbytes_avg": 144.0,
+        "withdraw_tx_witness_bytes_avg": 109.0
+      },
+      "taproot_adjunct_bytes": {
+        "adjunct_control_block_bytes": 65,
+        "adjunct_leaf_script_bytes": 34,
+        "funding_output_delta_bytes": 0,
+        "keypath_witness_delta_wu": 0,
+        "offchain_adjunct_opening_total_bytes": 293,
+        "offchain_manifest_bytes": 194,
+        "scriptpath_control_block_delta_wu": 32
+      },
+      "tradelayer_rust_process_metrics": {
+        "cpu_sys_ms": 93.75,
+        "cpu_user_ms": 250.0,
+        "peak_rss_kib": 5756.0
+      },
+      "update_latency_ms": {
+        "qproof_prove_bilateral": {
+          "max": 58.8182,
+          "mean": 29.9696,
+          "min": 21.6415,
+          "n": 30,
+          "p50": 27.347,
+          "p95": 42.3196
+        },
+        "qproof_verify_node": {
+          "max": 97.4702,
+          "mean": 31.343,
+          "min": 22.953,
+          "n": 30,
+          "p50": 29.233,
+          "p95": 35.892
+        },
+        "qproof_verify_rust": {
+          "max": 7.355,
+          "mean": 3.4912,
+          "min": 2.72,
+          "n": 30,
+          "p50": 3.347,
+          "p95": 4.3048
+        },
+        "tl_trade_check": {
+          "max": 1.3918,
+          "mean": 0.2705,
+          "min": 0.1247,
+          "n": 30,
+          "p50": 0.1839,
+          "p95": 0.7596
+        },
+        "total_wall": {
+          "max": 173.6762,
+          "mean": 71.0027,
+          "min": 59.1276,
+          "n": 30,
+          "p50": 65.9844,
+          "p95": 84.7605
+        }
+      }
+    }
+  },
+  "assurance_boundaries": {
+    "established_by_qproof_lms_and_qpvm_tap_01": [
+      "Post-quantum hash-based (RFC 8554 LMS-SHA256-M32-H5) bilateral authorization of TradeLayer token state transitions.",
+      "Strict single-use OTS slot tracking preventing same-slot transition forgery/replay.",
+      "Output-UTXO binding (vin[0] -> vout[0]) and exact integer conservation (A_new + B_new + fee_sink == A_old + B_old).",
+      "Immediate channel retirement preventing stale off-chain trade or rollover replay.",
+      "BIP-341 Taproot standing manifest commitment via unspendable 34 B OP_RETURN adjunct leaf at 0 B funding overhead and 0 WU key-path / +32 WU script-path delta.",
+      "100% Bitcoin Core default mempool standardness (-acceptnonstdtxn=0) AND legacy -datacarriersize=83 compatibility across all three arms."
+    ],
+    "not_established_explicitly": [
+      "Bitcoin L1 Script does NOT verify LMS or SLH-DSA; L1 spending remains classical ECDSA (P2WSH) or Schnorr (P2TR).",
+      "Under complete secp256k1 compromise, an attacker can spend the L1 channel UTXO and halt/grief liveness (seal consumption), even though they cannot forge a valid TradeLayer Qproof token state transition.",
+      "Wrapping a conventional ECDSA or Schnorr signature inside a ZK proof does NOT confer post-quantum resistance.",
+      "Isolated regtest evidence does not establish public Testnet4, Signet, or mainnet qualification."
+    ]
+  },
+  "correctness_gates": {
+    "G10_ephemeral_p2tr_channel_cannot_withdraw": {
+      "pass": true,
+      "tradelayer_rust_error": "EphemeralKeyCannotWithdraw(\"bcrt1p3c4yf0rz4kk9dv4769y8txxg5ya9kuhntezxtnm8nd7dxym86zksrmc6xa\")"
+    },
+    "G11_l1_spend_and_tl_qproof_auth_separation": {
+      "bitcoin_l1_mempool_allowed": true,
+      "bitcoin_l1_mined_txid": "6b5322f39020fca932821235066e9a8ed4a2f7cb1539728bf5d10131400fb0de",
+      "interpretation": "Bitcoin Core L1 enforces only classical BIP-340 Schnorr spending; TradeLayer token authorization independently fails closed without a verified Qproof hook.",
+      "pass": true,
+      "tradelayer_rust_rejected_error": "PqAttestationRequired"
+    },
+    "G12_p2a_anchor_exclusion_and_ref_guard": {
+      "pass": true,
+      "positional_skip_channel": "bcrt1p3c4yf0rz4kk9dv4769y8txxg5ya9kuhntezxtnm8nd7dxym86zksrmc6xa",
+      "ref_p2a_error": "ExplicitRefTargetsIgnoredOutput { raw_vout: 0 }"
+    },
+    "G1_core_verifychain_level4_all_blocks": {
+      "height": 290,
+      "pass": true,
+      "verifychain_result": true
+    },
+    "G2_strict_datacarriersize_83_all_arms": {
+      "arms": {
+        "arm1_segwit_baseline": {
+          "allowed": true,
+          "op_return_payload_bytes": 25,
+          "op_return_spk_bytes": 27,
+          "vsize": 198
+        },
+        "arm2_segwit_qproof": {
+          "allowed": true,
+          "op_return_payload_bytes": 73,
+          "op_return_spk_bytes": 75,
+          "vsize": 247
+        },
+        "arm3a_taproot_keypath_qproof": {
+          "allowed": true,
+          "op_return_payload_bytes": 73,
+          "op_return_spk_bytes": 75,
+          "vsize": 208
+        },
+        "arm3b_taproot_scriptpath_qproof": {
+          "allowed": true,
+          "op_return_payload_bytes": 73,
+          "op_return_spk_bytes": 75,
+          "vsize": 259
+        }
+      },
+      "pass": true
+    },
+    "G3_qpvm_tap_adjunct_op_return_leaf_unspendable": {
+      "core_reject_reason": "mempool-script-verify-flag-failed (OP_RETURN was encountered)",
+      "pass": true,
+      "tradelayer_rust_error": "P2trVerify(UnspendableOpReturnLeaf)"
+    },
+    "G4_lms_1bit_signature_tamper_rejected": {
+      "node_valid": false,
+      "pass": true,
+      "tradelayer_rust_error": "LmsSignatureVerificationFailed"
+    },
+    "G5_lms_ots_slot_reuse_rejected": {
+      "pass": true,
+      "signer_refused": true,
+      "tradelayer_rust_error": "LmsSlotAlreadyUsed { party: \"A\", slot: 0 }"
+    },
+    "G6_qpvm_tap_adjunct_mutation_rejected": {
+      "control_block_mutation_error": "TapAdjunctInvalid(AdjunctCommitmentMismatch)",
+      "manifest_mutation_error": "TapAdjunctInvalid(AdjunctCommitmentMismatch)",
+      "pass": true
+    },
+    "G7_output_utxo_and_hook_mismatch_rejected": {
+      "hook_mismatch_error": "HookDigestMismatch",
+      "next_spk_mismatch_error": "TapAdjunctInvalid(AdjunctCommitmentMismatch)",
+      "pass": true
+    },
+    "G8_stale_retired_channel_replay_rejected": {
+      "pass": true,
+      "stale_rollover_error": "ChannelRetired(\"bcrt1p3c4yf0rz4kk9dv4769y8txxg5ya9kuhntezxtnm8nd7dxym86zksrmc6xa\")",
+      "stale_trade_error": "ChannelRetired(\"bcrt1p3c4yf0rz4kk9dv4769y8txxg5ya9kuhntezxtnm8nd7dxym86zksrmc6xa\")"
+    },
+    "G9_conservation_violation_rejected": {
+      "pass": true,
+      "tradelayer_rust_error": "ConservationViolation { property_id: 1, before: 10000000, after_plus_fee: 11000000 }"
+    }
+  },
+  "environment": {
+    "acceptnonstdtxn": 0,
+    "bitcoind_subversion": "/Satoshi:31.1.0/",
+    "machine": "AMD64",
+    "node_version": "v22.24.0",
+    "os": "Windows",
+    "p2p_connections": 0,
+    "python_version": "3.12.10",
+    "total_wall_seconds": 66.167
+  },
+  "goal_id": "TL-QPROOF-CHANNEL-01",
+  "network": "isolated-regtest",
+  "pinned_references": {
+    "qpvm_pr13_lms_commit": "12699ed7d9b041bba755c2316f036eca8681aad0",
+    "qpvm_pr24_scoped_lms_commit": "ab21d3bab439bedf908a627375bbb8e32c7b0bae",
+    "qpvm_pr26_tapscript_port_commit": "b9860068edbcfff7f54fd21c96341a16debe605f",
+    "qpvm_pr30_compact_whir_commit": "b56db1407c1dc343e2e952fa5f1b12321863c7cd",
+    "tradelayer_rust_2of2_pqsb_benchmark": "docs/PQSB_LEGACY_2OF2_CHANNEL_LATENCY_BENCHMARK.md",
+    "tradelayer_rust_baseline_commit": "3f9a522f36463ff096168b3e1124b4deec8cbb5d"
+  },
+  "process_resource_costs": {
+    "bitcoind_regtest": {
+      "cpu_sys_ms": 3093.75,
+      "cpu_user_ms": 1968.75,
+      "peak_rss_kib": 66584.0
+    },
+    "node_qproof_lms_worker": {
+      "cpu_sys_ms": 4328.125,
+      "cpu_user_ms": 25531.25,
+      "peak_rss_kib": 75384.0
+    },
+    "python_orchestrator": {
+      "cpu_sys_ms": 2531.25,
+      "cpu_user_ms": 7765.625,
+      "peak_rss_kib": 30380.0
+    },
+    "tradelayer_rust_per_arm": {
+      "arm1_segwit_baseline": {
+        "cpu_sys_ms": 31.25,
+        "cpu_user_ms": 31.25,
+        "peak_rss_kib": 5520.0
+      },
+      "arm2_segwit_qproof": {
+        "cpu_sys_ms": 46.875,
+        "cpu_user_ms": 171.875,
+        "peak_rss_kib": 5776.0
+      },
+      "arm3a_taproot_keypath_qproof": {
+        "cpu_sys_ms": 62.5,
+        "cpu_user_ms": 296.875,
+        "peak_rss_kib": 5788.0
+      },
+      "arm3b_taproot_scriptpath_qproof": {
+        "cpu_sys_ms": 93.75,
+        "cpu_user_ms": 250.0,
+        "peak_rss_kib": 5756.0
+      }
+    }
+  },
+  "qualification": {
+    "classicalSignatureInZkGrantsQuantumResistance": false,
+    "l1ScriptPqVerified": false,
+    "productionQualified": false,
+    "publicChainQualified": false
+  },
+  "reference_baselines_from_pinned_commits": {
+    "espresso_pqsb_legacy_2of2_arch_a2_l124_cpu_rollover": {
+      "median_sign_ms": 81000.0,
+      "mempool_standard": false,
+      "source": "TradeLayer-Rust@3f9a522f",
+      "tx_bytes": 11842
+    },
+    "espresso_pqsb_legacy_2of2_arch_b2_l124_cpu_rollover": {
+      "median_sign_ms": 756000.0,
+      "mempool_standard": false,
+      "source": "TradeLayer-Rust@3f9a522f",
+      "tx_bytes": 23491
+    },
+    "qpb08_spartan_whir_koalabear_ledger_proof_optional": {
+      "note": "Proves arithmetic conservation over a fixed graph; does NOT replace PQ signatures or make classical signatures quantum-resistant.",
+      "proof_bytes": 19134,
+      "rss_kib": 7812,
+      "source": "QproofVM@b56db140",
+      "verify_ms": 1.07,
+      "warm_cpu_prove_ms": 138.39
+    }
+  },
+  "schema": "tl-qproof-channel-01-regtest-receipt-v1",
+  "workload": {
+    "dispute_window_blocks": 7,
+    "initial_balance_per_party_atoms": 100000000,
+    "property_id": 1,
+    "rollovers_per_arm": 30,
+    "settlement_trials_per_arm": 10,
+    "total_supply_atoms": 200000000,
+    "updates_per_arm": 30
+  }
+}

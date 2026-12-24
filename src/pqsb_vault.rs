@@ -978,6 +978,7 @@ pub fn verify_bare_pqsb_legacy_cosig(
 pub enum OutputScriptKind {
     PqsbLegacyBare,
     P2wsh,
+    P2tr,
     P2wpkh,
     P2pkh,
     P2sh,
@@ -1044,6 +1045,12 @@ pub fn classify_output_script(
         return Some((
             OutputScriptKind::P2wsh,
             bech32_v0_program_address(network, &script[2..34])?,
+        ));
+    }
+    if is_p2tr_script(script) {
+        return Some((
+            OutputScriptKind::P2tr,
+            bech32m_v1_program_address(network, &script[2..34])?,
         ));
     }
     if let Ok(vault_id) = PqsbVaultId::from_bare_script(script) {
@@ -1159,7 +1166,10 @@ impl PqAttestationHook {
                 "hook must be <scheme>:<hexDigest>",
             ));
         };
-        if !matches!(scheme, "mldsa44" | "mldsa65" | "slhdsa128s") {
+        if !matches!(
+            scheme,
+            "mldsa44" | "mldsa65" | "slhdsa128s" | "qplms1" | "qptap1"
+        ) {
             return Err(PqsbScriptError::InvalidHook("unsupported PQ hook scheme"));
         }
         if !(16..=128).contains(&digest.len())
@@ -1217,6 +1227,23 @@ pub fn bech32_v0_program_address(network: AdmissionNetwork, program: &[u8]) -> O
     if program.len() != 20 && program.len() != 32 {
         return None;
     }
+    encode_segwit_bech32(network, 0, program, 1)
+}
+
+/// Encodes a SegWit v1 witness program (32-byte BIP-341 P2TR) as BIP-350 Bech32m.
+pub fn bech32m_v1_program_address(network: AdmissionNetwork, program: &[u8]) -> Option<String> {
+    if program.len() != 32 {
+        return None;
+    }
+    encode_segwit_bech32(network, 1, program, 0x2bc8_30a3)
+}
+
+fn encode_segwit_bech32(
+    network: AdmissionNetwork,
+    witness_version: u8,
+    program: &[u8],
+    bech32_const: u32,
+) -> Option<String> {
     let hrp = match network {
         AdmissionNetwork::Mainnet => "bc",
         AdmissionNetwork::Testnet => "tb",
@@ -1224,7 +1251,7 @@ pub fn bech32_v0_program_address(network: AdmissionNetwork, program: &[u8]) -> O
     };
     const CHARSET: &[u8; 32] = b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
     const GENERATOR: [u32; 5] = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
-    let mut data = vec![0u8];
+    let mut data = vec![witness_version];
     let (mut acc, mut bits) = (0u32, 0u32);
     for byte in program {
         acc = (acc << 8) | u32::from(*byte);
@@ -1252,7 +1279,7 @@ pub fn bech32_v0_program_address(network: AdmissionNetwork, program: &[u8]) -> O
             }
         }
     }
-    let polymod = checksum ^ 1;
+    let polymod = checksum ^ bech32_const;
     let mut out = format!("{hrp}1");
     for value in &data {
         out.push(CHARSET[usize::from(*value)] as char);

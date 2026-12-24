@@ -15,6 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::admission::{AdmissionNetwork, ParentOutpoint, ParentOutput};
+use crate::bitcoin_p2tr_verify::{verify_bitcoin_native_p2tr_input, BitcoinP2trError};
 use crate::bitcoin_p2wsh_verify::{
     verify_bitcoin_native_two_of_two_input, BitcoinTwoOfTwoError, BITCOIN_TWO_OF_TWO_FLAGS,
 };
@@ -40,6 +41,7 @@ pub const DISPUTE_WINDOW_BLOCKS: u64 = 7;
 pub enum RolloverError {
     Script(PqsbScriptError),
     P2wshVerify(BitcoinTwoOfTwoError),
+    P2trVerify(BitcoinP2trError),
     StandardInputVerify(BitcoinInputError),
     InvalidCarrier(&'static str),
     MalformedPayload(String),
@@ -112,6 +114,11 @@ impl From<PqsbScriptError> for RolloverError {
 impl From<BitcoinTwoOfTwoError> for RolloverError {
     fn from(value: BitcoinTwoOfTwoError) -> Self {
         Self::P2wshVerify(value)
+    }
+}
+impl From<BitcoinP2trError> for RolloverError {
+    fn from(value: BitcoinP2trError) -> Self {
+        Self::P2trVerify(value)
     }
 }
 impl From<BitcoinInputError> for RolloverError {
@@ -1047,6 +1054,13 @@ impl PqsbChannelBook {
                     0,
                 )?;
             }
+            OutputScriptKind::P2tr => {
+                let _ = verify_bitcoin_native_p2tr_input(
+                    raw_tx,
+                    0,
+                    core::slice::from_ref(parent_vin0),
+                )?;
+            }
             OutputScriptKind::P2pkh | OutputScriptKind::P2wpkh => {
                 let _ = check_bitcoin_input_against_claimed_parent_output(
                     BITCOIN_STANDARD_INPUT_FLAGS,
@@ -1250,9 +1264,9 @@ impl PqsbChannelBook {
         p: ChannelRolloverPayload,
         block_height: u64,
     ) -> Result<AppliedPqsbTx, RolloverError> {
-        if io.sender_kind != OutputScriptKind::P2wsh {
+        if io.sender_kind != OutputScriptKind::P2wsh && io.sender_kind != OutputScriptKind::P2tr {
             return Err(RolloverError::InvalidCarrier(
-                "Channel Rollover vin[0] must spend a 2-of-2 P2WSH channel",
+                "Channel Rollover vin[0] must spend a 2-of-2 P2WSH or P2TR channel",
             ));
         }
         if self.require_pq_attestation && p.pq_attestation_hook.is_none() {
@@ -1303,7 +1317,7 @@ impl PqsbChannelBook {
                 .ok_or(RolloverError::MissingPositionalOutput(
                     "vout[0] destination P2WSH channel C_{i+1}",
                 ))?;
-        if dest_out.kind != OutputScriptKind::P2wsh {
+        if dest_out.kind != io.sender_kind {
             return Err(RolloverError::DestinationNotP2wsh { got: dest_out.kind });
         }
         let to_id = AccountId::try_from(dest_out.identifier.as_str())
@@ -1461,8 +1475,11 @@ impl PqsbChannelBook {
         let sender = AccountId::try_from(io.sender_identifier.as_str())
             .map_err(|_| RolloverError::InvalidAccount(io.sender_identifier.clone()))?;
 
-        // Hard Invariant 3: Ephemeral secp256k1 2-of-2 P2WSH channel keys can NEVER release to Available.
-        if io.sender_kind == OutputScriptKind::P2wsh || self.channels.contains_key(&sender) {
+        // Hard Invariant 3: Ephemeral secp256k1 channel keys (P2WSH or P2TR) can NEVER release to Available.
+        if io.sender_kind == OutputScriptKind::P2wsh
+            || io.sender_kind == OutputScriptKind::P2tr
+            || self.channels.contains_key(&sender)
+        {
             return Err(RolloverError::EphemeralKeyCannotWithdraw(
                 sender.as_str().to_owned(),
             ));

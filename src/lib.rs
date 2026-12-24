@@ -230,6 +230,7 @@ pub mod native_entitlement;
 
 pub mod bitcoin_witness_binding;
 
+pub mod bitcoin_p2tr_verify;
 pub mod bitcoin_p2wsh_verify;
 
 pub mod admission; // Read-only authenticated candidates from one observed raw block.
@@ -270,4 +271,5 @@ pub mod node_runner; // Observe, admit, apply and serve in one process.
 pub mod node_service; // Loopback listener API that owns the node's economic chain.
 pub mod pqsb_channel_rollover; // PQSB-Legacy withdrawAuthority rotation and Type-37 bilateral Channel Rollover.
 pub mod pqsb_vault; // Canonical PQSB Vault IDs (Legacy bare & SegWit p2wsh_tags), P2A/OP_RETURN exclusion, and positional IO.
+pub mod qproof_channel_auth; // QproofVM RFC 8554 LMS + QPVM-TAP-01 token-state channel authorization verifier.
 pub mod whir_state_oracle_settlement; // Canonical state root, incorporated State Oracle checkpoint, and ZK WHIR settlement statement.

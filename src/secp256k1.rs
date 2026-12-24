@@ -2,6 +2,8 @@
 //! no private-key operation, signing, hashing or transaction authorization.
 use core::cmp::Ordering;
 
+use crate::hash256::sha256;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecpError {
     InvalidPublicKey,
@@ -486,6 +488,121 @@ fn verify_inner(
     Ok(SCALAR.reduce_once(x) == r)
 }
 
+/// BIP-340 / BIP-341 tagged SHA-256: `SHA256(SHA256(tag) || SHA256(tag) || parts...)`.
+pub fn tagged_hash_parts(tag: &str, parts: &[&[u8]]) -> [u8; 32] {
+    let tag_hash = sha256(tag.as_bytes());
+    let total: usize = 64 + parts.iter().map(|p| p.len()).sum::<usize>();
+    let mut buf = Vec::with_capacity(total);
+    buf.extend_from_slice(&tag_hash);
+    buf.extend_from_slice(&tag_hash);
+    for part in parts {
+        buf.extend_from_slice(part);
+    }
+    sha256(&buf)
+}
+
+fn lift_x_point(x_bytes: &[u8; 32]) -> Result<Point, SecpError> {
+    let xr = Uint::from_be(x_bytes);
+    if xr.compare(P) != Ordering::Less {
+        return Err(SecpError::InvalidPublicKey);
+    }
+    let x = Field::from_raw(xr);
+    let rhs = x.square().mul(x).add(Field::from_raw(Uint([7, 0, 0, 0])));
+    let mut y = Field(FIELD.pow(rhs.0, SQRT_EXP));
+    if y.square() != rhs {
+        return Err(SecpError::InvalidPublicKey);
+    }
+    if y.raw().0[0] & 1 == 1 {
+        y = y.neg();
+    }
+    Ok(Point::affine(x, y))
+}
+
+/// BIP-341 Taproot public key tweaking: `Q = lift_x(P) + int(TaggedHash("TapTweak", P || merkle_root)) * G`.
+/// Returns `(output_xonly, y_parity)` where `y_parity` is `0` for even Y and `1` for odd Y.
+pub fn taproot_tweak_pubkey(
+    internal_xonly: &[u8; 32],
+    merkle_root: Option<&[u8; 32]>,
+) -> Result<([u8; 32], u8), SecpError> {
+    let parent = lift_x_point(internal_xonly)?;
+    let tweak_bytes = match merkle_root {
+        Some(root) => tagged_hash_parts("TapTweak", &[internal_xonly, root]),
+        None => tagged_hash_parts("TapTweak", &[internal_xonly]),
+    };
+    let scalar = Uint::from_be(&tweak_bytes);
+    if scalar.compare(N) != Ordering::Less {
+        return Err(SecpError::Arithmetic);
+    }
+    let generator = Point::generator();
+    let mut offset = Point::INFINITY;
+    for bit in (0..256).rev() {
+        offset = offset.double();
+        if scalar.bit(bit) {
+            offset = offset.add(generator);
+        }
+    }
+    let result = parent.add(offset);
+    if result.is_infinity() {
+        return Err(SecpError::Arithmetic);
+    }
+    let inverse = result.z.inverse().ok_or(SecpError::Arithmetic)?;
+    let inv2 = inverse.square();
+    let inv3 = inv2.mul(inverse);
+    let out_x = result.x.mul(inv2).raw().to_be();
+    let parity = (result.y.mul(inv3).raw().0[0] & 1) as u8;
+    Ok((out_x, parity))
+}
+
+/// BIP-340 x-only Schnorr signature verification over a 32-byte message digest.
+/// Rejects invalid x-only public keys with `Err(SecpError::InvalidPublicKey)`,
+/// and out-of-range signature components or mathematical mismatches with `Ok(false)`.
+pub fn verify_schnorr_bip340(
+    msg: &[u8; 32],
+    pubkey_xonly: &[u8; 32],
+    signature: &[u8; 64],
+) -> Result<bool, SecpError> {
+    let p = lift_x_point(pubkey_xonly)?;
+    let mut rb = [0u8; 32];
+    let mut sb = [0u8; 32];
+    rb.copy_from_slice(&signature[..32]);
+    sb.copy_from_slice(&signature[32..]);
+    let r = Uint::from_be(&rb);
+    let s = Uint::from_be(&sb);
+    if r.compare(P) != Ordering::Less || s.compare(N) != Ordering::Less {
+        return Ok(false);
+    }
+    let challenge = tagged_hash_parts("BIP0340/challenge", &[&rb, pubkey_xonly, msg]);
+    let e = SCALAR.reduce_once(Uint::from_be(&challenge));
+    let neg_p = Point {
+        x: p.x,
+        y: p.y.neg(),
+        z: p.z,
+    };
+    let g = Point::generator();
+    let sum = g.add(neg_p);
+    let mut result = Point::INFINITY;
+    for bit in (0..256).rev() {
+        result = result.double();
+        result = match (s.bit(bit), e.bit(bit)) {
+            (true, true) => result.add(sum),
+            (true, false) => result.add(g),
+            (false, true) => result.add(neg_p),
+            (false, false) => result,
+        };
+    }
+    if result.is_infinity() {
+        return Ok(false);
+    }
+    let Some(inverse) = result.z.inverse() else {
+        return Ok(false);
+    };
+    let inv2 = inverse.square();
+    let inv3 = inv2.mul(inverse);
+    let rx = result.x.mul(inv2).raw();
+    let ry = result.y.mul(inv3).raw();
+    Ok((ry.0[0] & 1) == 0 && rx == r)
+}
+
 #[cfg(test)]
 mod arithmetic_tests {
     use super::*;
@@ -570,5 +687,53 @@ mod arithmetic_tests {
         };
         assert_eq!(alternate.x_affine(), g.x_affine());
         assert_eq!(alternate.add(g).x_affine(), g.double().x_affine());
+    }
+
+    fn hex_bytes<const K: usize>(raw: &str) -> [u8; K] {
+        let mut out = [0u8; K];
+        for (i, pair) in raw.as_bytes().chunks_exact(2).enumerate() {
+            out[i] = u8::from_str_radix(core::str::from_utf8(pair).unwrap(), 16).unwrap();
+        }
+        out
+    }
+
+    #[test]
+    fn bip340_official_schnorr_and_bip341_taptweak_vectors() {
+        // BIP-340 test vector 0
+        let pk0: [u8; 32] =
+            hex_bytes("f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9");
+        let msg0: [u8; 32] =
+            hex_bytes("0000000000000000000000000000000000000000000000000000000000000000");
+        let sig0: [u8; 64] = hex_bytes(
+            "e907831f80848d1069a5371b402410364bdf1c5f8307b0084c55f1ce2dca8215\
+             25f66a4a85ea8b71e482a74f382d2ce5ebeee8fdb2172f477df4900d310536c0",
+        );
+        assert_eq!(verify_schnorr_bip340(&msg0, &pk0, &sig0), Ok(true));
+        let mut bad_sig = sig0;
+        bad_sig[63] ^= 1;
+        assert_eq!(verify_schnorr_bip340(&msg0, &pk0, &bad_sig), Ok(false));
+
+        // BIP-340 test vector 1
+        let pk1: [u8; 32] =
+            hex_bytes("dff1d77f2a671c5f36183726db2341be58feae1da2deced843240f7b502ba659");
+        let msg1: [u8; 32] =
+            hex_bytes("243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89");
+        let sig1: [u8; 64] = hex_bytes(
+            "6896bd60eeae296db48a229ff71dfe071bde413e6d43f917dc8dcf8c78de3341\
+             8906d11ac976abccb20b091292bff4ea897efcb639ea871cfa95f6de339e4b0a",
+        );
+        assert_eq!(verify_schnorr_bip340(&msg1, &pk1, &sig1), Ok(true));
+
+        // BIP-341 wallet vector used by QPVM-TAP-01
+        let internal: [u8; 32] =
+            hex_bytes("e0dfe2300b0dd746a3f8674dfd4525623639042569d829c7f0eed9602d263e6f");
+        let merkle_root: [u8; 32] =
+            hex_bytes("ccbd66c6f7e8fdab47b3a486f59d28262be857f30d4773f2d5ea47f7761ce0e2");
+        let (out_x, parity) = taproot_tweak_pubkey(&internal, Some(&merkle_root)).unwrap();
+        assert_eq!(
+            out_x,
+            hex_bytes::<32>("91b64d5324723a985170e4dc5a0f84c041804f2cd12660fa5dec09fc21783605")
+        );
+        assert_eq!(parity, 0);
     }
 }

@@ -7,16 +7,23 @@
 #![forbid(unsafe_code)]
 
 use std::io::{self, BufRead, Write};
+use std::time::Instant;
 
-use tradelayer_core::admission::{AdmissionNetwork, ParentOutput};
+use tradelayer_core::admission::{AdmissionNetwork, ParentOutpoint, ParentOutput};
+use tradelayer_core::bitcoin_p2tr_verify::verify_qpvm_tap_adjunct;
 use tradelayer_core::client::RpcValue;
 use tradelayer_core::ledger::{AccountId, ChannelSide, PropertyId};
 use tradelayer_core::pqsb_channel_rollover::{
-    AppliedPqsbTx, OffChainChannelTrade, PqsbChannelBook,
+    AppliedPqsbTx, OffChainChannelTrade, PqsbChannelBook, RolloverDelta,
 };
 use tradelayer_core::pqsb_vault::{
     hex_lower, inspect_bare_pqsb_legacy_script, inspect_segwit_pqsb_tags_witness_script,
-    PqsbSegwitVaultId, PqsbVaultId, PqsbVaultProfile,
+    PqAttestationHook, PqsbSegwitVaultId, PqsbVaultId, PqsbVaultProfile,
+};
+use tradelayer_core::qproof_channel_auth::{
+    QproofChannelArm, QproofChannelAuthVerifier, QproofChannelTransitionStatement, TapAdjunctPair,
+    LMS_PUBKEY_BYTES, QPROOF_CHANNEL_L1_SCRIPT_PQ_VERIFIED, QPROOF_CHANNEL_PRODUCTION_QUALIFIED,
+    QPROOF_CHANNEL_PUBLIC_CHAIN_QUALIFIED,
 };
 use tradelayer_core::whir_state_oracle_settlement::{
     run_thousand_block_clearing_campaign, run_tradelayer_clearing_session,
@@ -264,8 +271,16 @@ fn decode_hex22(raw: &str, label: &str) -> Result<[u8; 22], String> {
         .map_err(|v: Vec<u8>| format!("{label} must be 22 bytes, got {}", v.len()))
 }
 
+fn decode_hex56(raw: &str, label: &str) -> Result<[u8; LMS_PUBKEY_BYTES], String> {
+    let bytes = decode_hex(raw).map_err(|e| format!("bad {label}: {e}"))?;
+    bytes
+        .try_into()
+        .map_err(|v: Vec<u8>| format!("{label} must be {LMS_PUBKEY_BYTES} bytes, got {}", v.len()))
+}
+
 fn handle_cmd(
     book: &mut PqsbChannelBook,
+    qproof: &mut QproofChannelAuthVerifier,
     receipt: &mut Option<PrivateSignetReceipt>,
     general: &mut Option<PrivateSignetGeneralBook>,
     line: &str,
@@ -1035,12 +1050,188 @@ fn handle_cmd(
                 "{{\"ok\":true,\"availableAtoms\":\"{bal}\",\"feeSinkAtoms\":\"{sink}\"}}"
             ))
         }
+        "set_require_pq_attestation" => {
+            let require = field_bool(&req, "require", None)?;
+            book.require_pq_attestation = require;
+            Ok(format!(
+                "{{\"ok\":true,\"requirePqAttestation\":{require}}}"
+            ))
+        }
+        "verify_p2tr_adjunct" => {
+            let t0 = Instant::now();
+            let manifest = decode_hex(&field_string(&req, "manifest_hex")?)?;
+            let cb = decode_hex(&field_string(&req, "control_block_hex")?)?;
+            let spk = decode_hex(&field_string(&req, "script_pubkey_hex")?)?;
+            let info = verify_qpvm_tap_adjunct(&manifest, &cb, &spk).map_err(|e| e.to_string())?;
+            let elapsed_us = t0.elapsed().as_micros();
+            Ok(format!(
+                "{{\"ok\":true,\"manifestCommitment\":{},\"adjunctLeafHash\":{},\"outputXonly\":{},\"outputParity\":{},\"shadowAuthorityId\":{},\"verifyUs\":{elapsed_us}}}",
+                json_escape(&hex_lower(&info.manifest_commitment)),
+                json_escape(&hex_lower(&info.adjunct_leaf_hash)),
+                json_escape(&hex_lower(&info.output_xonly)),
+                info.output_parity,
+                json_escape(&hex_lower(&info.shadow_authority_id))
+            ))
+        }
+        "verify_qproof_transition" => {
+            let t0 = Instant::now();
+            let network =
+                field_opt_string(&req, "network")?.unwrap_or_else(|| "regtest".to_owned());
+            let arm_str = field_string(&req, "arm")?;
+            let arm = QproofChannelArm::parse(&arm_str)
+                .ok_or_else(|| format!("unsupported Qproof arm: {arm_str}"))?;
+            let mut prev_txid_raw =
+                decode_hex32(&field_string(&req, "prev_txid_display")?, "prev_txid")?;
+            prev_txid_raw.reverse();
+            let prev_vout = u32::try_from(field_u64(&req, "prev_vout")?)
+                .map_err(|_| "invalid prev_vout".to_owned())?;
+            let prev_channel_spk = decode_hex(&field_string(&req, "prev_channel_spk_hex")?)?;
+            let next_channel_spk = decode_hex(&field_string(&req, "next_channel_spk_hex")?)?;
+            let rollover_seq = field_u64(&req, "rollover_seq")?;
+            let property_id = u32::try_from(field_u64(&req, "property_id")?)
+                .map_err(|_| "invalid property_id".to_owned())?;
+            let balance_a_before = field_u128(&req, "balance_a_before")?;
+            let balance_b_before = field_u128(&req, "balance_b_before")?;
+            let delta_a_atoms = field_i128(&req, "delta_a_atoms")?;
+            let delta_b_atoms = field_i128(&req, "delta_b_atoms")?;
+            let fee_sink_atoms = field_u128(&req, "fee_sink_atoms")?;
+            let balance_a_after = field_u128(&req, "balance_a_after")?;
+            let balance_b_after = field_u128(&req, "balance_b_after")?;
+            let withdraw_authority_a = field_string(&req, "withdraw_authority_a")?;
+            let withdraw_authority_b = field_string(&req, "withdraw_authority_b")?;
+            let lms_pubkey_a =
+                decode_hex56(&field_string(&req, "lms_pubkey_a_hex")?, "lms_pubkey_a")?;
+            let lms_pubkey_b =
+                decode_hex56(&field_string(&req, "lms_pubkey_b_hex")?, "lms_pubkey_b")?;
+            let sig_a = decode_hex(&field_string(&req, "sig_a_hex")?)?;
+            let sig_b = decode_hex(&field_string(&req, "sig_b_hex")?)?;
+            let observed_hook = match field_opt_string(&req, "observed_hook")? {
+                Some(raw) if !raw.is_empty() => {
+                    PqAttestationHook::parse(&raw).map_err(|e| e.to_string())?
+                }
+                _ => None,
+            };
+            let tap_manifest_next_commitment =
+                match field_opt_string(&req, "tap_manifest_next_commitment_hex")? {
+                    Some(h) if !h.is_empty() => {
+                        Some(decode_hex32(&h, "tap_manifest_next_commitment")?)
+                    }
+                    _ => None,
+                };
+            let tap_prev_manifest = match field_opt_string(&req, "prev_manifest_hex")? {
+                Some(h) if !h.is_empty() => Some(decode_hex(&h)?),
+                _ => None,
+            };
+            let tap_prev_cb = match field_opt_string(&req, "prev_control_block_hex")? {
+                Some(h) if !h.is_empty() => Some(decode_hex(&h)?),
+                _ => None,
+            };
+            let tap_next_manifest = match field_opt_string(&req, "next_manifest_hex")? {
+                Some(h) if !h.is_empty() => Some(decode_hex(&h)?),
+                _ => None,
+            };
+            let tap_next_cb = match field_opt_string(&req, "next_control_block_hex")? {
+                Some(h) if !h.is_empty() => Some(decode_hex(&h)?),
+                _ => None,
+            };
+            let pair_owned = match (
+                tap_prev_manifest.as_deref(),
+                tap_prev_cb.as_deref(),
+                tap_next_manifest.as_deref(),
+                tap_next_cb.as_deref(),
+            ) {
+                (Some(pm), Some(pc), Some(nm), Some(nc)) => Some(TapAdjunctPair {
+                    prev_manifest: pm,
+                    prev_control_block: pc,
+                    next_manifest: nm,
+                    next_control_block: nc,
+                }),
+                _ => None,
+            };
+            let stmt = QproofChannelTransitionStatement {
+                network,
+                arm,
+                prev_outpoint: ParentOutpoint {
+                    txid_raw: prev_txid_raw,
+                    vout: prev_vout,
+                },
+                prev_channel_spk,
+                next_channel_spk,
+                rollover_seq,
+                property_id,
+                balance_a_before,
+                balance_b_before,
+                delta: RolloverDelta {
+                    property_id,
+                    delta_a_atoms,
+                    delta_b_atoms,
+                    fee_sink_atoms,
+                },
+                balance_a_after,
+                balance_b_after,
+                withdraw_authority_a,
+                withdraw_authority_b,
+                lms_pubkey_a,
+                lms_pubkey_b,
+                tap_manifest_next_commitment,
+            };
+            let verified = qproof
+                .verify_and_record_transition(
+                    &stmt,
+                    &sig_a,
+                    &sig_b,
+                    observed_hook.as_ref(),
+                    pair_owned.as_ref(),
+                )
+                .map_err(|e| e.to_string())?;
+            let elapsed_us = t0.elapsed().as_micros();
+            Ok(format!(
+                "{{\"ok\":true,\"transitionDigest\":{},\"hookDigest\":{},\"expectedHook\":{},\"lmsSlotA\":{},\"lmsSlotB\":{},\"spentSlotCount\":{},\"tapAdjunctVerified\":{},\"verifyUs\":{},\"qualification\":{{\"productionQualified\":{},\"l1ScriptPqVerified\":{},\"publicChainQualified\":{}}}}}",
+                json_escape(&hex_lower(&verified.transition_digest)),
+                json_escape(&hex_lower(&verified.hook_digest)),
+                json_escape(&verified.expected_hook.encode()),
+                verified.lms_slot_a,
+                verified.lms_slot_b,
+                qproof.spent_slot_count(),
+                verified.next_tap_adjunct.is_some(),
+                elapsed_us,
+                QPROOF_CHANNEL_PRODUCTION_QUALIFIED,
+                QPROOF_CHANNEL_L1_SCRIPT_PQ_VERIFIED,
+                QPROOF_CHANNEL_PUBLIC_CHAIN_QUALIFIED
+            ))
+        }
+        "verify_qproof_settlement" => {
+            let t0 = Instant::now();
+            let party_str = field_string(&req, "party")?;
+            let party: &'static str = match party_str.as_str() {
+                "A" => "A",
+                "B" => "B",
+                _ => return Err(format!("invalid party: {party_str}")),
+            };
+            let lms_pubkey = decode_hex56(&field_string(&req, "lms_pubkey_hex")?, "lms_pubkey")?;
+            let settlement_digest = decode_hex32(
+                &field_string(&req, "settlement_digest_hex")?,
+                "settlement_digest",
+            )?;
+            let sig = decode_hex(&field_string(&req, "sig_hex")?)?;
+            let slot = qproof
+                .verify_and_record_settlement(party, &lms_pubkey, &settlement_digest, &sig)
+                .map_err(|e| e.to_string())?;
+            let elapsed_us = t0.elapsed().as_micros();
+            Ok(format!(
+                "{{\"ok\":true,\"party\":{},\"lmsSlot\":{},\"spentSlotCount\":{},\"verifyUs\":{elapsed_us}}}",
+                json_escape(party),
+                slot,
+                qproof.spent_slot_count()
+            ))
+        }
         other => Err(format!("unknown cmd: {other}")),
     }
 }
 
 fn main() {
     let mut book = PqsbChannelBook::new();
+    let mut qproof = QproofChannelAuthVerifier::new();
     let mut receipt = None;
     let mut general = None;
     let stdin = io::stdin();
@@ -1061,7 +1252,7 @@ fn main() {
         if trimmed.is_empty() {
             continue;
         }
-        let reply = match handle_cmd(&mut book, &mut receipt, &mut general, trimmed) {
+        let reply = match handle_cmd(&mut book, &mut qproof, &mut receipt, &mut general, trimmed) {
             Ok(ok) => ok,
             Err(err) => format!("{{\"ok\":false,\"error\":{}}}", json_escape(&err)),
         };
