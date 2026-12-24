@@ -51,6 +51,9 @@ pub enum ZkSystem {
     Stark = 1,
     /// Nova over Pallas/Vesta (`docs/ZK_VERIFIER_NOVA.md`).
     Nova = 2,
+    /// Qualified Qproof channel authorization predicate (`TL-QPROOF-CHANNEL-01`:
+    /// RFC 8554 LMS-SHA256-M32-H5 + optional `QPVM-TAP-01` Taproot standing adjunct).
+    QproofChannel = 3,
 }
 impl ZkSystem {
     pub const fn code(self) -> u8 {
@@ -60,15 +63,18 @@ impl ZkSystem {
         match code {
             1 => Some(Self::Stark),
             2 => Some(Self::Nova),
+            3 => Some(Self::QproofChannel),
             _ => None,
         }
     }
 }
 
-/// Phase 1 has one effect. Custody-moving effects are phase 2 and are not representable.
+/// Phase 1 records statement receipts; phase 2 (`TL-QPROOF-VERIFIER-02`) registers
+/// channel-transition authorization predicates consumed by the optimistic finality gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ZkEffect {
     StatementReceipt = 1,
+    ChannelTransitionAuth = 2,
 }
 impl ZkEffect {
     pub const fn code(self) -> u8 {
@@ -77,8 +83,35 @@ impl ZkEffect {
     pub const fn from_code(code: u8) -> Option<Self> {
         match code {
             1 => Some(Self::StatementReceipt),
+            2 => Some(Self::ChannelTransitionAuth),
             _ => None,
         }
+    }
+}
+
+/// Explicit distinction between real in-process cryptographic proof verification,
+/// deterministic test mocks, and receipt-replay-only verifiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerifierAssuranceKind {
+    /// Executes actual cryptographic verification math (e.g., Nova SNARK or RFC 8554 LMS + QPVM-TAP-01).
+    ActualCryptographic,
+    /// Deterministic test stub (`MockZkVerifier`) — MUST NEVER authorize final settlement.
+    MockOnly,
+    /// Replays a previously recorded verdict (`RecordedZkVerifier`) without executing proof math.
+    ReceiptReplayOnly,
+}
+
+impl VerifierAssuranceKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ActualCryptographic => "actual_cryptographic",
+            Self::MockOnly => "mock_only",
+            Self::ReceiptReplayOnly => "receipt_replay_only",
+        }
+    }
+
+    pub const fn is_authoritative(self) -> bool {
+        matches!(self, Self::ActualCryptographic)
     }
 }
 
@@ -634,6 +667,9 @@ pub fn binding_element(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ZkReject {
     UnsupportedSystem,
+    UnsupportedVersion,
+    VerifierUnavailable,
+    NonAuthoritativeVerifier,
     MalformedKey,
     MalformedProof,
     InvalidProof,
@@ -657,6 +693,33 @@ pub trait ZkVerifier {
         public_inputs: &[[u8; 32]],
         proof: &[u8],
     ) -> Result<VerifiedStatement, ZkReject>;
+
+    /// Distinguishes real cryptographic verifiers from test mocks and receipt-replay stubs.
+    fn assurance_kind(&self) -> VerifierAssuranceKind {
+        VerifierAssuranceKind::ActualCryptographic
+    }
+
+    /// True iff this verifier implements `(system, verifier_version)`.
+    fn supports_version(&self, system: ZkSystem, verifier_version: u32) -> bool {
+        verifier_version == 1 && matches!(system, ZkSystem::Nova | ZkSystem::QproofChannel)
+    }
+
+    /// Version-checked dispatch entrypoint called by `Registry::record_zk_verify`.
+    /// Rejects unregistered or mismatched `verifier_version` fail-closed before calling `verify`.
+    fn verify_versioned(
+        &self,
+        system: ZkSystem,
+        verifier_version: u32,
+        key_bytes: &[u8],
+        num_steps: u32,
+        public_inputs: &[[u8; 32]],
+        proof: &[u8],
+    ) -> Result<VerifiedStatement, ZkReject> {
+        if !self.supports_version(system, verifier_version) {
+            return Err(ZkReject::UnsupportedVersion);
+        }
+        self.verify(system, key_bytes, num_steps, public_inputs, proof)
+    }
 }
 
 /// Deterministic test verifier: accepts exactly [`MOCK_PROOF_MAGIC`] under Nova with a nonempty
@@ -674,6 +737,12 @@ impl MockZkVerifier {
     }
 }
 impl ZkVerifier for MockZkVerifier {
+    fn assurance_kind(&self) -> VerifierAssuranceKind {
+        VerifierAssuranceKind::MockOnly
+    }
+    fn supports_version(&self, system: ZkSystem, verifier_version: u32) -> bool {
+        system == ZkSystem::Nova && verifier_version == 1
+    }
     fn verify(
         &self,
         system: ZkSystem,
@@ -735,6 +804,9 @@ impl RecordedZkVerifier {
         } else {
             [
                 ZkReject::UnsupportedSystem,
+                ZkReject::UnsupportedVersion,
+                ZkReject::VerifierUnavailable,
+                ZkReject::NonAuthoritativeVerifier,
                 ZkReject::MalformedKey,
                 ZkReject::MalformedProof,
                 ZkReject::InvalidProof,
@@ -747,6 +819,12 @@ impl RecordedZkVerifier {
     }
 }
 impl ZkVerifier for RecordedZkVerifier {
+    fn assurance_kind(&self) -> VerifierAssuranceKind {
+        VerifierAssuranceKind::ReceiptReplayOnly
+    }
+    fn supports_version(&self, _system: ZkSystem, verifier_version: u32) -> bool {
+        verifier_version > 0
+    }
     fn verify(
         &self,
         _system: ZkSystem,
@@ -800,6 +878,12 @@ impl ZkNovaAdapter {
 }
 
 impl ZkVerifier for ZkNovaAdapter {
+    fn assurance_kind(&self) -> VerifierAssuranceKind {
+        VerifierAssuranceKind::ActualCryptographic
+    }
+    fn supports_version(&self, system: ZkSystem, verifier_version: u32) -> bool {
+        system == ZkSystem::Nova && verifier_version == 1
+    }
     fn verify(
         &self,
         system: ZkSystem,

@@ -3,6 +3,7 @@
 use super::*;
 use crate::codec::Cursor;
 use crate::ledger::PropertyId;
+use crate::zk_qproof_adapter::check_qproof_channel_key;
 use crate::zk_verify::{
     binding_element, check_nova_key, program_id_of_ext, public_inputs_hash, split_proof_envelope,
     ZkBindingContext, ZkBlockBudget, ZkBudgetError, ZkOutcome, ZkProgramExt, ZkRejectReason,
@@ -74,9 +75,6 @@ impl Registry {
     }
 
     pub(super) fn register_zk_program(&mut self, program: ZkProgram) -> Result<(), RegistryError> {
-        if program.system != ZkSystem::Nova {
-            return Err(RegistryError::ZkSystemReserved);
-        }
         if program.key_bytes.is_empty() || program.key_bytes.len() > MAX_ZK_KEY_BYTES {
             return Err(RegistryError::InvalidField("zk key bytes"));
         }
@@ -86,8 +84,26 @@ impl Registry {
         {
             return Err(RegistryError::InvalidField("zk public input layout"));
         }
-        if check_nova_key(&program.key_bytes, program.public_input_layout).is_err() {
-            return Err(RegistryError::InvalidField("zk nova key"));
+        match program.system {
+            ZkSystem::Stark => return Err(RegistryError::ZkSystemReserved),
+            ZkSystem::Nova => {
+                if program.effect != ZkEffect::StatementReceipt {
+                    return Err(RegistryError::InvalidField("zk effect for nova"));
+                }
+                if check_nova_key(&program.key_bytes, program.public_input_layout).is_err() {
+                    return Err(RegistryError::InvalidField("zk nova key"));
+                }
+            }
+            ZkSystem::QproofChannel => {
+                if !program.ext.z0_pins.is_empty() {
+                    return Err(RegistryError::InvalidField("zk qproof z0 pins unsupported"));
+                }
+                if check_qproof_channel_key(&program.key_bytes, program.public_input_layout)
+                    .is_err()
+                {
+                    return Err(RegistryError::InvalidField("zk qproof channel key"));
+                }
+            }
         }
         program
             .ext
@@ -225,8 +241,9 @@ impl Registry {
             });
         }
         let hash = public_inputs_hash(&payload.public_inputs);
-        match verifier.verify(
+        match verifier.verify_versioned(
             program.system,
+            program.verifier_version,
             &program.key_bytes,
             num_steps,
             &payload.public_inputs,
@@ -235,13 +252,15 @@ impl Registry {
             Err(error) => reject(R::Verifier(error)),
             Ok(statement) if statement.public_inputs_hash != hash => reject(R::StatementMismatch),
             Ok(_) => match program.effect {
-                ZkEffect::StatementReceipt => ZkOutcome::Verified(StatementReceipt {
-                    program_id: program.program_id,
-                    public_inputs_hash: hash,
-                    sender: actor.clone(),
-                    height,
-                    txid,
-                }),
+                ZkEffect::StatementReceipt | ZkEffect::ChannelTransitionAuth => {
+                    ZkOutcome::Verified(StatementReceipt {
+                        program_id: program.program_id,
+                        public_inputs_hash: hash,
+                        sender: actor.clone(),
+                        height,
+                        txid,
+                    })
+                }
             },
         }
     }

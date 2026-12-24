@@ -25,6 +25,9 @@ use tradelayer_core::qproof_channel_auth::{
     LMS_PUBKEY_BYTES, QPROOF_CHANNEL_L1_SCRIPT_PQ_VERIFIED, QPROOF_CHANNEL_PRODUCTION_QUALIFIED,
     QPROOF_CHANNEL_PUBLIC_CHAIN_QUALIFIED,
 };
+use tradelayer_core::qproof_optimistic_finality::{
+    FinalizeProofRequest, OptimisticChannelFinalityEngine, ProvisionalRolloverRequest,
+};
 use tradelayer_core::whir_state_oracle_settlement::{
     run_thousand_block_clearing_campaign, run_tradelayer_clearing_session,
     CanonicalTradeLayerStateRootV1, ClearingTradeSpec, CustodyInput, GeneralBlockTx,
@@ -35,6 +38,11 @@ use tradelayer_core::whir_state_oracle_settlement::{
     QUALIFICATION_CUSTODY_AUTHORIZED, QUALIFICATION_FULL_REFERENCE_PARITY,
     QUALIFICATION_TRANSITION_PROOF_COMPLETE, SIGNET_GENESIS,
 };
+use tradelayer_core::zk_qproof_adapter::{
+    registry_inventory, QproofChannelVerifyingKeyV1, ZkVerifierRegistryDispatcher,
+    QPROOF_CHANNEL_VERIFIER_VERSION,
+};
+use tradelayer_core::zk_verify::{MockZkVerifier, RecordedZkVerifier, ZK_REASON_VERIFIED};
 
 fn decode_hex(raw: &str) -> Result<Vec<u8>, String> {
     let clean = raw.trim();
@@ -278,9 +286,12 @@ fn decode_hex56(raw: &str, label: &str) -> Result<[u8; LMS_PUBKEY_BYTES], String
         .map_err(|v: Vec<u8>| format!("{label} must be {LMS_PUBKEY_BYTES} bytes, got {}", v.len()))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_cmd(
     book: &mut PqsbChannelBook,
     qproof: &mut QproofChannelAuthVerifier,
+    opt_engine: &mut Option<OptimisticChannelFinalityEngine>,
+    dispatcher: &mut ZkVerifierRegistryDispatcher,
     receipt: &mut Option<PrivateSignetReceipt>,
     general: &mut Option<PrivateSignetGeneralBook>,
     line: &str,
@@ -1225,6 +1236,381 @@ fn handle_cmd(
                 qproof.spent_slot_count()
             ))
         }
+        "opt_inventory" => {
+            let rows: Vec<String> = registry_inventory()
+                .iter()
+                .map(|e| {
+                    format!(
+                        "{{\"backendId\":{},\"zkSystemCode\":{},\"registeredInZkVerifyV1\":{},\"verifierVersion\":{},\"implementedInProcess\":{},\"status\":{},\"assuranceKind\":{},\"canAuthorizeFinalChannelSettlement\":{},\"sourceModule\":{},\"notes\":{}}}",
+                        json_escape(e.backend_id),
+                        e.zk_system_code.map_or_else(|| "null".to_owned(), |c| c.to_string()),
+                        e.registered_in_zk_verify_v1,
+                        e.verifier_version.map_or_else(|| "null".to_owned(), |v| v.to_string()),
+                        e.implemented_in_process,
+                        json_escape(e.status),
+                        json_escape(e.assurance_kind),
+                        e.can_authorize_final_channel_settlement,
+                        json_escape(e.source_module),
+                        json_escape(e.notes),
+                    )
+                })
+                .collect();
+            Ok(format!(
+                "{{\"ok\":true,\"inventory\":[{}]}}",
+                rows.join(",")
+            ))
+        }
+        "opt_init" => {
+            let net_str =
+                field_opt_string(&req, "network")?.unwrap_or_else(|| "regtest".to_owned());
+            let net = parse_network(&net_str);
+            let genesis_hash = decode_hex32(&field_string(&req, "genesis_hash")?, "genesis_hash")?;
+            let anchor = decode_hex32(&field_string(&req, "anchor")?, "anchor")?;
+            let admin = AccountId::try_from(
+                field_opt_string(&req, "admin")?
+                    .as_deref()
+                    .unwrap_or("tl_zk_admin"),
+            )
+            .map_err(|e| format!("invalid admin: {e:?}"))?;
+            let fee_sink = AccountId::try_from(
+                field_opt_string(&req, "fee_sink")?
+                    .as_deref()
+                    .unwrap_or("tl_zk_fees"),
+            )
+            .map_err(|e| format!("invalid fee_sink: {e:?}"))?;
+            let require_actual = field_bool(&req, "require_actual_verification", Some(true))?;
+            let mut engine =
+                OptimisticChannelFinalityEngine::new(net, genesis_hash, anchor, admin, fee_sink)
+                    .map_err(|e| e.to_string())?;
+            engine.require_actual_verification = require_actual;
+            *opt_engine = Some(engine);
+            dispatcher.nova_enabled = true;
+            dispatcher.qproof_channel_enabled = true;
+            Ok(format!(
+                "{{\"ok\":true,\"requireActualVerification\":{require_actual},\"pinnedVerifierVersion\":{QPROOF_CHANNEL_VERIFIER_VERSION}}}"
+            ))
+        }
+        "opt_set_verifier_enabled" => {
+            let enabled = field_bool(&req, "enabled", None)?;
+            dispatcher.qproof_channel_enabled = enabled;
+            Ok(format!(
+                "{{\"ok\":true,\"qproofChannelEnabled\":{enabled}}}"
+            ))
+        }
+        "opt_register_program" => {
+            let engine = opt_engine.as_mut().ok_or("opt_init required")?;
+            let height = field_u64(&req, "height")?;
+            let arm_str = field_string(&req, "arm")?;
+            let arm = QproofChannelArm::parse(&arm_str)
+                .ok_or_else(|| format!("unsupported arm: {arm_str}"))?;
+            let lms_pubkey_a =
+                decode_hex56(&field_string(&req, "lms_pubkey_a_hex")?, "lms_pubkey_a")?;
+            let lms_pubkey_b =
+                decode_hex56(&field_string(&req, "lms_pubkey_b_hex")?, "lms_pubkey_b")?;
+            let shadow_authority_id = decode_hex32(
+                &field_string(&req, "shadow_authority_id_hex")?,
+                "shadow_authority_id",
+            )?;
+            let policy_id = decode_hex32(&field_string(&req, "policy_id_hex")?, "policy_id")?;
+            let verifier_version = u32::try_from(field_u64(&req, "verifier_version")?)
+                .map_err(|_| "invalid verifier_version".to_owned())?;
+            let max_verify_ms = u32::try_from(
+                field_opt_string(&req, "max_verify_ms")?
+                    .map(|s| s.parse::<u64>().unwrap_or(50))
+                    .unwrap_or(50),
+            )
+            .map_err(|_| "invalid max_verify_ms".to_owned())?;
+            let vk = QproofChannelVerifyingKeyV1 {
+                arm,
+                lms_pubkey_a,
+                lms_pubkey_b,
+                shadow_authority_id,
+                policy_id,
+            };
+            let pid = engine
+                .register_qproof_program(height, &vk, verifier_version, max_verify_ms)
+                .map_err(|e| e.to_string())?;
+            Ok(format!(
+                "{{\"ok\":true,\"programId\":{},\"verifierVersion\":{verifier_version},\"vkBytes\":{}}}",
+                json_escape(&hex_lower(&pid)),
+                vk.encode().len()
+            ))
+        }
+        "opt_credit" => {
+            let engine = opt_engine.as_mut().ok_or("opt_init required")?;
+            let account = AccountId::try_from(field_string(&req, "account")?.as_str())
+                .map_err(|e| format!("invalid account: {e:?}"))?;
+            let prop = PropertyId::try_from(field_u64(&req, "property_id")? as u32)
+                .map_err(|e| format!("invalid prop: {e:?}"))?;
+            let atoms = field_u128(&req, "atoms")?;
+            engine
+                .credit_available(account.clone(), prop, atoms)
+                .map_err(|e| e.to_string())?;
+            let bal = engine.finalized_book().available_atoms(&account, prop);
+            Ok(format!("{{\"ok\":true,\"availableAtoms\":\"{bal}\"}}"))
+        }
+        "opt_apply_commit" => {
+            let engine = opt_engine.as_mut().ok_or("opt_init required")?;
+            let height = field_u64(&req, "block_height")?;
+            let raw_tx = decode_hex(&field_string(&req, "raw_tx_hex")?)?;
+            let parent = ParentOutput {
+                amount_satoshis: field_u64(&req, "parent_satoshis")?,
+                script_pubkey: decode_hex(&field_string(&req, "parent_script_hex")?)?,
+            };
+            let applied = engine
+                .apply_commit_tx(height, &raw_tx, &parent)
+                .map_err(|e| e.to_string())?;
+            match applied {
+                AppliedPqsbTx::Commit {
+                    txid_display,
+                    sender,
+                    channel,
+                    side,
+                    withdraw_authority,
+                    property_id,
+                    amount_atoms,
+                } => Ok(format!(
+                    "{{\"ok\":true,\"txid\":{},\"sender\":{},\"channel\":{},\"side\":{},\"withdrawAuthority\":{},\"propertyId\":{},\"amountAtoms\":\"{}\"}}",
+                    json_escape(&hex_lower(&txid_display)),
+                    json_escape(sender.as_str()),
+                    json_escape(channel.as_str()),
+                    json_escape(if side == ChannelSide::A { "A" } else { "B" }),
+                    json_escape(withdraw_authority.as_str()),
+                    property_id.get(),
+                    amount_atoms
+                )),
+                _ => Err("expected Commit outcome".into()),
+            }
+        }
+        "opt_submit_provisional" => {
+            let engine = opt_engine.as_mut().ok_or("opt_init required")?;
+            let height = field_u64(&req, "block_height")?;
+            let block_hash = decode_hex32(&field_string(&req, "block_hash")?, "block_hash")?;
+            let raw_tx = decode_hex(&field_string(&req, "raw_tx_hex")?)?;
+            let parent = ParentOutput {
+                amount_satoshis: field_u64(&req, "parent_satoshis")?,
+                script_pubkey: decode_hex(&field_string(&req, "parent_script_hex")?)?,
+            };
+            let parent_funding = match field_opt_string(&req, "raw_parent_tx_hex")? {
+                Some(h) if !h.is_empty() => Some(decode_hex(&h)?),
+                _ => None,
+            };
+            let program_id = decode_hex32(&field_string(&req, "program_id_hex")?, "program_id")?;
+            let expected_verifier_version = u32::try_from(field_u64(&req, "verifier_version")?)
+                .map_err(|_| "invalid verifier_version".to_owned())?;
+            let expiry_height = field_u64(&req, "expiry_height")?;
+            let property_id = u32::try_from(field_u64(&req, "property_id")?)
+                .map_err(|_| "invalid property_id".to_owned())?;
+            let tap_next = match field_opt_string(&req, "tap_manifest_next_commitment_hex")? {
+                Some(h) if !h.is_empty() => Some(decode_hex32(&h, "tap_next")?),
+                _ => None,
+            };
+            let ack = engine
+                .submit_provisional_rollover(ProvisionalRolloverRequest {
+                    block_height: height,
+                    block_hash,
+                    raw_tx: &raw_tx,
+                    parent_vin0: &parent,
+                    raw_parent_tx_for_p2wsh: parent_funding.as_deref(),
+                    program_id,
+                    expected_verifier_version,
+                    expiry_height,
+                    property_id,
+                    tap_manifest_next_commitment: tap_next,
+                })
+                .map_err(|e| e.to_string())?;
+            Ok(format!(
+                "{{\"ok\":true,\"transitionTxid\":{},\"status\":{},\"fromChannel\":{},\"toChannel\":{},\"rolloverSeq\":{},\"programId\":{},\"verifierVersion\":{},\"expiryHeight\":{},\"transitionDigest\":{},\"observedHook\":{},\"finalizedStateRootBefore\":{},\"provisionalStateRoot\":{},\"stageUs\":{}}}",
+                json_escape(&hex_lower(&ack.transition_txid)),
+                json_escape(ack.status.as_tag()),
+                json_escape(&ack.from_channel),
+                json_escape(&ack.to_channel),
+                ack.rollover_seq,
+                json_escape(&hex_lower(&ack.program_id)),
+                ack.verifier_version,
+                ack.expiry_height,
+                json_escape(&hex_lower(&ack.transition_digest)),
+                json_escape(&ack.observed_hook),
+                json_escape(&hex_lower(&ack.finalized_state_root_before)),
+                json_escape(&hex_lower(&ack.provisional_state_root)),
+                ack.stage_us
+            ))
+        }
+        "opt_finalize_with_proof" => {
+            let engine = opt_engine.as_mut().ok_or("opt_init required")?;
+            let transition_txid =
+                decode_hex32(&field_string(&req, "transition_txid")?, "transition_txid")?;
+            let proof_txid = decode_hex32(&field_string(&req, "proof_txid")?, "proof_txid")?;
+            let actor = AccountId::try_from(field_string(&req, "actor")?.as_str())
+                .map_err(|e| format!("invalid actor: {e:?}"))?;
+            let current_height = field_u64(&req, "current_height")?;
+            let block_hash = decode_hex32(&field_string(&req, "block_hash")?, "block_hash")?;
+            let submitted_verifier_version = u32::try_from(field_u64(&req, "verifier_version")?)
+                .map_err(|_| "invalid verifier_version".to_owned())?;
+            let submitted_transition_digest = decode_hex32(
+                &field_string(&req, "transition_digest_hex")?,
+                "transition_digest",
+            )?;
+            let expected_hook_digest =
+                decode_hex32(&field_string(&req, "hook_digest_hex")?, "hook_digest")?;
+            let proof_envelope = decode_hex(&field_string(&req, "proof_envelope_hex")?)?;
+            let verifier_mode = field_opt_string(&req, "verifier_mode")?
+                .unwrap_or_else(|| "registry_dispatcher".to_owned());
+
+            let fin_req = FinalizeProofRequest {
+                transition_txid,
+                proof_txid,
+                actor: &actor,
+                current_height,
+                block_hash,
+                submitted_verifier_version,
+                submitted_transition_digest,
+                expected_hook_digest,
+                proof_envelope: &proof_envelope,
+            };
+            let mock = MockZkVerifier::new();
+            let recorded = RecordedZkVerifier::from_reason(ZK_REASON_VERIFIED);
+            let res = match verifier_mode.as_str() {
+                "registry_dispatcher" => engine.finalize_with_proof(fin_req, dispatcher),
+                "mock" => engine.finalize_with_proof(fin_req, &mock),
+                "recorded" => engine.finalize_with_proof(fin_req, &recorded),
+                other => return Err(format!("unknown verifier_mode: {other}")),
+            }
+            .map_err(|e| e.to_string())?;
+            Ok(format!(
+                "{{\"ok\":true,\"transitionTxid\":{},\"proofTxid\":{},\"status\":{},\"programId\":{},\"verifierVersion\":{},\"assuranceKind\":{},\"transitionDigest\":{},\"hookDigest\":{},\"lmsSlotA\":{},\"lmsSlotB\":{},\"stateRootBefore\":{},\"stateRootAfter\":{},\"finalizedHeight\":{},\"dispatchUs\":{},\"verifyUs\":{},\"commitUs\":{}}}",
+                json_escape(&hex_lower(&res.transition_txid)),
+                json_escape(&hex_lower(&res.proof_txid)),
+                json_escape(res.status.as_tag()),
+                json_escape(&hex_lower(&res.program_id)),
+                res.verifier_version,
+                json_escape(res.assurance_kind.as_str()),
+                json_escape(&hex_lower(&res.transition_digest)),
+                json_escape(&hex_lower(&res.hook_digest)),
+                res.lms_slot_a,
+                res.lms_slot_b,
+                json_escape(&hex_lower(&res.state_root_before)),
+                json_escape(&hex_lower(&res.state_root_after)),
+                res.finalized_height,
+                res.dispatch_us,
+                res.verify_us,
+                res.commit_us
+            ))
+        }
+        "opt_expire_pending" => {
+            let engine = opt_engine.as_mut().ok_or("opt_init required")?;
+            let current_height = field_u64(&req, "current_height")?;
+            let expired = engine.expire_pending(current_height);
+            let ids: Vec<String> = expired
+                .iter()
+                .map(|id| json_escape(&hex_lower(id)))
+                .collect();
+            Ok(format!(
+                "{{\"ok\":true,\"expiredTxids\":[{}],\"pendingCount\":{}}}",
+                ids.join(","),
+                engine.pending_count()
+            ))
+        }
+        "opt_apply_withdraw" => {
+            let engine = opt_engine.as_mut().ok_or("opt_init required")?;
+            let height = field_u64(&req, "block_height")?;
+            let raw_tx = decode_hex(&field_string(&req, "raw_tx_hex")?)?;
+            let parent = ParentOutput {
+                amount_satoshis: field_u64(&req, "parent_satoshis")?,
+                script_pubkey: decode_hex(&field_string(&req, "parent_script_hex")?)?,
+            };
+            let applied = engine
+                .apply_withdrawal_tx(height, &raw_tx, &parent)
+                .map_err(|e| e.to_string())?;
+            match applied {
+                AppliedPqsbTx::WithdrawQueued {
+                    txid_display,
+                    channel,
+                    unlock_height,
+                    ..
+                } => Ok(format!(
+                    "{{\"ok\":true,\"kind\":\"withdraw_queued\",\"txid\":{},\"channel\":{},\"unlockHeight\":{unlock_height}}}",
+                    json_escape(&hex_lower(&txid_display)),
+                    json_escape(channel.as_str())
+                )),
+                _ => Err("expected WithdrawQueued".into()),
+            }
+        }
+        "opt_settle_withdrawals" => {
+            let engine = opt_engine.as_mut().ok_or("opt_init required")?;
+            let height = field_u64(&req, "block_height")?;
+            let settled = engine
+                .settle_due_withdrawals(height)
+                .map_err(|e| e.to_string())?;
+            Ok(format!(
+                "{{\"ok\":true,\"settledCount\":{}}}",
+                settled.len()
+            ))
+        }
+        "opt_snapshot" => {
+            let engine = opt_engine.as_ref().ok_or("opt_init required")?;
+            let height = field_u64(&req, "block_height")?;
+            let block_hash = decode_hex32(&field_string(&req, "block_hash")?, "block_hash")?;
+            engine
+                .snapshot_summary_json(height, block_hash)
+                .map_err(|e| e.to_string())
+        }
+        "opt_balance" => {
+            let engine = opt_engine.as_ref().ok_or("opt_init required")?;
+            let account = AccountId::try_from(field_string(&req, "account")?.as_str())
+                .map_err(|e| format!("invalid account: {e:?}"))?;
+            let prop = PropertyId::try_from(field_u64(&req, "property_id")? as u32)
+                .map_err(|e| format!("invalid prop: {e:?}"))?;
+            let bal = engine.finalized_book().available_atoms(&account, prop);
+            let sink = engine.finalized_book().fee_sink_atoms(prop);
+            Ok(format!(
+                "{{\"ok\":true,\"availableAtoms\":\"{bal}\",\"feeSinkAtoms\":\"{sink}\"}}"
+            ))
+        }
+        "opt_channel_balances" => {
+            let engine = opt_engine.as_ref().ok_or("opt_init required")?;
+            let chan = AccountId::try_from(field_string(&req, "channel")?.as_str())
+                .map_err(|e| format!("invalid channel: {e:?}"))?;
+            let rec = engine
+                .finalized_book()
+                .channel(&chan)
+                .ok_or_else(|| format!("unknown finalized channel {}", chan.as_str()))?;
+            let fmt_map = |m: &std::collections::BTreeMap<PropertyId, u128>| -> String {
+                let items: Vec<String> = m
+                    .iter()
+                    .map(|(p, a)| format!("\"{}\":\"{}\"", p.get(), a))
+                    .collect();
+                format!("{{{}}}", items.join(","))
+            };
+            Ok(format!(
+                "{{\"ok\":true,\"channel\":{},\"retired\":{},\"rolloverSeq\":{},\"A\":{},\"B\":{}}}",
+                json_escape(rec.channel.as_str()),
+                rec.retired,
+                rec.rollover_seq,
+                fmt_map(&rec.balances_a),
+                fmt_map(&rec.balances_b)
+            ))
+        }
+        "opt_audit_status" => {
+            let engine = opt_engine.as_ref().ok_or("opt_init required")?;
+            let txid = decode_hex32(&field_string(&req, "transition_txid")?, "transition_txid")?;
+            let entry = engine
+                .audit_entry(&txid)
+                .ok_or_else(|| "unknown transition_txid".to_owned())?;
+            Ok(format!(
+                "{{\"ok\":true,\"status\":{},\"rolloverSeq\":{},\"verifierVersion\":{},\"assuranceKind\":{},\"stateRootBefore\":{},\"stateRootAfter\":{}}}",
+                json_escape(entry.status.as_tag()),
+                entry.rollover_seq,
+                entry.verifier_version,
+                entry
+                    .assurance_kind
+                    .map_or_else(|| "null".to_owned(), |a| json_escape(a.as_str())),
+                json_escape(&hex_lower(&entry.state_root_before)),
+                entry
+                    .state_root_after
+                    .map_or_else(|| "null".to_owned(), |r| json_escape(&hex_lower(&r)))
+            ))
+        }
         other => Err(format!("unknown cmd: {other}")),
     }
 }
@@ -1232,6 +1618,8 @@ fn handle_cmd(
 fn main() {
     let mut book = PqsbChannelBook::new();
     let mut qproof = QproofChannelAuthVerifier::new();
+    let mut opt_engine: Option<OptimisticChannelFinalityEngine> = None;
+    let mut dispatcher = ZkVerifierRegistryDispatcher::new();
     let mut receipt = None;
     let mut general = None;
     let stdin = io::stdin();
@@ -1252,7 +1640,15 @@ fn main() {
         if trimmed.is_empty() {
             continue;
         }
-        let reply = match handle_cmd(&mut book, &mut qproof, &mut receipt, &mut general, trimmed) {
+        let reply = match handle_cmd(
+            &mut book,
+            &mut qproof,
+            &mut opt_engine,
+            &mut dispatcher,
+            &mut receipt,
+            &mut general,
+            trimmed,
+        ) {
             Ok(ok) => ok,
             Err(err) => format!("{{\"ok\":false,\"error\":{}}}", json_escape(&err)),
         };

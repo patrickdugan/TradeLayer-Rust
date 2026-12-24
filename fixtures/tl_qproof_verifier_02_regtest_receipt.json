@@ -1,0 +1,789 @@
+{
+  "benchmark_id": "TL-QPROOF-VERIFIER-02",
+  "title": "TradeLayer ZK-Verifier Registry Integration & Optimistic Channel Finality Regtest Receipt",
+  "environment": {
+    "network": "bitcoin-regtest-isolated",
+    "bitcoin_core_subversion": "/Satoshi:31.1.0/",
+    "acceptnonstdtxn": 0,
+    "node_version": "v22.24.0",
+    "python_version": "3.12.10",
+    "os": "Windows",
+    "arch": "AMD64",
+    "tradelayer_parent_commit": "f9ff9ce6daaa822721ead0386522cc270979612e",
+    "total_benchmark_wall_seconds": 49.59
+  },
+  "qualification": {
+    "productionQualified": false,
+    "publicChainQualified": false,
+    "l1ScriptPqVerified": false,
+    "actualCryptographicVerificationEnforced": true,
+    "mockAndReceiptReplayVerifiersBlocked": true
+  },
+  "registry_inventory": [
+    {
+      "backendId": "zk_stark_reserved",
+      "zkSystemCode": 1,
+      "registeredInZkVerifyV1": true,
+      "verifierVersion": null,
+      "implementedInProcess": false,
+      "status": "STUBBED_RESERVED",
+      "assuranceKind": "unimplemented",
+      "canAuthorizeFinalChannelSettlement": false,
+      "sourceModule": "src/zk_verify.rs + src/registry_zk.rs",
+      "notes": "ZkSystem::Stark = 1 unconditionally rejected at registration (RegistryError::ZkSystemReserved); design doc only."
+    },
+    {
+      "backendId": "zk_nova_pallas_vesta",
+      "zkSystemCode": 2,
+      "registeredInZkVerifyV1": true,
+      "verifierVersion": 1,
+      "implementedInProcess": true,
+      "status": "IMPLEMENTED_RECEIPT_ONLY",
+      "assuranceKind": "actual_cryptographic",
+      "canAuthorizeFinalChannelSettlement": false,
+      "sourceModule": "src/zk_nova/ + src/zk_verify.rs (ZkNovaAdapter)",
+      "notes": "Real zero-dep nova-snark 0.76 CompressedSNARK (ppsnark+IPA) verifier; Phase-1 StatementReceipt only, no balance movement."
+    },
+    {
+      "backendId": "zk_qproof_channel_v1",
+      "zkSystemCode": 3,
+      "registeredInZkVerifyV1": true,
+      "verifierVersion": 1,
+      "implementedInProcess": true,
+      "status": "IMPLEMENTED_OPTIMISTIC_FINALITY",
+      "assuranceKind": "actual_cryptographic",
+      "canAuthorizeFinalChannelSettlement": true,
+      "sourceModule": "src/zk_qproof_adapter.rs + src/qproof_channel_auth.rs + src/qproof_optimistic_finality.rs",
+      "notes": "Real zero-dep RFC 8554 LMS-SHA256-M32-H5 + QPVM-TAP-01 Taproot adjunct verifier integrated with Registry and optimistic finality gate."
+    },
+    {
+      "backendId": "whir_state_oracle_external",
+      "zkSystemCode": null,
+      "registeredInZkVerifyV1": false,
+      "verifierVersion": 1,
+      "implementedInProcess": false,
+      "status": "EXTERNAL_SUBPROCESS_VERIFIER_STATEMENT_ONLY_IN_CRATE",
+      "assuranceKind": "external_cryptographic_not_in_zk_registry",
+      "canAuthorizeFinalChannelSettlement": false,
+      "sourceModule": "src/whir_state_oracle_settlement.rs",
+      "notes": "Canonical state root & WHIR statement builder in Rust; cryptographic WHIR verification runs in external shz-whir-verifier process."
+    },
+    {
+      "backendId": "zktl_cairo_stwo_batch",
+      "zkSystemCode": null,
+      "registeredInZkVerifyV1": false,
+      "verifierVersion": null,
+      "implementedInProcess": false,
+      "status": "METADATA_INSPECTOR_ONLY_UNVERIFIED",
+      "assuranceKind": "unverified_claim_parser",
+      "canAuthorizeFinalChannelSettlement": false,
+      "sourceModule": "src/zk_batch.rs + src/bin/tradelayer-zk-inspect.rs",
+      "notes": "Checks JSON/TSV receipt hash chain consistency only; prints stwo_proof=UNVERIFIED."
+    },
+    {
+      "backendId": "sp1_m16_deposit_attestation",
+      "zkSystemCode": null,
+      "registeredInZkVerifyV1": false,
+      "verifierVersion": null,
+      "implementedInProcess": false,
+      "status": "PUBLIC_VALUES_PARSER_ONLY_UNVERIFIED",
+      "assuranceKind": "external_wrap_unverified_in_crate",
+      "canAuthorizeFinalChannelSettlement": false,
+      "sourceModule": "src/zk_deposit.rs",
+      "notes": "Parses 1,292-byte NHC1+PAY1 committed public values against caller WrapStatement; SP1 wrap proof is verified externally."
+    },
+    {
+      "backendId": "mock_zk_verifier",
+      "zkSystemCode": 2,
+      "registeredInZkVerifyV1": false,
+      "verifierVersion": 1,
+      "implementedInProcess": true,
+      "status": "TEST_MOCK_ONLY",
+      "assuranceKind": "mock_only",
+      "canAuthorizeFinalChannelSettlement": false,
+      "sourceModule": "src/zk_verify.rs (MockZkVerifier)",
+      "notes": "Accepts literal TL-MOCK-ZK-PROOF/v1 magic bytes for unit tests; explicitly blocked by optimistic finality gate."
+    },
+    {
+      "backendId": "recorded_zk_verifier",
+      "zkSystemCode": null,
+      "registeredInZkVerifyV1": false,
+      "verifierVersion": null,
+      "implementedInProcess": true,
+      "status": "RECEIPT_REPLAY_ONLY",
+      "assuranceKind": "receipt_replay_only",
+      "canAuthorizeFinalChannelSettlement": false,
+      "sourceModule": "src/zk_verify.rs (RecordedZkVerifier)",
+      "notes": "Replays prior block receipt strings during rollback/checkpoint rebuild without running proof math; explicitly blocked by finality gate."
+    }
+  ],
+  "workload": {
+    "property_id": 1,
+    "initial_balance_per_party_atoms": 100000000,
+    "total_supply_atoms": 200000000,
+    "n_consecutive_rollovers": 30,
+    "expected_final_col_a_atoms": 99934500,
+    "expected_final_col_b_atoms": 100059500,
+    "expected_fee_sink_atoms": 6000,
+    "accounting_equivalence_across_all_3_modes": true
+  },
+  "modes": {
+    "mode1_cosign_baseline": {
+      "mode_id": "mode1_cosign_baseline",
+      "label": "Mode 1: Existing Co-Sign Baseline (Taproot 2-of-2 MuSig2, No Qproof)",
+      "qproof_enabled": false,
+      "optimistic_provisional": false,
+      "verifier_system": null,
+      "verifier_version": null,
+      "assurance_kind": "classical_l1_cosign_only",
+      "n_transitions": 30,
+      "final_channel": "bcrt1p35328xt5uwcwmx24tpnwxrkqh8p4mc2n3yuwu8zfdg2mngpgp09s4847ag",
+      "final_accounting": {
+        "col_a_atoms": 99934500,
+        "col_b_atoms": 100059500,
+        "fee_sink_atoms": 6000,
+        "total_conserved_atoms": 200000000,
+        "settled_dest_a_atoms": 99934500,
+        "settled_dest_b_atoms": 100059500,
+        "withdraw_txids": [
+          "170d2ad82cbbbe8347d999704b74ae3ac891a7a3b037c81bef5f91fb7d0fcbe5",
+          "0c19975a7b3414d4a9605187216e0e671199140cded44db5e9ad12c16acc9133"
+        ]
+      },
+      "bytes": {
+        "tx_vsize_vbytes": {
+          "n": 30,
+          "min": 149.0,
+          "p50": 150.0,
+          "p95": 158.0,
+          "max": 160.0,
+          "mean": 151.5333
+        },
+        "witness_bytes": {
+          "n": 30,
+          "min": 68.0,
+          "p50": 68.0,
+          "p95": 68.0,
+          "max": 68.0,
+          "mean": 68.0
+        },
+        "proof_blob_bytes": 0,
+        "proof_envelope_bytes": 0
+      },
+      "latency_ms": {
+        "perceived_initial_ack": {
+          "n": 30,
+          "min": 16.9677,
+          "p50": 25.9353,
+          "p95": 40.0583,
+          "max": 42.0354,
+          "mean": 27.7734
+        },
+        "total_time_to_finality": {
+          "n": 30,
+          "min": 16.9677,
+          "p50": 25.9353,
+          "p95": 40.0583,
+          "max": 42.0354,
+          "mean": 27.7734
+        },
+        "components": {
+          "cosign": {
+            "n": 30,
+            "min": 13.9268,
+            "p50": 20.3764,
+            "p95": 27.0464,
+            "max": 28.2616,
+            "mean": 20.7705
+          },
+          "qproof_prove_node": {
+            "n": 30,
+            "min": 0.0,
+            "p50": 0.0,
+            "p95": 0.0,
+            "max": 0.0,
+            "mean": 0.0
+          },
+          "stage_provisional": {
+            "n": 30,
+            "min": 0.0,
+            "p50": 0.0,
+            "p95": 0.0,
+            "max": 0.0,
+            "mean": 0.0
+          },
+          "transport_ipc": {
+            "n": 30,
+            "min": 0.0,
+            "p50": 0.0,
+            "p95": 0.0,
+            "max": 0.0,
+            "mean": 0.0
+          },
+          "verifier_dispatch": {
+            "n": 30,
+            "min": 0.0,
+            "p50": 0.0,
+            "p95": 0.0,
+            "max": 0.0,
+            "mean": 0.0
+          },
+          "cryptographic_verify": {
+            "n": 30,
+            "min": 0.0,
+            "p50": 0.0,
+            "p95": 0.0,
+            "max": 0.0,
+            "mean": 0.0
+          },
+          "settlement_commit": {
+            "n": 30,
+            "min": 1.5556,
+            "p50": 2.2842,
+            "p95": 15.1839,
+            "max": 23.0221,
+            "mean": 7.0029
+          }
+        },
+        "end_to_end_with_regtest_mine": {
+          "n": 30,
+          "min": 38.633,
+          "p50": 69.7237,
+          "p95": 94.1917,
+          "max": 100.8564,
+          "mean": 69.9683
+        }
+      },
+      "throughput_tx_per_sec": {
+        "perceived_ack_protocol": 36.01,
+        "verified_finality_protocol": 36.01,
+        "wall_including_regtest_mining": 9.42
+      },
+      "rust_process_metrics": {
+        "peak_rss_kib": 5560.0,
+        "cpu_user_ms": 31.25,
+        "cpu_sys_ms": 46.875
+      },
+      "sample_txids": [
+        "64f33f46850bf1d971a219e79606b01fd920f89c51bdef76cc707681a35feeb5",
+        "3f27ad7602e0d7aecc91c70a311b168e4c1aab1394fe563391ab060def205988"
+      ]
+    },
+    "mode2_cosign_qproof_sync": {
+      "mode_id": "mode2_cosign_qproof_sync",
+      "label": "Mode 2: Co-Sign + Qproof, Synchronous Verification (ZkSystem::QproofChannel v1)",
+      "qproof_enabled": true,
+      "optimistic_provisional": false,
+      "hook_binding_mode": "signature_bound_sync (QPVM/TL-HOOK/v1)",
+      "verifier_system": "ZkSystem::QproofChannel (code=3)",
+      "verifier_effect": "ZkEffect::ChannelTransitionAuth (code=2)",
+      "verifier_version": 1,
+      "assurance_kind": "actual_cryptographic",
+      "program_id": "307f8566d64882479e392627a7a8d052bfaf8b21e940961ed928a901bd8bfb74",
+      "vk_bytes": 182,
+      "lms_tree_pair_keygen_ms": 1789.19,
+      "n_transitions": 30,
+      "final_channel": "bcrt1p3fsvn4xc0nr3skwhlf35lxc0g87r5cakl2vua7rzp7tz0sglfg7s5ue2as",
+      "pre_withdraw_snapshot": {
+        "ok": true,
+        "finalizedStateRoot": "6513628ff3b8de9c1705c822f22310c4a34c8c30131df8c2b6b6787a2410c352",
+        "pendingCount": 0,
+        "finalizedCount": 30,
+        "rejectedCount": 0,
+        "expiredCount": 0,
+        "zkProgramCount": 1,
+        "zkReceiptCount": 30,
+        "zkStatementCount": 30,
+        "spentLmsSlotCount": 60,
+        "requireActualVerification": true,
+        "pinnedVerifierVersion": 1,
+        "qualification": {
+          "productionQualified": false,
+          "publicChainQualified": false
+        }
+      },
+      "final_accounting": {
+        "col_a_atoms": 99934500,
+        "col_b_atoms": 100059500,
+        "fee_sink_atoms": 6000,
+        "total_conserved_atoms": 200000000,
+        "settled_dest_a_atoms": 99934500,
+        "settled_dest_b_atoms": 100059500,
+        "withdraw_txids": [
+          "0e89e3526b1521c68877f9ddecd853eec2a59f15baa55bbef2205f3e6111b955",
+          "ef618fcf835db5ea060e9c9e0402f9966a53929245e69ecfe261c14b5d8632e7"
+        ]
+      },
+      "bytes": {
+        "tx_vsize_vbytes": {
+          "n": 30,
+          "min": 197.0,
+          "p50": 198.0,
+          "p95": 206.0,
+          "max": 208.0,
+          "mean": 199.5333
+        },
+        "witness_bytes": {
+          "n": 30,
+          "min": 68.0,
+          "p50": 68.0,
+          "p95": 68.0,
+          "max": 68.0,
+          "mean": 68.0
+        },
+        "proof_blob_bytes": 3170,
+        "proof_envelope_bytes": 3174,
+        "proof_breakdown": {
+          "zk_envelope_prefix_bytes": 4,
+          "lms_sig_a_bytes": 1292,
+          "lms_sig_b_bytes": 1292,
+          "tap_prev_opening_bytes": 293,
+          "tap_next_opening_bytes": 293
+        }
+      },
+      "latency_ms": {
+        "perceived_initial_ack": {
+          "n": 30,
+          "min": 44.3614,
+          "p50": 60.2024,
+          "p95": 89.5092,
+          "max": 97.0674,
+          "mean": 62.5018
+        },
+        "total_time_to_finality": {
+          "n": 30,
+          "min": 44.3614,
+          "p50": 60.2024,
+          "p95": 89.5092,
+          "max": 97.0674,
+          "mean": 62.5018
+        },
+        "ack_to_finality_gap": {
+          "n": 30,
+          "min": 0.0,
+          "p50": 0.0,
+          "p95": 0.0,
+          "max": 0.0,
+          "mean": 0.0
+        },
+        "components": {
+          "cosign": {
+            "n": 30,
+            "min": 17.0751,
+            "p50": 23.7131,
+            "p95": 27.1052,
+            "max": 28.4959,
+            "mean": 23.5365
+          },
+          "qproof_prove_node": {
+            "n": 30,
+            "min": 17.8245,
+            "p50": 28.3573,
+            "p95": 54.1626,
+            "max": 65.342,
+            "mean": 31.3241
+          },
+          "qproof_prove_with_ipc": {
+            "n": 30,
+            "min": 18.8241,
+            "p50": 29.7645,
+            "p95": 56.1136,
+            "max": 67.1428,
+            "mean": 32.8047
+          },
+          "stage_provisional": {
+            "n": 30,
+            "min": 0.6186,
+            "p50": 0.9727,
+            "p95": 1.8826,
+            "max": 2.2047,
+            "mean": 1.1007
+          },
+          "transport_ipc": {
+            "n": 30,
+            "min": 0.4196,
+            "p50": 0.6911,
+            "p95": 1.8951,
+            "max": 1.9469,
+            "mean": 0.7879
+          },
+          "verifier_dispatch": {
+            "n": 30,
+            "min": 0.02,
+            "p50": 0.0305,
+            "p95": 0.0593,
+            "max": 0.067,
+            "mean": 0.034
+          },
+          "cryptographic_verify": {
+            "n": 30,
+            "min": 3.025,
+            "p50": 3.615,
+            "p95": 4.7185,
+            "max": 4.774,
+            "mean": 3.747
+          },
+          "settlement_commit": {
+            "n": 30,
+            "min": 0.344,
+            "p50": 0.446,
+            "p95": 0.697,
+            "max": 0.801,
+            "mean": 0.4911
+          }
+        },
+        "end_to_end_with_regtest_mine": {
+          "n": 30,
+          "min": 83.395,
+          "p50": 117.3554,
+          "p95": 144.3971,
+          "max": 147.0026,
+          "mean": 114.4719
+        }
+      },
+      "throughput_tx_per_sec": {
+        "perceived_ack_protocol_single_channel": 16.0,
+        "verified_finality_protocol_single_channel": 16.0,
+        "wall_including_regtest_mining": 6.52
+      },
+      "rust_process_metrics": {
+        "peak_rss_kib": 6176.0,
+        "cpu_user_ms": 31.25,
+        "cpu_sys_ms": 78.125
+      },
+      "prover_worker_metrics": {
+        "peak_rss_kib": 49116.0,
+        "cpu_user_ms": 3796.875,
+        "cpu_sys_ms": 812.5
+      },
+      "sample_txids": [
+        "02ecba5c013a309e37784625e1910ade5463e86cc51bc0d36f04f14b38699ff5",
+        "5ef159dd5196591a62a22894bb69ee38b1f073aa36923aec5405f9ff8da157d7"
+      ]
+    },
+    "mode3_cosign_qproof_optimistic": {
+      "mode_id": "mode3_cosign_qproof_optimistic",
+      "label": "Mode 3: Co-Sign + Qproof, Optimistic Provisional -> Async Verified Finalization",
+      "qproof_enabled": true,
+      "optimistic_provisional": true,
+      "hook_binding_mode": "statement_bound_pre_proof (QPVM/TL-OPT-HOOK/v1)",
+      "verifier_system": "ZkSystem::QproofChannel (code=3)",
+      "verifier_effect": "ZkEffect::ChannelTransitionAuth (code=2)",
+      "verifier_version": 1,
+      "assurance_kind": "actual_cryptographic",
+      "program_id": "833b0f95d94e5341e879bdb4e5059ae708fa8dc5526ad551fa5ccaaba5117612",
+      "vk_bytes": 182,
+      "lms_tree_pair_keygen_ms": 2263.617,
+      "n_transitions": 30,
+      "final_channel": "bcrt1pn6z0egjpfhddzt68fvzrr2ymk7fxansqjdnd4jwh8zkt5py8xh0q8kq3rm",
+      "pre_withdraw_snapshot": {
+        "ok": true,
+        "finalizedStateRoot": "fe6d19a9facb406f85d960ced5a29ef5989404f6267fed18e75a3662e6a70cd7",
+        "pendingCount": 0,
+        "finalizedCount": 30,
+        "rejectedCount": 0,
+        "expiredCount": 0,
+        "zkProgramCount": 1,
+        "zkReceiptCount": 30,
+        "zkStatementCount": 30,
+        "spentLmsSlotCount": 60,
+        "requireActualVerification": true,
+        "pinnedVerifierVersion": 1,
+        "qualification": {
+          "productionQualified": false,
+          "publicChainQualified": false
+        }
+      },
+      "final_accounting": {
+        "col_a_atoms": 99934500,
+        "col_b_atoms": 100059500,
+        "fee_sink_atoms": 6000,
+        "total_conserved_atoms": 200000000,
+        "settled_dest_a_atoms": 99934500,
+        "settled_dest_b_atoms": 100059500,
+        "withdraw_txids": [
+          "f50b47f581d36110807156e4192f3aa830b92d129f05fa3b8a763354c6f75f49",
+          "892134a917d8af89f93ec8ac71c96543c69b57849ef3908c8c0e8de84dcad44e"
+        ]
+      },
+      "bytes": {
+        "tx_vsize_vbytes": {
+          "n": 30,
+          "min": 197.0,
+          "p50": 198.0,
+          "p95": 206.0,
+          "max": 208.0,
+          "mean": 199.5333
+        },
+        "witness_bytes": {
+          "n": 30,
+          "min": 68.0,
+          "p50": 68.0,
+          "p95": 68.0,
+          "max": 68.0,
+          "mean": 68.0
+        },
+        "proof_blob_bytes": 3170,
+        "proof_envelope_bytes": 3174,
+        "proof_breakdown": {
+          "zk_envelope_prefix_bytes": 4,
+          "lms_sig_a_bytes": 1292,
+          "lms_sig_b_bytes": 1292,
+          "tap_prev_opening_bytes": 293,
+          "tap_next_opening_bytes": 293
+        }
+      },
+      "latency_ms": {
+        "perceived_initial_ack": {
+          "n": 30,
+          "min": 22.8514,
+          "p50": 32.1848,
+          "p95": 78.6355,
+          "max": 148.7316,
+          "mean": 43.2419
+        },
+        "total_time_to_finality": {
+          "n": 30,
+          "min": 31.4662,
+          "p50": 51.1406,
+          "p95": 262.8867,
+          "max": 267.1506,
+          "mean": 79.5011
+        },
+        "ack_to_finality_gap": {
+          "n": 30,
+          "min": 5.8179,
+          "p50": 14.5031,
+          "p95": 157.014,
+          "max": 191.5538,
+          "mean": 36.2592
+        },
+        "components": {
+          "cosign": {
+            "n": 30,
+            "min": 22.1656,
+            "p50": 29.1668,
+            "p95": 77.2965,
+            "max": 146.8621,
+            "mean": 41.4652
+          },
+          "qproof_prove_node": {
+            "n": 30,
+            "min": 23.7239,
+            "p50": 40.2724,
+            "p95": 239.9442,
+            "max": 253.797,
+            "mean": 65.8549
+          },
+          "qproof_prove_with_ipc": {
+            "n": 30,
+            "min": 27.703,
+            "p50": 44.8225,
+            "p95": 253.9329,
+            "max": 257.521,
+            "mean": 73.2871
+          },
+          "stage_provisional": {
+            "n": 30,
+            "min": 0.6042,
+            "p50": 1.206,
+            "p95": 3.8555,
+            "max": 12.3105,
+            "mean": 1.7767
+          },
+          "transport_ipc": {
+            "n": 30,
+            "min": 0.4873,
+            "p50": 0.8645,
+            "p95": 2.2582,
+            "max": 3.447,
+            "mean": 1.0787
+          },
+          "verifier_dispatch": {
+            "n": 30,
+            "min": 0.02,
+            "p50": 0.036,
+            "p95": 0.0445,
+            "max": 0.21,
+            "mean": 0.0393
+          },
+          "cryptographic_verify": {
+            "n": 30,
+            "min": 2.889,
+            "p50": 3.9625,
+            "p95": 6.8635,
+            "max": 7.251,
+            "mean": 4.4043
+          },
+          "settlement_commit": {
+            "n": 30,
+            "min": 0.288,
+            "p50": 0.524,
+            "p95": 1.8001,
+            "max": 2.837,
+            "mean": 0.6916
+          }
+        },
+        "end_to_end_with_regtest_mine": {
+          "n": 30,
+          "min": 59.4162,
+          "p50": 89.5627,
+          "p95": 278.1976,
+          "max": 293.7495,
+          "mean": 116.5393
+        }
+      },
+      "throughput_tx_per_sec": {
+        "perceived_ack_protocol_single_channel": 23.13,
+        "verified_finality_protocol_single_channel": 12.58,
+        "wall_including_regtest_mining": 6.17
+      },
+      "rust_process_metrics": {
+        "peak_rss_kib": 6280.0,
+        "cpu_user_ms": 187.5,
+        "cpu_sys_ms": 31.25
+      },
+      "prover_worker_metrics": {
+        "peak_rss_kib": 49016.0,
+        "cpu_user_ms": 2703.125,
+        "cpu_sys_ms": 828.125
+      },
+      "sample_txids": [
+        "f9e1088c89617393dfaaafcc2207c3c1e94e8cd065c33325aceeb9d57a97d700",
+        "9a1131ca16f6f14e8c577e9e75b053271359f89197ceba3c0670b955a2e17879"
+      ]
+    }
+  },
+  "summary_deltas": {
+    "mode3_vs_mode2_perceived_ack_p50_speedup_x": 1.87,
+    "mode3_vs_mode2_perceived_ack_p95_speedup_x": 1.14,
+    "mode3_vs_mode1_perceived_ack_p50_overhead_ms": 6.2495,
+    "mode2_vs_mode1_tx_vsize_delta_vbytes": 48.0,
+    "mode3_vs_mode2_tx_vsize_delta_vbytes": 0.0
+  },
+  "pipelined_multichannel_throughput": {
+    "k_concurrent_channels": 4,
+    "rounds_per_channel": 8,
+    "total_finalized_transitions": 32,
+    "perceived_ack_latency_ms": {
+      "n": 32,
+      "min": 43.7706,
+      "p50": 56.2827,
+      "p95": 86.7542,
+      "max": 103.0456,
+      "mean": 61.1983
+    },
+    "total_finality_latency_ms": {
+      "n": 32,
+      "min": 67.5865,
+      "p50": 159.6095,
+      "p95": 273.7401,
+      "max": 289.6865,
+      "mean": 163.8702
+    },
+    "provisional_ack_burst_tx_per_sec": 16.34,
+    "pipelined_verified_finality_tx_per_sec": 15.02,
+    "wall_total_ms": 2130.54,
+    "rust_process_metrics": {
+      "peak_rss_kib": 6268.0,
+      "cpu_user_ms": 140.625,
+      "cpu_sys_ms": 15.625
+    }
+  },
+  "acceptance_gates": [
+    {
+      "gate": "G_REPLAY_EQUIVALENCE",
+      "pass": true,
+      "replayed_transitions": 30,
+      "replay_wall_ms": 172.4,
+      "expected_state_root": "fe6d19a9facb406f85d960ced5a29ef5989404f6267fed18e75a3662e6a70cd7",
+      "replayed_state_root": "fe6d19a9facb406f85d960ced5a29ef5989404f6267fed18e75a3662e6a70cd7",
+      "state_root_bit_identical": true,
+      "accounting_exact_match": true,
+      "col_a_atoms": 99934500,
+      "col_b_atoms": 100059500,
+      "fee_sink_atoms": 6000,
+      "zk_receipt_count": 30,
+      "spent_lms_slot_count": 60
+    },
+    {
+      "gate": "A1_MISSING_PROOF_VALUE_LOCK_AND_EXPIRY_RECOVERY",
+      "pass": true,
+      "withdraw_blocked_error": "ProvisionalValueLocked { channel: \"bcrt1p4npel5znnpgr25raeu0yyegq2ezhct9rn4whxjlk5p44yrhu65aqpgm20p\" }",
+      "post_expiry_status": "Expired",
+      "finalized_state_root_unchanged": true
+    },
+    {
+      "gate": "A2_EXPIRED_PROOF_REJECTED",
+      "pass": true,
+      "error": "ProofExpired { txid: [157, 19, 250, 171, 148, 68, 233, 188, 210, 81, 28, 8, 114, 64, 75, 35, 101, 164, 56, 118, 136, 131, 67, 101, 255, 116, 35, 126, 109, 59, 138, 235], expiry_height: 275, current_height: 276 }",
+      "post_status": "Expired",
+      "finalized_state_root_unchanged": true
+    },
+    {
+      "gate": "A3_TAMPERED_PROOF_REJECTED_AND_ATOMIC_RECOVERY",
+      "pass": true,
+      "tampered_lms_error": "ProofRejected(\"Verifier(InvalidProof)\")",
+      "tampered_tap_adjunct_error": "ProofRejected(\"Verifier(InvalidProof)\")",
+      "finalized_state_root_unchanged": true
+    },
+    {
+      "gate": "A4_UNAVAILABLE_VERIFIER_BLOCKS_FINALITY_AND_RECOVERS",
+      "pass": true,
+      "unavailable_error": "VerifierUnavailable",
+      "state_root_unchanged_while_down": true,
+      "recovered_finalized_status": "Finalized",
+      "consumed_slot_after_recovery": 3
+    },
+    {
+      "gate": "A5_WRONG_VERIFIER_VERSION_REJECTED",
+      "pass": true,
+      "stage_mismatch_error": "VerifierVersionMismatch { expected: 1, got: 2 }",
+      "finalize_mismatch_error": "VerifierVersionMismatch { expected: 1, got: 2 }",
+      "registry_dispatch_v2_error": "ProofRejected(\"Verifier(UnsupportedVersion)\")",
+      "finalized_state_root_unchanged": true
+    },
+    {
+      "gate": "A6_MOCK_AND_RECEIPT_ONLY_VERIFIERS_BLOCKED",
+      "pass": true,
+      "mock_verifier_error": "NonAuthoritativeVerifier(MockOnly)",
+      "recorded_verifier_error": "NonAuthoritativeVerifier(ReceiptReplayOnly)",
+      "finalized_state_root_unchanged": true
+    },
+    {
+      "gate": "A7_OTS_SLOT_REUSE_BLOCKED",
+      "pass": true,
+      "reused_slot": 3,
+      "error": "OtsSlotAlreadyUsed { party: \"A\", slot: 3 }",
+      "finalized_state_root_unchanged": true
+    },
+    {
+      "gate": "A8_TRANSITION_IDENTITY_AND_HOOK_MISMATCH_BLOCKED",
+      "pass": true,
+      "transition_digest_mismatch_error": "TransitionIdentityMismatch(\"submitted transition_digest does not match provisional transition\")",
+      "hook_digest_mismatch_error": "TransitionIdentityMismatch(\"proof hook digest does not match provisional OP_RETURN hook\")",
+      "finalized_state_root_unchanged": true
+    },
+    {
+      "gate": "A9_BITCOIN_CORE_VERIFYCHAIN_LEVEL4",
+      "pass": true,
+      "regtest_tip_height": 275,
+      "verifychain_level4": true
+    }
+  ],
+  "all_gates_passed": true,
+  "gates_passed_count": 10,
+  "gates_total_count": 10,
+  "harness_process_metrics": {
+    "bitcoind_regtest": {
+      "peak_rss_kib": 66168.0,
+      "cpu_user_ms": 2171.875,
+      "cpu_sys_ms": 3984.375
+    },
+    "shared_lms_worker": {
+      "peak_rss_kib": 49116.0,
+      "cpu_user_ms": 5859.375,
+      "cpu_sys_ms": 1218.75
+    }
+  }
+}

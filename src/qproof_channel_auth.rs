@@ -353,7 +353,7 @@ impl QproofChannelTransitionStatement {
 
 /// Computes the 32-byte commitment tying the signed transition statement, both
 /// 1,292-byte LMS signatures, and optional Taproot adjunct commitment to the
-/// on-chain `OP_RETURN` `PqAttestationHook`.
+/// on-chain `OP_RETURN` `PqAttestationHook` (synchronous pre-broadcast mode).
 pub fn compute_qproof_hook_digest(
     transition_digest: &[u8; 32],
     sig_a: &[u8],
@@ -365,6 +365,26 @@ pub fn compute_qproof_hook_digest(
     buf.extend_from_slice(transition_digest);
     buf.extend_from_slice(&sha256(sig_a));
     buf.extend_from_slice(&sha256(sig_b));
+    if let Some(commit) = tap_manifest_next_commitment {
+        buf.push(1);
+        buf.extend_from_slice(&commit);
+    } else {
+        buf.push(0);
+    }
+    sha256(&buf)
+}
+
+/// Computes the 32-byte deterministic pre-proof commitment tying an optimistic
+/// provisional transition statement (`transition_digest` + optional Taproot adjunct
+/// commitment) to the on-chain `OP_RETURN` `PqAttestationHook` before follow-on
+/// Qproof proving completes.
+pub fn compute_provisional_hook_digest(
+    transition_digest: &[u8; 32],
+    tap_manifest_next_commitment: Option<[u8; 32]>,
+) -> [u8; 32] {
+    let mut buf = Vec::with_capacity(96);
+    buf.extend_from_slice(b"QPVM/TL-OPT-HOOK/v1|");
+    buf.extend_from_slice(transition_digest);
     if let Some(commit) = tap_manifest_next_commitment {
         buf.push(1);
         buf.extend_from_slice(&commit);
@@ -427,6 +447,21 @@ impl QproofChannelAuthVerifier {
 
     pub fn spent_slot_count(&self) -> usize {
         self.spent_slots.len()
+    }
+
+    /// Marks an already cryptographically verified LMS OTS slot consumed atomically.
+    /// Callers MUST only invoke this immediately after a real cryptographic verifier
+    /// (`ZkQproofChannelAdapter` / `verify_lms_sha256_m32_h5`) succeeded on `(pubkey, slot)`.
+    pub(crate) fn mark_verified_slot_spent(
+        &mut self,
+        party: &'static str,
+        pubkey: [u8; LMS_PUBKEY_BYTES],
+        slot: u32,
+    ) -> Result<(), QproofAuthError> {
+        if !self.spent_slots.insert((pubkey, slot)) {
+            return Err(QproofAuthError::LmsSlotAlreadyUsed { party, slot });
+        }
+        Ok(())
     }
 
     /// Independently verifies one bilateral Qproof channel rollover/update proof bundle
