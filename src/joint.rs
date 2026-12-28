@@ -796,13 +796,15 @@ impl JointProtocolState {
         actor: AccountId,
         payload: &crate::zk_slot02::ServeEscrowCreatePayload,
     ) -> Result<[u8; 32], JointError> {
-        use crate::zk_slot02::{derive_escrow_id, escrow_account, ZkSlot02Escrow, SLOT02_ID};
+        use crate::zk_slot02::{
+            derive_escrow_id, escrow_account, is_metered_serve_slot, ZkSlot02Escrow,
+        };
         self.check_economic_pending_height(height)?;
         self.check_new_input_unverified(height, txid)?;
         if self.registry.zk_policy().is_none() {
             return Err(JointError::Registry(RegistryError::ZkVerifyDisabled));
         }
-        if payload.slot_id != SLOT02_ID {
+        if !is_metered_serve_slot(payload.slot_id) {
             return Err(JointError::Registry(RegistryError::InvalidZkEscrowSlot(
                 payload.slot_id,
             )));
@@ -883,8 +885,8 @@ impl JointProtocolState {
         JointError,
     > {
         use crate::zk_slot02::{
-            encode_slot02_settled_reason, escrow_account, Slot02Reject, Slot02VerifyRequest,
-            SLOT02_ID,
+            encode_slot02_settled_reason, escrow_account, is_metered_serve_slot, Slot02Reject,
+            Slot02VerifyRequest, SLOT02_ID, SLOT03_ID,
         };
         self.check_economic_pending_height(height)?;
         self.check_new_input_unverified(height, txid)?;
@@ -896,7 +898,7 @@ impl JointProtocolState {
             .resolve_zk_slot02_escrow(&payload.escrow_id)
             .ok_or(JointError::Registry(RegistryError::UnknownZkEscrow))?
             .clone();
-        if escrow.slot_id != SLOT02_ID {
+        if !is_metered_serve_slot(escrow.slot_id) {
             return Err(JointError::Registry(RegistryError::InvalidZkEscrowSlot(
                 escrow.slot_id,
             )));
@@ -927,7 +929,16 @@ impl JointProtocolState {
             bundle_hash: payload.bundle_hash,
             spent_request_hashes: escrow.spent_request_hashes.clone(),
         };
-        let settlement = match verifier.verify_slot02(&request) {
+        let verify_result = match escrow.slot_id {
+            SLOT02_ID => verifier.verify_slot02(&request),
+            SLOT03_ID => verifier.verify_slot03(&request),
+            other => {
+                return Err(JointError::Registry(RegistryError::InvalidZkEscrowSlot(
+                    other,
+                )))
+            }
+        };
+        let settlement = match verify_result {
             Ok(s) => s,
             Err(reject) => return Ok(Err(reject)),
         };

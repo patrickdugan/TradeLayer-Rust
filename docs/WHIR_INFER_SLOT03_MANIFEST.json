@@ -1,0 +1,101 @@
+{
+  "schema": "tl-whir-infer-slot03-manifest-v1",
+  "mission_id": "TL-WHIR-SERVE-01",
+  "slot_id": 3,
+  "slot_name": "WhirInferMeteredServe",
+  "policy_version": "tl-whir-infer-v1",
+  "proof_magic": "TLWI",
+  "rejects_slot01_magic": "TLW1",
+  "preserved_slots": {
+    "slot_01": "Keccak-WHIR linear-form vault settlement (ZK_VAULT_CREATE 0x27 / ZK_SETTLE 0x28, TLW1)",
+    "slot_02": "FlashProve Aeneas-verified BLAKE2b metered serving (SERVE_ESCROW_CREATE 0x29 / SERVE_SETTLE 0x2a, slot_id=2)"
+  },
+  "reused_wire_tx_types": {
+    "SERVE_ESCROW_CREATE": {
+      "type_id": 41,
+      "frame_byte": "0x29",
+      "frame_len_bytes": 48,
+      "layout": "\"tl\"(2) || 0x29(1) || property_id(4 BE) || amount(8 BE) || slot_id(1 == 0x03) || policy_hash(32)"
+    },
+    "SERVE_SETTLE": {
+      "type_id": 42,
+      "frame_byte": "0x2a",
+      "compact_frame_len_bytes": 47,
+      "full_frame_len_bytes": 75,
+      "compact_layout": "\"tl\"(2) || 0x2a(1) || escrow_seq_id(4 BE) || nonce(8 BE) || bundle_hash(32)",
+      "full_layout": "\"tl\"(2) || 0x2a(1) || escrow_id(32) || nonce(8 BE) || bundle_hash(32)"
+    }
+  },
+  "whir_backend": {
+    "repository": "https://github.com/worldfnd/whir",
+    "branch": "main",
+    "commit": "933192ec2f24bff41a6fd7712e367e98137c324a",
+    "paper": "https://eprint.iacr.org/2024/1586",
+    "proof_system": "Spartan-over-WHIR (outer degree-3 zero-check sumcheck + inner degree-2 linear-check sumcheck + WHIR multilinear commitment opening)",
+    "field": "Goldilocks Field64 embedded in cubic extension Field64_3 (192-bit verifier challenges)",
+    "hash_primitive": "Keccak",
+    "decoding_regime": "Johnson",
+    "security_bits": 128,
+    "pow_bits_default": 20,
+    "starting_log_inv_rate": 4,
+    "folds": [4, 4],
+    "modes_supported": {
+      "Standard": "128-bit provable Johnson soundness over Keccak (non-hiding)",
+      "ZeroKnowledge": "128-bit provable Johnson soundness over Keccak with WHIR Mode::ZeroKnowledge hiding polynomial commitment and blinded opening (note: model weights, prompt, output, and outer Spartan sumcheck messages are public in this MVP)"
+    }
+  },
+  "prover_verifier_binary": {
+    "crate": "tl-whir-infer",
+    "version": "0.1.0",
+    "linux_x86_64_release_sha256": "437cb161d8f75b5235652187b36709921497062b156ce56827f6e25bae14440b",
+    "isolation_guarantees": "Spawned via Command::env_clear(), optional binary SHA-256 pin check, client-controlled trusted model/tokenizer paths, bounded file reads, 10000 ms timeout, zero network access, catch_unwind + Spongefish check_eof()"
+  },
+  "pinned_model_and_tokenizer": {
+    "model_id": "tl-micro-q8-v1",
+    "model_fixture": "fixtures/whir_infer_v1/model_tl_micro_q8_v1.json",
+    "parameter_count": 408,
+    "architecture": "Single-layer quantized autoregressive RNN (V=16, H=8, int8 weights, exact floor-div-64 ReLU, deterministic argmax with lowest-token-ID tie-breaking, <eos>=1 early stopping, max_prompt_len=4, max_gen_len=4)",
+    "training_script": "scripts/train_micro_q8_model.py",
+    "training_seed": 20261228,
+    "inference_semantics": "rnn-q8-relu-shr6-argmax-lowtie-v1",
+    "model_commitment_keccak256": "447b1eeed93d9de0d2277d5f17c9c1b131dd4fbb28a12b2905ca1d3656df27b3",
+    "tokenizer_id": "tl-micro-tok-v1",
+    "tokenizer_fixture": "fixtures/whir_infer_v1/tokenizer_tl_micro_v1.json",
+    "tokenizer_hash_keccak256": "a1e023565c459ed108180210677c06b9123f5bea480fd3fe277f2ae13cc0c12f"
+  },
+  "r1cs_circuit_and_vk_pins": {
+    "constraints_used": 2308,
+    "constraints_padded": 4096,
+    "witness_vars_used": 2103,
+    "witness_vars_padded": 4096,
+    "total_vars": 8192,
+    "nnz": 12062,
+    "r1cs_hash_keccak256": "c7c7c5441f11752e854d9a041a82aeb840140109198153eaf4b383b64d41301b",
+    "circuit_vk_hash_standard_pow20": "984299072b92f88dbc6289601495cb70ef0ffc6bc061576c0f3988c7b2e5c29d",
+    "circuit_vk_hash_zk_pow20": "66f34c02f95248ec442296a152f49ea978835ee3da69f34b6683c25302081299"
+  },
+  "public_statement_bindings": [
+    "policy_version (tl-whir-infer-v1)",
+    "slot_id (3)",
+    "network_id (4-byte ASCII: REGT or TST4)",
+    "escrow_id (full 32-byte keccak256(txid || vout || sender || property_id))",
+    "nonce (u64 BE, strictly sequential)",
+    "provider_address (designated payout recipient)",
+    "model_commitment (Keccak-256 of pinned weights & semantics)",
+    "tokenizer_hash (Keccak-256 of pinned vocabulary & special IDs)",
+    "circuit_vk_hash (Keccak-256 of R1CS matrices + CBOR WHIR config)",
+    "prompt_tokens (Merkle-verified against policy.authorized_prompt_root)",
+    "max_new_tokens (1..=4)",
+    "output_tokens & output_commitment (Keccak-256 of generated tokens)",
+    "generated_token_count (1..=4; exact token count metered by checked payout math)"
+  ],
+  "testnet4_status": {
+    "network_id": "TST4",
+    "genesis_hash": "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043",
+    "broadcast_status": "NOT_BROADCAST_AWAITING_OPERATOR_APPROVAL",
+    "telemetry_reports": [
+      "docs/TL_WHIR_SERVE_01_TELEMETRY.json",
+      "docs/TL_WHIR_SERVE_01_ZK_TELEMETRY.json"
+    ]
+  }
+}

@@ -796,7 +796,7 @@ impl Registry {
         if self.processed.contains(&txid) {
             return Err(RegistryError::Replay(txid));
         }
-        if escrow.slot_id != crate::zk_slot02::SLOT02_ID {
+        if !crate::zk_slot02::is_metered_serve_slot(escrow.slot_id) {
             return Err(RegistryError::InvalidZkEscrowSlot(escrow.slot_id));
         }
         if escrow.creator.as_str().starts_with('~')
@@ -863,7 +863,7 @@ impl Registry {
             .zk_slot02_escrows
             .get_mut(&escrow_id)
             .ok_or(RegistryError::UnknownZkEscrow)?;
-        if escrow.slot_id != crate::zk_slot02::SLOT02_ID {
+        if !crate::zk_slot02::is_metered_serve_slot(escrow.slot_id) {
             return Err(RegistryError::InvalidZkEscrowSlot(escrow.slot_id));
         }
         let expected_nonce = escrow
@@ -968,7 +968,7 @@ impl Registry {
             let balance = r.u64().map_err(|_| err("zk slot02 balance"))?;
             let nonce = r.u64().map_err(|_| err("zk slot02 nonce"))?;
             let slot_id = r.u8().map_err(|_| err("zk slot02 slot id"))?;
-            if slot_id != crate::zk_slot02::SLOT02_ID {
+            if !crate::zk_slot02::is_metered_serve_slot(slot_id) {
                 return Err(err("invalid zk slot02 slot id"));
             }
             let policy_hash = r.fixed::<32>().map_err(|_| err("zk slot02 policy hash"))?;

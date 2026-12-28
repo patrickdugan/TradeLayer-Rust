@@ -1,0 +1,307 @@
+{
+  "schema": "tl-whir-serve-01-report-v1",
+  "bitcoin_core_regtest": "/Satoshi:31.1.0/",
+  "verifier_binary_sha256": "437cb161d8f75b5235652187b36709921497062b156ce56827f6e25bae14440b",
+  "pins": {
+    "policy_version": "tl-whir-infer-v1",
+    "slot_id": 3,
+    "model_id": "tl-micro-q8-v1",
+    "model_parameter_count": 408,
+    "model_commitment": "447b1eeed93d9de0d2277d5f17c9c1b131dd4fbb28a12b2905ca1d3656df27b3",
+    "tokenizer_id": "tl-micro-tok-v1",
+    "tokenizer_hash": "a1e023565c459ed108180210677c06b9123f5bea480fd3fe277f2ae13cc0c12f",
+    "inference_semantics": "rnn-q8-relu-shr6-argmax-lowtie-v1",
+    "r1cs_constraints_used": 2308,
+    "r1cs_constraints_padded": 4096,
+    "r1cs_witness_used": 2103,
+    "r1cs_witness_padded": 4096,
+    "r1cs_total_vars": 8192,
+    "r1cs_nnz": 12062,
+    "r1cs_hash": "c7c7c5441f11752e854d9a041a82aeb840140109198153eaf4b383b64d41301b",
+    "whir_hash_primitive": "Keccak",
+    "whir_decoding_regime": "Johnson",
+    "whir_security_bits": 128,
+    "whir_mode": "Standard",
+    "whir_pow_bits": 20,
+    "whir_starting_rate": 4,
+    "whir_folds": [
+      4,
+      4
+    ],
+    "whir_config_cbor_hex": "a269656d62656464696e67a2647479706569626173656669656c646576616c7565a169657874656e73696f6ea26e636861726163746572697374696348ffffffff0000000170657874656e73696f6e5f6465677265650366706172616d73a9646d6f6465685374616e6461726466726567696d65674a6f686e736f6e6462697473188063706f77146468617368982018dd18d218481896184e1832031218a61867187518ae18e818e1186c188818c918271873184b18e5189a18ca0918b718af186d18eb0a18d00e188c6473697a6519100064726174650465666f6c6473820404687363686564756c65a16643617070656404",
+    "circuit_vk_hash": "984299072b92f88dbc6289601495cb70ef0ffc6bc061576c0f3988c7b2e5c29d"
+  },
+  "regtest_run": {
+    "policy_hash": "9a57b5c590fdf70e90a54180014ac8000d1a6afb1869ceeff8873a3fdeb4f3b5",
+    "authorized_prompt_root": "d86394c93513fbcf35f27163e1ff633b7b87ba0981aba5c421a116ae93a1c033",
+    "issue_txid": "769dd26f29c79c9ecf058cdc09b385e6363451e58398089f286f47498c57cc96",
+    "escrow_create_txid": "7caf9d1e245f503b74f97da63ee68ab199d131d7aa6a084936775ca188b1700d",
+    "escrow_create_op_return_bytes": 48,
+    "escrow_create_tx_bytes": 250,
+    "escrow_create_tx_vbytes": 169,
+    "settle_txid": "351b0a4818d53e8a0ad44798eae269d5231aee6b5d8ea18260d6ac6e175f8dd2",
+    "settle_op_return_bytes": 47,
+    "settle_tx_bytes": 249,
+    "settle_tx_vbytes": 168,
+    "bundle_hash": "0bf3bbb01f39924173e0f26cb21d101a3fc5d93edbd09f9edb0d03851f4cc617",
+    "node_block_apply_ms": 29,
+    "proof_metadata": {
+      "policy_version": "tl-whir-infer-v1",
+      "slot_id": 3,
+      "network_id": "REGT",
+      "whir_mode": "Standard",
+      "hash_primitive": "Keccak",
+      "decoding_regime": "Johnson",
+      "security_bits": 128,
+      "model_id": "tl-micro-q8-v1",
+      "model_commitment": "447b1eeed93d9de0d2277d5f17c9c1b131dd4fbb28a12b2905ca1d3656df27b3",
+      "tokenizer_hash": "a1e023565c459ed108180210677c06b9123f5bea480fd3fe277f2ae13cc0c12f",
+      "circuit_vk_hash": "984299072b92f88dbc6289601495cb70ef0ffc6bc061576c0f3988c7b2e5c29d",
+      "policy_hash": "9a57b5c590fdf70e90a54180014ac8000d1a6afb1869ceeff8873a3fdeb4f3b5",
+      "statement_hash": "9823ad9d097c9e5067e709d8ae61cce89316ddc37a2124c7ab594e449b234d09",
+      "prompt_tokens": [
+        0,
+        2,
+        3,
+        4
+      ],
+      "prompt_text": [
+        "<bos>",
+        "btc",
+        "whir",
+        "proof"
+      ],
+      "output_tokens": [
+        5,
+        6,
+        7,
+        15
+      ],
+      "output_text": [
+        "verified",
+        "escrow",
+        "settle",
+        "paid"
+      ],
+      "generated_token_count": 4,
+      "output_commitment": "434958d068b9473f6d0d3d1aa809a24f60940495096068785314975540859f8f",
+      "proof_sha256": "f8241b0f677c731d3bf92a9f54b55cc7d5a9e919a5a47c56a5101a14d0cede3b",
+      "proof_bytes_len": 48799,
+      "r1cs_constraints_used": 2308,
+      "r1cs_witness_used": 2103,
+      "prover_ms": 349.91729100000003,
+      "verifier_ms": 7.162982
+    },
+    "pre_settle_main_hash": "728aec11156271ac1182710a5365706eacb56a9d11e383aa2ddf2386189cb9de",
+    "post_settle_main_hash": "491dfcff29f5a966e886c7d4fe7c225f2ed627d988e078d22b4bd9718e319fbf",
+    "multi_node_replay": {
+      "node_a_main_hash": "491dfcff29f5a966e886c7d4fe7c225f2ed627d988e078d22b4bd9718e319fbf",
+      "node_b_main_hash": "491dfcff29f5a966e886c7d4fe7c225f2ed627d988e078d22b4bd9718e319fbf",
+      "node_a_chain_head_commitment": "72d94069371e8612e388ff1eb932e55fc006f9b695cede27e681d5db934f0714",
+      "node_b_chain_head_commitment": "72d94069371e8612e388ff1eb932e55fc006f9b695cede27e681d5db934f0714",
+      "identical_balances_and_state": true,
+      "rollback_height": 104,
+      "rollback_main_hash": "728aec11156271ac1182710a5365706eacb56a9d11e383aa2ddf2386189cb9de",
+      "rollback_matches_pre_settle": true,
+      "forward_resync_main_hash": "491dfcff29f5a966e886c7d4fe7c225f2ed627d988e078d22b4bd9718e319fbf",
+      "forward_resync_matches_node_a": true
+    },
+    "negative_controls": [
+      {
+        "control": "Control 1  (Altered Model)",
+        "txid": "73337de40ada5f3c142fbfb82ed54d419b854347b510b81320917d62e5b3f323",
+        "reason": "zk:slot02:rejected:verifier_rejected",
+        "accepted": 0,
+        "balance_drift": 0,
+        "main_hash_drift": 0
+      },
+      {
+        "control": "Control 2  (Altered Prompt)",
+        "txid": "fad9f15cea7d933ee5aa76dc706fda4cd8e191c0b37eca8ba756fdcced6c08bb",
+        "reason": "zk:slot02:rejected:unauthorized_prompt",
+        "accepted": 0,
+        "balance_drift": 0,
+        "main_hash_drift": 0
+      },
+      {
+        "control": "Control 3  (Altered Output)",
+        "txid": "f8249b86cd585ada7ed9f0449e08cd2670294c0a3c5180a23114178c71e73f4f",
+        "reason": "zk:slot02:rejected:verifier_rejected",
+        "accepted": 0,
+        "balance_drift": 0,
+        "main_hash_drift": 0
+      },
+      {
+        "control": "Control 4  (Altered Count)",
+        "txid": "ac8bd72df3293963ef25e8c2761bb37e9805bebbdb0d94b30faf8591aeb50c30",
+        "reason": "zk:slot02:rejected:verifier_rejected",
+        "accepted": 0,
+        "balance_drift": 0,
+        "main_hash_drift": 0
+      },
+      {
+        "control": "Control 5  (Altered Recipient)",
+        "txid": "8d6d7821dc36de460534f4e8ad58856ffdc3a75377b72b16f8d02635d5fbd632",
+        "reason": "zk:slot02:rejected:invalid_payout_address",
+        "accepted": 0,
+        "balance_drift": 0,
+        "main_hash_drift": 0
+      },
+      {
+        "control": "Control 6a (Invalid Proof 1-bit flip)",
+        "txid": "b87351796fe5e6462bed86b33820ce9b95b331c17cf63d75ed7b5b37ac67866b",
+        "reason": "zk:slot02:rejected:verifier_rejected",
+        "accepted": 0,
+        "balance_drift": 0,
+        "main_hash_drift": 0
+      },
+      {
+        "control": "Control 6b (Slot 0x01 TLW1 Substit.)",
+        "txid": "50a946d90b09625e4455baa0ee1850dfbae24f1708e70c43b725e7a08966d55b",
+        "reason": "zk:slot02:rejected:verifier_rejected",
+        "accepted": 0,
+        "balance_drift": 0,
+        "main_hash_drift": 0
+      },
+      {
+        "control": "Control 7a (Replay Same Nonce=1)",
+        "txid": "e4005d6dac2aa536111a9229240fb42bf3f3a2bad43abdce4d2c4366243cc8a4",
+        "reason": "zk:invalid:Registry(InvalidZkEscrowNonce { expected: 2, got: 1 })",
+        "accepted": 0,
+        "balance_drift": 0,
+        "main_hash_drift": 0
+      },
+      {
+        "control": "Control 7b (Replay Same Req Nonce=2)",
+        "txid": "36e6780387db81c59f358540f2736d5de2ef44d155bdc78521ed0ae4155ec190",
+        "reason": "zk:slot02:rejected:request_already_spent",
+        "accepted": 0,
+        "balance_drift": 0,
+        "main_hash_drift": 0
+      },
+      {
+        "control": "Control 8  (Insufficient Escrow)",
+        "txid": "a390fa1cdc56ab0234733e9873a5e31e5295af589accbd9ff25909841bb87b2a",
+        "reason": "zk:slot02:rejected:insufficient_escrow_balance",
+        "accepted": 0,
+        "balance_drift": 0,
+        "main_hash_drift": 0
+      },
+      {
+        "control": "Control 9  (Missing Sidecar)",
+        "txid": "d428a5cdfe7dbe2b58fdcbb7f4e69cff3e2e260ad68afeb1aed79381724cb0bd",
+        "reason": "zk:slot02:rejected:missing_bundle",
+        "accepted": 0,
+        "balance_drift": 0,
+        "main_hash_drift": 0
+      },
+      {
+        "control": "Control 10 (Wrong Network TST4->REGT)",
+        "txid": "0427ac0f299182a506a0eba79e9aefde76b4d7531976e4a76984593a6064c318",
+        "reason": "zk:slot02:rejected:wrong_network",
+        "accepted": 0,
+        "balance_drift": 0,
+        "main_hash_drift": 0
+      }
+    ]
+  },
+  "testnet4_prepared": {
+    "bundle": {
+      "schema": "tl-whir-infer-testnet4-prep-v1",
+      "network": "testnet4",
+      "network_id": "TST4",
+      "testnet4_genesis": "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043",
+      "broadcast_status": "NOT_BROADCAST_AWAITING_OPERATOR_APPROVAL",
+      "buyer_address": "tb1qmj3yzvrqzrechqpywg9xzvx7q8ps7x337asyyp",
+      "provider_address": "tb1q7hwhlvfcp4uredqfp4575llxchht958vvwd0za",
+      "relayer_address": "tb1qa9qzpjcu5uujm6ywt7g497gg2xpu90enyql3zs",
+      "property_id": 1,
+      "escrow_amount": 10000,
+      "slot_id": 3,
+      "policy_hash": "0fe95b80b61776bca8564fb2c3439cc6e5f35e192e0b84043be3478e38b6610e",
+      "derived_escrow_id": "5eb7717cad7984d8ed3b95b80f5da308de3030bf6e460d3b1912d8e9a1a8e441",
+      "derived_escrow_account": "~zke:5eb7717cad7984d8ed3b95b80f5da308de3030bf6e460d3b1912d8e9a1a8e441",
+      "tx_issue_tlusd": {
+        "txid_bip141": "3b1031832c9205eec3dd4436be888562ce8f67f79983207a0bb03d7632b3e1a6",
+        "op_return_bytes": 25,
+        "unsigned_raw_bytes": 118,
+        "est_signed_vbytes": 146,
+        "unsigned_raw_hex": "020000000111111111111111111111111111111111111111111111111111111111111111110000000000fdffffff0200000000000000001b6a19746c316c666c732c544c5553442c302c302c302c302c302c307485010000000000160014dca241306010f38b8024720a6130de01c30f1a3100000000"
+      },
+      "tx_serve_escrow_create": {
+        "txid_bip141": "d9265a14ddd17ffa935bfc2b2ae21d15bfaf3fbf5e3bfac5f4e80c8176124a9a",
+        "op_return_bytes": 48,
+        "op_return_hex": "746c29000000010000000000002710030fe95b80b61776bca8564fb2c3439cc6e5f35e192e0b84043be3478e38b6610e",
+        "unsigned_raw_bytes": 141,
+        "est_signed_vbytes": 169,
+        "unsigned_raw_hex": "0200000001a6e1b332763db00b7a208399f7678fce628588be3644ddc3ee05922c8331103b0100000000fdffffff020000000000000000326a30746c29000000010000000000002710030fe95b80b61776bca8564fb2c3439cc6e5f35e192e0b84043be3478e38b6610e4884010000000000160014dca241306010f38b8024720a6130de01c30f1a3100000000"
+      },
+      "bundle_hash": "03f0ea476645784b9f5ea49d3e719b6b5d579f9edac28c42a775d562e6f6face",
+      "tx_serve_settle_compact": {
+        "txid_bip141": "befda9dba43fc01ae88440f905b3aedb52635a5e4cc340431ae377ffd6ef73fc",
+        "escrow_seq_id": 1,
+        "nonce": 1,
+        "op_return_bytes": 47,
+        "op_return_hex": "746c2a00000001000000000000000103f0ea476645784b9f5ea49d3e719b6b5d579f9edac28c42a775d562e6f6face",
+        "unsigned_raw_bytes": 140,
+        "est_signed_vbytes": 168,
+        "unsigned_raw_hex": "020000000122222222222222222222222222222222222222222222222222222222222222220000000000fdffffff020000000000000000316a2f746c2a00000001000000000000000103f0ea476645784b9f5ea49d3e719b6b5d579f9edac28c42a775d562e6f6face24c2000000000000160014e94020cb1ca7392de88e5f9152f9085183c2bf3300000000"
+      },
+      "tx_serve_settle_full_id": {
+        "txid_bip141": "11bfd4786675f86584cde136ecb17bef7342863bf77bdef6e6609abd29185a3d",
+        "op_return_bytes": 75,
+        "op_return_hex": "746c2a5eb7717cad7984d8ed3b95b80f5da308de3030bf6e460d3b1912d8e9a1a8e441000000000000000103f0ea476645784b9f5ea49d3e719b6b5d579f9edac28c42a775d562e6f6face",
+        "unsigned_raw_bytes": 168,
+        "est_signed_vbytes": 196,
+        "unsigned_raw_hex": "020000000122222222222222222222222222222222222222222222222222222222222222220000000000fdffffff0200000000000000004d6a4b746c2a5eb7717cad7984d8ed3b95b80f5da308de3030bf6e460d3b1912d8e9a1a8e441000000000000000103f0ea476645784b9f5ea49d3e719b6b5d579f9edac28c42a775d562e6f6face24c2000000000000160014e94020cb1ca7392de88e5f9152f9085183c2bf3300000000"
+      }
+    },
+    "proof_metadata": {
+      "policy_version": "tl-whir-infer-v1",
+      "slot_id": 3,
+      "network_id": "TST4",
+      "whir_mode": "Standard",
+      "hash_primitive": "Keccak",
+      "decoding_regime": "Johnson",
+      "security_bits": 128,
+      "model_id": "tl-micro-q8-v1",
+      "model_commitment": "447b1eeed93d9de0d2277d5f17c9c1b131dd4fbb28a12b2905ca1d3656df27b3",
+      "tokenizer_hash": "a1e023565c459ed108180210677c06b9123f5bea480fd3fe277f2ae13cc0c12f",
+      "circuit_vk_hash": "984299072b92f88dbc6289601495cb70ef0ffc6bc061576c0f3988c7b2e5c29d",
+      "policy_hash": "0fe95b80b61776bca8564fb2c3439cc6e5f35e192e0b84043be3478e38b6610e",
+      "statement_hash": "5531e9b13d919d54e036d4a924bf1e100d6210f9d0f70cadaa033fd1b3ac695b",
+      "prompt_tokens": [
+        0,
+        2,
+        3,
+        4
+      ],
+      "prompt_text": [
+        "<bos>",
+        "btc",
+        "whir",
+        "proof"
+      ],
+      "output_tokens": [
+        5,
+        6,
+        7,
+        15
+      ],
+      "output_text": [
+        "verified",
+        "escrow",
+        "settle",
+        "paid"
+      ],
+      "generated_token_count": 4,
+      "output_commitment": "434958d068b9473f6d0d3d1aa809a24f60940495096068785314975540859f8f",
+      "proof_sha256": "24acec7d0032deb9cb83e3ce5a32f0b4efff3b7eeb113d0e2775698efecf9dbb",
+      "proof_bytes_len": 48287,
+      "r1cs_constraints_used": 2308,
+      "r1cs_witness_used": 2103,
+      "prover_ms": 248.497592,
+      "verifier_ms": 8.306289
+    }
+  }
+}

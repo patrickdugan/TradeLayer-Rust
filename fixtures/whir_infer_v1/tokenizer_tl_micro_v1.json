@@ -1,0 +1,25 @@
+{
+  "schema": "tl-whir-infer-tokenizer-v1",
+  "tokenizer_id": "tl-micro-tok-v1",
+  "vocab_size": 16,
+  "bos_token_id": 0,
+  "eos_token_id": 1,
+  "vocab": [
+    "<bos>",
+    "<eos>",
+    "btc",
+    "whir",
+    "proof",
+    "verified",
+    "escrow",
+    "settle",
+    "tokens",
+    "ok",
+    "reject",
+    "model",
+    "prompt",
+    "output",
+    "rate",
+    "paid"
+  ]
+}

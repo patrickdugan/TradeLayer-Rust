@@ -40,7 +40,7 @@ use crate::ledger::{AccountId, LedgerError, PropertyId, TxId};
 use crate::zk_nova::keccak::keccak256;
 use crate::zk_slot01::{decode_hex_bytes, decode_hex_fixed, encode_hex};
 
-fn decode_hex_32(s: &str) -> Option<[u8; 32]> {
+pub(crate) fn decode_hex_32(s: &str) -> Option<[u8; 32]> {
     decode_hex_fixed::<32>(s)
 }
 use crate::zk_verify::{
@@ -59,6 +59,15 @@ pub const SERVE_SETTLE_FRAME_BYTE: u8 = 0x2a;
 
 /// Native verification slot identifier for FlashProveMeteredServe.
 pub const SLOT02_ID: u8 = 0x02;
+
+/// Native verification slot identifier for WHIR-backed Proof-of-Inference metered serving
+/// (`tl-whir-infer-v1`, reusing Slot 0x02 escrow custody & metering with a distinct verifier).
+pub const SLOT03_ID: u8 = 0x03;
+
+/// Returns `true` for metered serving escrow slot IDs supported by `SERVE_ESCROW_CREATE` / `SERVE_SETTLE`.
+pub const fn is_metered_serve_slot(slot_id: u8) -> bool {
+    slot_id == SLOT02_ID || slot_id == SLOT03_ID
+}
 
 /// Exact byte length of `SERVE_ESCROW_CREATE` OP_RETURN frame (`<= 80 B`).
 /// `"tl"(2) || 0x29(1) || property_id(4 BE) || amount(8 BE) || slot_id(1) || policy_hash(32) = 48 B`.
@@ -366,7 +375,7 @@ impl ServeEscrowCreatePayload {
         let amount = u64::from_be_bytes(raw[7..15].try_into().expect("8 bytes"));
         let slot_id = raw[15];
         let policy_hash: [u8; 32] = raw[16..48].try_into().expect("32 bytes");
-        if amount == 0 || slot_id != SLOT02_ID {
+        if amount == 0 || !is_metered_serve_slot(slot_id) {
             return Err(ZkWireError::NotZkFrame);
         }
         Ok(Self {
@@ -831,6 +840,8 @@ pub enum Slot02Reject {
     VerifierReplyNotPassed,
     VerifierOutputMismatch,
     ReceiptTooLarge,
+    WrongNetwork,
+    UnsupportedPolicyVersion,
 }
 
 impl Slot02Reject {
@@ -868,6 +879,8 @@ impl Slot02Reject {
             Self::VerifierReplyNotPassed => "verifier_reply_not_passed",
             Self::VerifierOutputMismatch => "verifier_output_mismatch",
             Self::ReceiptTooLarge => "receipt_too_large",
+            Self::WrongNetwork => "wrong_network",
+            Self::UnsupportedPolicyVersion => "unsupported_policy_version",
         }
     }
 
@@ -905,6 +918,8 @@ impl Slot02Reject {
             Self::VerifierReplyNotPassed,
             Self::VerifierOutputMismatch,
             Self::ReceiptTooLarge,
+            Self::WrongNetwork,
+            Self::UnsupportedPolicyVersion,
         ];
         all.into_iter().find(|r| r.tag() == tag)
     }
@@ -1268,7 +1283,7 @@ impl BundleManifest {
     }
 }
 
-fn parse_u32_array(arr: &[JsonValue]) -> Result<Vec<u32>, Slot02Reject> {
+pub(crate) fn parse_u32_array(arr: &[JsonValue]) -> Result<Vec<u32>, Slot02Reject> {
     let mut out = Vec::with_capacity(arr.len());
     for v in arr {
         let n = v.as_u64().ok_or(Slot02Reject::MalformedManifest)?;
@@ -1277,7 +1292,7 @@ fn parse_u32_array(arr: &[JsonValue]) -> Result<Vec<u32>, Slot02Reject> {
     Ok(out)
 }
 
-fn validate_safe_rel_path(rel: &str) -> Result<(), Slot02Reject> {
+pub(crate) fn validate_safe_rel_path(rel: &str) -> Result<(), Slot02Reject> {
     if rel.is_empty() || rel.len() > 256 || rel.starts_with('/') || rel.contains('\\') {
         return Err(Slot02Reject::UnsafeBundlePath);
     }
@@ -2069,7 +2084,7 @@ impl ZkVerifier for MockSlot02Verifier {
 // File I/O Guards & Minimal Safe JSON Parser (Zero External Crates)
 // ---------------------------------------------------------------------------
 
-fn read_bounded_regular_file(path: &Path, max_bytes: usize) -> std::io::Result<Vec<u8>> {
+pub(crate) fn read_bounded_regular_file(path: &Path, max_bytes: usize) -> std::io::Result<Vec<u8>> {
     let meta = fs::symlink_metadata(path)?;
     if !meta.is_file() || meta.file_type().is_symlink() {
         return Err(std::io::Error::new(
@@ -2097,15 +2112,15 @@ fn read_bounded_regular_file(path: &Path, max_bytes: usize) -> std::io::Result<V
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
-struct TempFileGuard {
+pub(crate) struct TempFileGuard {
     path: PathBuf,
 }
 
 impl TempFileGuard {
-    fn create(prefix: &str, bytes: &[u8], dir: &Path) -> Result<Self, Slot02Reject> {
+    pub(crate) fn create(prefix: &str, bytes: &[u8], dir: &Path) -> Result<Self, Slot02Reject> {
         let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let pid = std::process::id();
-        let path = dir.join(format!(".tl_slot02_{prefix}_{pid}_{seq}.jsonl"));
+        let path = dir.join(format!(".tl_slot02_{prefix}_{pid}_{seq}.tmp"));
         let mut f = File::create(&path).map_err(|_| Slot02Reject::VerifierSpawnFailed)?;
         f.write_all(bytes)
             .map_err(|_| Slot02Reject::VerifierSpawnFailed)?;
@@ -2114,7 +2129,7 @@ impl TempFileGuard {
         Ok(Self { path })
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.path
     }
 }
@@ -2126,7 +2141,7 @@ impl Drop for TempFileGuard {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum JsonValue {
+pub(crate) enum JsonValue {
     Null,
     Bool(bool),
     U64(u64),
@@ -2137,31 +2152,38 @@ enum JsonValue {
 }
 
 impl JsonValue {
-    fn as_object(&self) -> Option<&BTreeMap<String, JsonValue>> {
+    pub(crate) fn as_object(&self) -> Option<&BTreeMap<String, JsonValue>> {
         match self {
             Self::Object(m) => Some(m),
             _ => None,
         }
     }
 
-    fn as_array(&self) -> Option<&[JsonValue]> {
+    pub(crate) fn as_array(&self) -> Option<&[JsonValue]> {
         match self {
             Self::Array(v) => Some(v),
             _ => None,
         }
     }
 
-    fn as_str(&self) -> Option<&str> {
+    pub(crate) fn as_str(&self) -> Option<&str> {
         match self {
             Self::String(s) => Some(s.as_str()),
             _ => None,
         }
     }
 
-    fn as_u64(&self) -> Option<u64> {
+    pub(crate) fn as_u64(&self) -> Option<u64> {
         match self {
             Self::U64(v) => Some(*v),
             Self::I64(v) if *v >= 0 => Some(*v as u64),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn as_bool(&self) -> Option<bool> {
+        match self {
+            Self::Bool(b) => Some(*b),
             _ => None,
         }
     }
@@ -2172,7 +2194,7 @@ struct JsonParser<'a> {
     pos: usize,
 }
 
-fn parse_json(text: &str) -> Result<JsonValue, ()> {
+pub(crate) fn parse_json(text: &str) -> Result<JsonValue, ()> {
     let mut p = JsonParser {
         bytes: text.as_bytes(),
         pos: 0,

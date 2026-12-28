@@ -710,6 +710,15 @@ pub trait ZkVerifier {
     ) -> Result<crate::zk_slot02::Slot02Settlement, crate::zk_slot02::Slot02Reject> {
         Err(crate::zk_slot02::Slot02Reject::VerifierUnavailable)
     }
+
+    /// Verifies a TradeLayer Slot 0x03 (`tl-whir-infer-v1`) WHIR-backed proof-of-inference
+    /// metered serving settlement (`SERVE_SETTLE`, type 42) against escrows created with `slot_id = 3`.
+    fn verify_slot03(
+        &self,
+        _request: &crate::zk_slot02::Slot02VerifyRequest,
+    ) -> Result<crate::zk_slot02::Slot02Settlement, crate::zk_slot02::Slot02Reject> {
+        Err(crate::zk_slot02::Slot02Reject::VerifierUnavailable)
+    }
 }
 
 /// Deterministic test verifier: accepts exactly [`MOCK_PROOF_MAGIC`] under Nova with a nonempty
@@ -903,6 +912,13 @@ impl ZkVerifier for RecordedZkVerifier {
             RecordedSlot02Verdict::Reject(reject) => Err(*reject),
             RecordedSlot02Verdict::NotReached => Err(Slot02Reject::VerifierUnavailable),
         }
+    }
+
+    fn verify_slot03(
+        &self,
+        request: &crate::zk_slot02::Slot02VerifyRequest,
+    ) -> Result<crate::zk_slot02::Slot02Settlement, crate::zk_slot02::Slot02Reject> {
+        self.verify_slot02(request)
     }
 }
 
