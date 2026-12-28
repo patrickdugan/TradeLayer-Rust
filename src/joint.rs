@@ -1025,6 +1025,511 @@ impl JointProtocolState {
         Ok(Ok(settlement))
     }
 
+    /// Applies one `BTC_PAY_CREATE` (type 43, Slot 0x04) transaction on the economic owner's
+    /// staged block. Seller locks BOTH `sale_amount` (`sale_property_id`) AND `bond_amount`
+    /// (`bond_property_id`) into synthetic custody `~zkb:<order_id_hex>`.
+    pub(crate) fn apply_zk_slot04_create_for_economic_unverified(
+        &mut self,
+        height: u64,
+        txid: TxId,
+        vout: u32,
+        actor: AccountId,
+        payload: &crate::zk_slot04::BtcPayCreatePayload,
+    ) -> Result<[u8; 32], JointError> {
+        use crate::zk_slot04::{
+            btc_order_account, derive_btc_order_id, BtcOrderStatus, ZkSlot04BtcOrder, SLOT04_ID,
+        };
+        self.check_economic_pending_height(height)?;
+        self.check_new_input_unverified(height, txid)?;
+        if self.registry.zk_policy().is_none() {
+            return Err(JointError::Registry(RegistryError::ZkVerifyDisabled));
+        }
+        if payload.slot_id != SLOT04_ID {
+            return Err(JointError::Registry(RegistryError::InvalidZkBtcOrderSlot(
+                payload.slot_id,
+            )));
+        }
+        if payload.sale_amount == 0 || payload.bond_amount == 0 || payload.expiry_height <= height {
+            return Err(JointError::Registry(RegistryError::InvalidField(
+                "zk slot04 create",
+            )));
+        }
+        if actor.as_str().starts_with('~') {
+            return Err(JointError::Spot(SpotError::ReservedAccount));
+        }
+        let order_id = derive_btc_order_id(
+            txid,
+            vout,
+            &actor,
+            payload.sale_property_id,
+            payload.bond_property_id,
+        );
+        let order_acc = btc_order_account(&order_id).map_err(SpotError::Ledger)?;
+
+        let mut pre_sale = b"TradeLayer/ZkSlot04LockSale/v1/".to_vec();
+        pre_sale.extend_from_slice(&txid.as_bytes());
+        let lock_sale_txid = TxId::from_bytes(crate::hash256::sha256(&pre_sale));
+
+        let mut pre_bond = b"TradeLayer/ZkSlot04LockBond/v1/".to_vec();
+        pre_bond.extend_from_slice(&txid.as_bytes());
+        let lock_bond_txid = TxId::from_bytes(crate::hash256::sha256(&pre_bond));
+
+        if lock_sale_txid == txid
+            || lock_bond_txid == txid
+            || lock_sale_txid == lock_bond_txid
+            || self.global_input_ids.contains(&lock_sale_txid)
+            || self.global_input_ids.contains(&lock_bond_txid)
+        {
+            return Err(JointError::Replay(lock_sale_txid));
+        }
+        if self
+            .global_input_ids
+            .len()
+            .saturating_add(self.system_epoch_ids.len())
+            .saturating_add(3)
+            > MAX_JOINT_REPLAY_MARKERS
+        {
+            return Err(JointError::ReplayLimit);
+        }
+
+        let mut staged = self.clone();
+        staged.spot.apply_zk_slot04_order_transfer_unverified(
+            lock_sale_txid,
+            payload.sale_property_id,
+            actor.clone(),
+            order_acc.clone(),
+            u128::from(payload.sale_amount),
+        )?;
+        staged.spot.apply_zk_slot04_order_transfer_unverified(
+            lock_bond_txid,
+            payload.bond_property_id,
+            actor.clone(),
+            order_acc,
+            u128::from(payload.bond_amount),
+        )?;
+        staged.registry.record_zk_slot04_order_create(
+            txid,
+            height,
+            ZkSlot04BtcOrder {
+                seq_id: 0,
+                order_id,
+                seller: actor,
+                sale_property_id: payload.sale_property_id,
+                sale_amount: payload.sale_amount,
+                bond_property_id: payload.bond_property_id,
+                bond_amount: payload.bond_amount,
+                expiry_height: payload.expiry_height,
+                slot_id: payload.slot_id,
+                policy_hash: payload.policy_hash,
+                status: BtcOrderStatus::Open,
+                buyer: None,
+                accepted_height: None,
+                created_height: height,
+                settled_height: None,
+                payment_nullifier: None,
+                bond_slashed_atoms: 0,
+            },
+        )?;
+        staged.ledger_input_ids.insert(lock_sale_txid);
+        staged.ledger_input_ids.insert(lock_bond_txid);
+        staged.global_input_ids.insert(lock_sale_txid);
+        staged.global_input_ids.insert(lock_bond_txid);
+        staged.global_input_ids.insert(txid);
+        staged.economic_pending_height = Some(height);
+        *self = staged;
+        Ok(order_id)
+    }
+
+    /// Applies one `BTC_PAY_ACCEPT` (type 44, Slot 0x04): Buyer locks an `Open` order (`Open ->
+    /// Locked`), preventing Seller cancel before `expiry_height` while Buyer sends pure L1 BTC.
+    pub(crate) fn apply_zk_slot04_accept_for_economic_unverified(
+        &mut self,
+        height: u64,
+        txid: TxId,
+        actor: AccountId,
+        payload: &crate::zk_slot04::BtcPayAcceptPayload,
+    ) -> Result<[u8; 32], JointError> {
+        self.check_economic_pending_height(height)?;
+        self.check_new_input_unverified(height, txid)?;
+        if self.registry.zk_policy().is_none() {
+            return Err(JointError::Registry(RegistryError::ZkVerifyDisabled));
+        }
+        let order = self
+            .registry
+            .resolve_zk_slot04_order(&payload.order_id)
+            .ok_or(JointError::Registry(RegistryError::UnknownZkBtcOrder))?
+            .clone();
+        if self
+            .global_input_ids
+            .len()
+            .saturating_add(self.system_epoch_ids.len())
+            .saturating_add(1)
+            > MAX_JOINT_REPLAY_MARKERS
+        {
+            return Err(JointError::ReplayLimit);
+        }
+        let mut staged = self.clone();
+        staged
+            .registry
+            .record_zk_slot04_order_accept(txid, height, order.order_id, actor)?;
+        staged.global_input_ids.insert(txid);
+        staged.economic_pending_height = Some(height);
+        *self = staged;
+        Ok(order.order_id)
+    }
+
+    /// Applies one `BTC_PAY_COOP_RELEASE` (type 45, Slot 0x04): Seller happy-path release after
+    /// observing Buyer's pure L1 BTC payment. Transfers `sale_amount -> buyer` and refunds **100%
+    /// of `bond_amount` -> seller** with zero ZK proof overhead.
+    pub(crate) fn apply_zk_slot04_coop_release_for_economic_unverified(
+        &mut self,
+        height: u64,
+        txid: TxId,
+        actor: AccountId,
+        payload: &crate::zk_slot04::BtcPayCoopReleasePayload,
+    ) -> Result<[u8; 32], JointError> {
+        use crate::zk_slot04::{btc_order_account, BtcOrderStatus};
+        self.check_economic_pending_height(height)?;
+        self.check_new_input_unverified(height, txid)?;
+        if self.registry.zk_policy().is_none() {
+            return Err(JointError::Registry(RegistryError::ZkVerifyDisabled));
+        }
+        let order = self
+            .registry
+            .resolve_zk_slot04_order(&payload.order_id)
+            .ok_or(JointError::Registry(RegistryError::UnknownZkBtcOrder))?
+            .clone();
+        if actor != order.seller {
+            return Err(JointError::Registry(RegistryError::Unauthorized));
+        }
+        if order.status != BtcOrderStatus::Locked {
+            return Err(JointError::Registry(RegistryError::InvalidZkBtcOrderState));
+        }
+        let buyer = order
+            .buyer
+            .clone()
+            .ok_or(JointError::Registry(RegistryError::InvalidZkBtcOrderState))?;
+        let order_acc = btc_order_account(&order.order_id).map_err(SpotError::Ledger)?;
+
+        let mut pre_sale = b"TradeLayer/ZkSlot04CoopSale/v1/".to_vec();
+        pre_sale.extend_from_slice(&txid.as_bytes());
+        let sale_txid = TxId::from_bytes(crate::hash256::sha256(&pre_sale));
+
+        let mut pre_bond = b"TradeLayer/ZkSlot04CoopBond/v1/".to_vec();
+        pre_bond.extend_from_slice(&txid.as_bytes());
+        let bond_txid = TxId::from_bytes(crate::hash256::sha256(&pre_bond));
+
+        if sale_txid == txid
+            || bond_txid == txid
+            || sale_txid == bond_txid
+            || self.global_input_ids.contains(&sale_txid)
+            || self.global_input_ids.contains(&bond_txid)
+        {
+            return Err(JointError::Replay(sale_txid));
+        }
+        if self
+            .global_input_ids
+            .len()
+            .saturating_add(self.system_epoch_ids.len())
+            .saturating_add(3)
+            > MAX_JOINT_REPLAY_MARKERS
+        {
+            return Err(JointError::ReplayLimit);
+        }
+
+        let mut staged = self.clone();
+        staged.spot.apply_zk_slot04_order_transfer_unverified(
+            sale_txid,
+            order.sale_property_id,
+            order_acc.clone(),
+            buyer,
+            u128::from(order.sale_amount),
+        )?;
+        staged.spot.apply_zk_slot04_order_transfer_unverified(
+            bond_txid,
+            order.bond_property_id,
+            order_acc,
+            order.seller.clone(),
+            u128::from(order.bond_amount),
+        )?;
+        staged
+            .registry
+            .record_zk_slot04_coop_release(txid, height, order.order_id, &actor)?;
+        staged.ledger_input_ids.insert(sale_txid);
+        staged.ledger_input_ids.insert(bond_txid);
+        staged.global_input_ids.insert(sale_txid);
+        staged.global_input_ids.insert(bond_txid);
+        staged.global_input_ids.insert(txid);
+        staged.economic_pending_height = Some(height);
+        *self = staged;
+        Ok(order.order_id)
+    }
+
+    /// Applies one `BTC_PAY_ZK_CLEAR` (type 46, Slot 0x04): permissionless unilateral pure-BTC ZK
+    /// proof clear (Buyer or any unprivileged Relayer). Any verifier rejection returns `Ok(Err(_))`
+    /// leaving `self` completely untouched (deterministic zero-mutation no-op).
+    pub(crate) fn apply_zk_slot04_zk_clear_for_economic_unverified(
+        &mut self,
+        height: u64,
+        txid: TxId,
+        payload: &crate::zk_slot04::BtcPayZkClearPayload,
+        verifier: &dyn ZkVerifier,
+    ) -> Result<
+        Result<crate::zk_slot04::Slot04ClearSettlement, crate::zk_slot04::Slot04Reject>,
+        JointError,
+    > {
+        use crate::zk_slot04::{
+            btc_order_account, encode_slot04_cleared_reason, Slot04Reject, Slot04VerifyRequest,
+            SLOT04_ID,
+        };
+        self.check_economic_pending_height(height)?;
+        self.check_new_input_unverified(height, txid)?;
+        if self.registry.zk_policy().is_none() {
+            return Err(JointError::Registry(RegistryError::ZkVerifyDisabled));
+        }
+        let order = self
+            .registry
+            .resolve_zk_slot04_order(&payload.order_id)
+            .ok_or(JointError::Registry(RegistryError::UnknownZkBtcOrder))?
+            .clone();
+        if order.slot_id != SLOT04_ID {
+            return Err(JointError::Registry(RegistryError::InvalidZkBtcOrderSlot(
+                order.slot_id,
+            )));
+        }
+        if !order.status.is_funded() {
+            return Err(JointError::Registry(RegistryError::InvalidZkBtcOrderState));
+        }
+        if height > order.expiry_height {
+            return Ok(Err(Slot04Reject::OrderExpired));
+        }
+        if self
+            .registry
+            .zk_slot04_nullifier_consumed(&payload.payment_nullifier)
+        {
+            return Ok(Err(Slot04Reject::NullifierAlreadyConsumed));
+        }
+
+        let request = Slot04VerifyRequest {
+            order_seq_id: order.seq_id,
+            order_id: order.order_id,
+            seller: order.seller.clone(),
+            locked_buyer: order.buyer.clone(),
+            sale_property_id: order.sale_property_id,
+            sale_amount: order.sale_amount,
+            bond_property_id: order.bond_property_id,
+            bond_amount: order.bond_amount,
+            created_height: order.created_height,
+            accepted_height: order.accepted_height,
+            expiry_height: order.expiry_height,
+            current_height: height,
+            policy_hash: order.policy_hash,
+            payment_nullifier: payload.payment_nullifier,
+            bundle_hash: payload.bundle_hash,
+            consumed_nullifiers: self.registry.zk_slot04_consumed_nullifiers().clone(),
+        };
+        let settlement = match verifier.verify_slot04(&request) {
+            Ok(s) => s,
+            Err(reject) => return Ok(Err(reject)),
+        };
+
+        // Defense-in-depth consensus re-checks of verifier-returned settlement.
+        if settlement.sale_amount != order.sale_amount
+            || settlement
+                .bond_to_buyer
+                .checked_add(settlement.bond_to_seller)
+                != Some(order.bond_amount)
+        {
+            return Ok(Err(Slot04Reject::VerifierOutputMismatch));
+        }
+        if settlement.payment_nullifier != payload.payment_nullifier {
+            return Ok(Err(Slot04Reject::NullifierMismatch));
+        }
+        if settlement.buyer.as_str().starts_with('~') || settlement.buyer == order.seller {
+            return Ok(Err(Slot04Reject::InvalidBuyerAddress));
+        }
+        if let Some(locked) = &order.buyer {
+            if &settlement.buyer != locked {
+                return Ok(Err(Slot04Reject::InvalidBuyerAddress));
+            }
+        }
+        if settlement.block_height < order.created_height || settlement.block_height > height {
+            return Ok(Err(Slot04Reject::PaymentBeforeOrderCreation));
+        }
+        if let Err(reject) = encode_slot04_cleared_reason(&settlement) {
+            return Ok(Err(reject));
+        }
+
+        let leg_count = 1usize
+            + usize::from(settlement.bond_to_buyer > 0)
+            + usize::from(settlement.bond_to_seller > 0);
+        if self
+            .global_input_ids
+            .len()
+            .saturating_add(self.system_epoch_ids.len())
+            .saturating_add(leg_count)
+            .saturating_add(1)
+            > MAX_JOINT_REPLAY_MARKERS
+        {
+            return Err(JointError::ReplayLimit);
+        }
+
+        let order_acc = btc_order_account(&order.order_id).map_err(SpotError::Ledger)?;
+        let mut staged = self.clone();
+
+        let mut pre_sale = b"TradeLayer/ZkSlot04ZkSale/v1/".to_vec();
+        pre_sale.extend_from_slice(&txid.as_bytes());
+        let sale_txid = TxId::from_bytes(crate::hash256::sha256(&pre_sale));
+        if sale_txid == txid || staged.global_input_ids.contains(&sale_txid) {
+            return Err(JointError::Replay(sale_txid));
+        }
+        staged.spot.apply_zk_slot04_order_transfer_unverified(
+            sale_txid,
+            order.sale_property_id,
+            order_acc.clone(),
+            settlement.buyer.clone(),
+            u128::from(settlement.sale_amount),
+        )?;
+        staged.ledger_input_ids.insert(sale_txid);
+        staged.global_input_ids.insert(sale_txid);
+
+        if settlement.bond_to_buyer > 0 {
+            let mut pre_bb = b"TradeLayer/ZkSlot04ZkBondBuyer/v1/".to_vec();
+            pre_bb.extend_from_slice(&txid.as_bytes());
+            let bb_txid = TxId::from_bytes(crate::hash256::sha256(&pre_bb));
+            if bb_txid == txid || staged.global_input_ids.contains(&bb_txid) {
+                return Err(JointError::Replay(bb_txid));
+            }
+            staged.spot.apply_zk_slot04_order_transfer_unverified(
+                bb_txid,
+                order.bond_property_id,
+                order_acc.clone(),
+                settlement.buyer.clone(),
+                u128::from(settlement.bond_to_buyer),
+            )?;
+            staged.ledger_input_ids.insert(bb_txid);
+            staged.global_input_ids.insert(bb_txid);
+        }
+
+        if settlement.bond_to_seller > 0 {
+            let mut pre_bs = b"TradeLayer/ZkSlot04ZkBondSeller/v1/".to_vec();
+            pre_bs.extend_from_slice(&txid.as_bytes());
+            let bs_txid = TxId::from_bytes(crate::hash256::sha256(&pre_bs));
+            if bs_txid == txid || staged.global_input_ids.contains(&bs_txid) {
+                return Err(JointError::Replay(bs_txid));
+            }
+            staged.spot.apply_zk_slot04_order_transfer_unverified(
+                bs_txid,
+                order.bond_property_id,
+                order_acc,
+                order.seller.clone(),
+                u128::from(settlement.bond_to_seller),
+            )?;
+            staged.ledger_input_ids.insert(bs_txid);
+            staged.global_input_ids.insert(bs_txid);
+        }
+
+        staged
+            .registry
+            .record_zk_slot04_zk_clear(txid, height, order.order_id, &settlement)?;
+        staged.global_input_ids.insert(txid);
+        staged.economic_pending_height = Some(height);
+        *self = staged;
+        Ok(Ok(settlement))
+    }
+
+    /// Applies one `BTC_PAY_CANCEL_OR_EXPIRE` (type 47, Slot 0x04): Seller reclaims `sale_amount +
+    /// bond_amount` ONLY if `Open` (`Canceled`) OR if `Locked && height > expiry_height`
+    /// (`Expired`). Rejects any Seller attempt to cancel a `Locked` order before expiry!
+    pub(crate) fn apply_zk_slot04_cancel_or_expire_for_economic_unverified(
+        &mut self,
+        height: u64,
+        txid: TxId,
+        actor: AccountId,
+        payload: &crate::zk_slot04::BtcPayCancelOrExpirePayload,
+    ) -> Result<([u8; 32], bool), JointError> {
+        use crate::zk_slot04::{btc_order_account, BtcOrderStatus};
+        self.check_economic_pending_height(height)?;
+        self.check_new_input_unverified(height, txid)?;
+        if self.registry.zk_policy().is_none() {
+            return Err(JointError::Registry(RegistryError::ZkVerifyDisabled));
+        }
+        let order = self
+            .registry
+            .resolve_zk_slot04_order(&payload.order_id)
+            .ok_or(JointError::Registry(RegistryError::UnknownZkBtcOrder))?
+            .clone();
+        if actor != order.seller {
+            return Err(JointError::Registry(RegistryError::Unauthorized));
+        }
+        match order.status {
+            BtcOrderStatus::Open => {}
+            BtcOrderStatus::Locked => {
+                if height <= order.expiry_height {
+                    return Err(JointError::Registry(RegistryError::ZkBtcOrderNotExpired));
+                }
+            }
+            _ => return Err(JointError::Registry(RegistryError::InvalidZkBtcOrderState)),
+        }
+        let order_acc = btc_order_account(&order.order_id).map_err(SpotError::Ledger)?;
+
+        let mut pre_sale = b"TradeLayer/ZkSlot04RefundSale/v1/".to_vec();
+        pre_sale.extend_from_slice(&txid.as_bytes());
+        let sale_txid = TxId::from_bytes(crate::hash256::sha256(&pre_sale));
+
+        let mut pre_bond = b"TradeLayer/ZkSlot04RefundBond/v1/".to_vec();
+        pre_bond.extend_from_slice(&txid.as_bytes());
+        let bond_txid = TxId::from_bytes(crate::hash256::sha256(&pre_bond));
+
+        if sale_txid == txid
+            || bond_txid == txid
+            || sale_txid == bond_txid
+            || self.global_input_ids.contains(&sale_txid)
+            || self.global_input_ids.contains(&bond_txid)
+        {
+            return Err(JointError::Replay(sale_txid));
+        }
+        if self
+            .global_input_ids
+            .len()
+            .saturating_add(self.system_epoch_ids.len())
+            .saturating_add(3)
+            > MAX_JOINT_REPLAY_MARKERS
+        {
+            return Err(JointError::ReplayLimit);
+        }
+
+        let mut staged = self.clone();
+        staged.spot.apply_zk_slot04_order_transfer_unverified(
+            sale_txid,
+            order.sale_property_id,
+            order_acc.clone(),
+            order.seller.clone(),
+            u128::from(order.sale_amount),
+        )?;
+        staged.spot.apply_zk_slot04_order_transfer_unverified(
+            bond_txid,
+            order.bond_property_id,
+            order_acc,
+            order.seller.clone(),
+            u128::from(order.bond_amount),
+        )?;
+        let is_expired = staged.registry.record_zk_slot04_cancel_or_expire(
+            txid,
+            height,
+            order.order_id,
+            &actor,
+        )?;
+        staged.ledger_input_ids.insert(sale_txid);
+        staged.ledger_input_ids.insert(bond_txid);
+        staged.global_input_ids.insert(sale_txid);
+        staged.global_input_ids.insert(bond_txid);
+        staged.global_input_ids.insert(txid);
+        staged.economic_pending_height = Some(height);
+        *self = staged;
+        Ok((order.order_id, is_expired))
+    }
+
     /// End-of-block queue matching spends the exact same ledger balances
     /// touched by preceding ordinary token operations in the block.
     pub(crate) fn finalize_block_unverified(&mut self, height: u64) -> Result<(), JointError> {
@@ -1163,6 +1668,51 @@ impl JointProtocolState {
                 }
             }
             if !expected_zke.is_empty() {
+                return Err(JointError::InconsistentComponents);
+            }
+        }
+        {
+            if !self.registry.zk_slot04_index_consistent() {
+                return Err(JointError::InconsistentComponents);
+            }
+            // Reconcile every ~zkb:<order_id_hex> ledger escrow 1:1 against Registry Slot 0x04
+            // funded bonded BTC orders (sale_amount + bond_amount).
+            let mut expected_zkb = std::collections::BTreeMap::new();
+            for order in self.registry.zk_slot04_orders().values() {
+                if order.status.is_funded() {
+                    let acc = crate::zk_slot04::btc_order_account(&order.order_id)
+                        .map_err(|_| JointError::InconsistentComponents)?;
+                    if order.sale_property_id == order.bond_property_id {
+                        let total = u128::from(order.sale_amount) + u128::from(order.bond_amount);
+                        if expected_zkb
+                            .insert((order.sale_property_id, acc), total)
+                            .is_some()
+                        {
+                            return Err(JointError::InconsistentComponents);
+                        }
+                    } else if expected_zkb
+                        .insert(
+                            (order.sale_property_id, acc.clone()),
+                            u128::from(order.sale_amount),
+                        )
+                        .is_some()
+                        || expected_zkb
+                            .insert((order.bond_property_id, acc), u128::from(order.bond_amount))
+                            .is_some()
+                    {
+                        return Err(JointError::InconsistentComponents);
+                    }
+                }
+            }
+            for (property, account, atoms) in self
+                .ledger()
+                .balances_with_account_prefix(crate::zk_slot04::ZK_BTC_ORDER_ACCOUNT_PREFIX)
+            {
+                if expected_zkb.remove(&(property, account)) != Some(atoms) {
+                    return Err(JointError::InconsistentComponents);
+                }
+            }
+            if !expected_zkb.is_empty() {
                 return Err(JointError::InconsistentComponents);
             }
         }

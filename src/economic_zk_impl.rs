@@ -195,6 +195,68 @@ impl EconomicBlockStage {
                         false,
                     ),
                 }),
+            ZkNodeFrame::BtcPayCreate(payload) => {
+                let vout = extract_zk_carrier_vout(&tx.reference);
+                joint
+                    .apply_zk_slot04_create_for_economic_unverified(
+                        height, tx.txid, vout, actor, &payload,
+                    )
+                    .map(|order_id| {
+                        (
+                            SourceDisposition::Applied,
+                            crate::zk_slot04::slot04_reason_created(&order_id),
+                            true,
+                        )
+                    })
+            }
+            ZkNodeFrame::BtcPayAccept(payload) => joint
+                .apply_zk_slot04_accept_for_economic_unverified(height, tx.txid, actor, &payload)
+                .map(|order_id| {
+                    (
+                        SourceDisposition::Applied,
+                        crate::zk_slot04::slot04_reason_accepted(&order_id),
+                        true,
+                    )
+                }),
+            ZkNodeFrame::BtcPayCoopRelease(payload) => joint
+                .apply_zk_slot04_coop_release_for_economic_unverified(
+                    height, tx.txid, actor, &payload,
+                )
+                .map(|order_id| {
+                    (
+                        SourceDisposition::Applied,
+                        crate::zk_slot04::slot04_reason_coop_released(&order_id),
+                        true,
+                    )
+                }),
+            ZkNodeFrame::BtcPayZkClear(payload) => joint
+                .apply_zk_slot04_zk_clear_for_economic_unverified(
+                    height, tx.txid, &payload, verifier,
+                )
+                .map(|outcome| match outcome {
+                    Ok(settlement) => {
+                        let reason = crate::zk_slot04::encode_slot04_cleared_reason(&settlement)
+                            .expect("validated before commit");
+                        (SourceDisposition::Applied, reason, true)
+                    }
+                    Err(reject) => (
+                        SourceDisposition::EconomicRejected,
+                        crate::zk_slot04::slot04_reason_rejected(reject),
+                        false,
+                    ),
+                }),
+            ZkNodeFrame::BtcPayCancelOrExpire(payload) => joint
+                .apply_zk_slot04_cancel_or_expire_for_economic_unverified(
+                    height, tx.txid, actor, &payload,
+                )
+                .map(|(order_id, is_expired)| {
+                    let reason = if is_expired {
+                        crate::zk_slot04::slot04_reason_expired(&order_id)
+                    } else {
+                        crate::zk_slot04::slot04_reason_canceled(&order_id)
+                    };
+                    (SourceDisposition::Applied, reason, true)
+                }),
         };
         match applied {
             Ok((disposition, reason, commit)) => {

@@ -1,0 +1,77 @@
+{
+  "schema": "tl-btc-pay-slot04-manifest-v1",
+  "slot_id": 4,
+  "policy_version": "tl-btc-pay-v1",
+  "bundle_schema": "tl-btc-pay-bundle-v1",
+  "proof_magic": "TLBP",
+  "registry_snapshot_magic": "TLRG\\x07",
+  "escrow_account_prefix": "~zkb:",
+  "wire_frames": {
+    "btc_pay_create": {
+      "tx_type": 43,
+      "frame_byte": "0x2b",
+      "bytes": 68,
+      "fits_80b_op_return": true
+    },
+    "btc_pay_accept": {
+      "tx_type": 44,
+      "frame_byte": "0x2c",
+      "compact_bytes": 7,
+      "full_bytes": 35,
+      "fits_80b_op_return": true
+    },
+    "btc_pay_coop_release": {
+      "tx_type": 45,
+      "frame_byte": "0x2d",
+      "compact_bytes": 7,
+      "full_bytes": 35,
+      "fits_80b_op_return": true
+    },
+    "btc_pay_zk_clear": {
+      "tx_type": 46,
+      "frame_byte": "0x2e",
+      "compact_bytes": 71,
+      "full_bytes": 99,
+      "fits_80b_op_return": true
+    },
+    "btc_pay_cancel_or_expire": {
+      "tx_type": 47,
+      "frame_byte": "0x2f",
+      "compact_bytes": 7,
+      "full_bytes": 35,
+      "fits_80b_op_return": true
+    }
+  },
+  "prover_verifier": {
+    "crate": "tl-btc-pay",
+    "whir_git": "https://github.com/worldfnd/whir",
+    "whir_commit": "933192ec2f24bff41a6fd7712e367e98137c324a",
+    "hash_primitive": "Keccak",
+    "decoding_regime": "Johnson",
+    "security_bits": 128,
+    "default_pow_bits": 20,
+    "default_starting_rate": 4,
+    "verifier_binary_sha256": "167293b3394c533bba6ed2309b890020ac1b529ff74c9f48bef02329c55e3b00",
+    "reference_shape_2blocks_depth1": {
+      "tx_sha_blocks": 2,
+      "merkle_depth": 1,
+      "r1cs_constraints_used": 256373,
+      "r1cs_constraints_padded": 262144,
+      "r1cs_witness_used": 254337,
+      "r1cs_witness_padded": 262144,
+      "r1cs_nnz": 1542705,
+      "r1cs_hash": "d958122c2ad5ab1653e9508d2fb8812c2d4103b8e195317e473789ba2da9b5e0",
+      "standard_vk_hash": "a5eeb2fcb3be7e11e22d1277194628e726f7ef1ccd4a4523d5634dc9d32bb995",
+      "zk_vk_hash": "d293ebfebe66dbf0cf47beff433bcad0e7b2d3fc73504f1513da36a966d25b7f"
+    }
+  },
+  "live_regtest_telemetry": {
+    "standard": "docs/TL_BTC_PAY_SLOT04_TELEMETRY.json",
+    "zero_knowledge": "docs/TL_BTC_PAY_SLOT04_ZK_TELEMETRY.json"
+  },
+  "preserved_slots": [
+    "Slot 0x01 (TLW1 Keccak-WHIR vaults, types 39/40)",
+    "Slot 0x02 (FlashProve metered serving, types 41/42)",
+    "Slot 0x03 (TLWI WHIR proof-of-inference serving, types 41/42 slot_id=3)"
+  ]
+}

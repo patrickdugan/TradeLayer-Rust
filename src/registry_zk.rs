@@ -421,6 +421,14 @@ impl Registry {
                     && e.last_settle_height
                         .is_none_or(|h| h >= e.created_height && h <= latest)
             })
+            && self.zk_slot04_orders.values().all(|o| {
+                o.created_height <= latest
+                    && o.accepted_height
+                        .is_none_or(|h| h >= o.created_height && h <= latest)
+                    && o.settled_height.is_none_or(|h| {
+                        h >= o.accepted_height.unwrap_or(o.created_height) && h <= latest
+                    })
+            })
     }
 
     // -----------------------------------------------------------------------
@@ -1032,6 +1040,598 @@ impl Registry {
             return Err(err("noncanonical next escrow seq id"));
         }
         self.next_escrow_seq_id = next_escrow_seq_id;
+        Ok(())
+    }
+
+    // -----------------------------------------------------------------------
+    // Native Slot 0x04 Bonded Pure-BTC Payment Orders (Types 43-47: 0x2b..=0x2f)
+    // -----------------------------------------------------------------------
+
+    pub fn zk_slot04_order(
+        &self,
+        order_id: &[u8; 32],
+    ) -> Option<&crate::zk_slot04::ZkSlot04BtcOrder> {
+        self.zk_slot04_orders.get(order_id)
+    }
+
+    pub fn zk_slot04_order_by_seq_id(
+        &self,
+        seq_id: u32,
+    ) -> Option<&crate::zk_slot04::ZkSlot04BtcOrder> {
+        if seq_id == 0 {
+            return None;
+        }
+        let id = self.zk_slot04_order_seq_index.get(&seq_id)?;
+        self.zk_slot04_orders.get(id)
+    }
+
+    pub fn next_zk_slot04_order_seq_id(&self) -> u32 {
+        self.next_btc_order_seq_id
+    }
+
+    pub fn zk_slot04_orders(&self) -> &BTreeMap<[u8; 32], crate::zk_slot04::ZkSlot04BtcOrder> {
+        &self.zk_slot04_orders
+    }
+
+    pub fn zk_slot04_order_count(&self) -> usize {
+        self.zk_slot04_orders.len()
+    }
+
+    pub fn zk_slot04_consumed_nullifiers(&self) -> &BTreeSet<[u8; 32]> {
+        &self.zk_slot04_consumed_nullifiers
+    }
+
+    pub fn zk_slot04_nullifier_consumed(&self, nullifier: &[u8; 32]) -> bool {
+        self.zk_slot04_consumed_nullifiers.contains(nullifier)
+    }
+
+    pub fn resolve_zk_slot04_order(
+        &self,
+        reference: &crate::zk_slot04::OrderIdRef,
+    ) -> Option<&crate::zk_slot04::ZkSlot04BtcOrder> {
+        use crate::zk_slot04::OrderIdRef;
+        match reference {
+            OrderIdRef::SeqId(seq_id) => self.zk_slot04_order_by_seq_id(*seq_id),
+            OrderIdRef::Full(id) => self.zk_slot04_orders.get(id),
+        }
+    }
+
+    pub(crate) fn zk_slot04_index_consistent(&self) -> bool {
+        use crate::zk_slot04::BtcOrderStatus;
+        if self.next_btc_order_seq_id == 0
+            || self.zk_slot04_order_seq_index.len() != self.zk_slot04_orders.len()
+        {
+            return false;
+        }
+        let max_seq = self
+            .zk_slot04_order_seq_index
+            .keys()
+            .next_back()
+            .copied()
+            .unwrap_or(0);
+        if self.next_btc_order_seq_id <= max_seq {
+            return false;
+        }
+        let mut zk_settled_count = 0usize;
+        for (oid, o) in &self.zk_slot04_orders {
+            if o.seq_id == 0
+                || o.seq_id >= self.next_btc_order_seq_id
+                || o.order_id != *oid
+                || self.zk_slot04_order_seq_index.get(&o.seq_id) != Some(oid)
+            {
+                return false;
+            }
+            if o.status == BtcOrderStatus::SettledZkProof {
+                let Some(n) = o.payment_nullifier else {
+                    return false;
+                };
+                if !self.zk_slot04_consumed_nullifiers.contains(&n) {
+                    return false;
+                }
+                zk_settled_count += 1;
+            } else if o.payment_nullifier.is_some() {
+                return false;
+            }
+        }
+        zk_settled_count == self.zk_slot04_consumed_nullifiers.len()
+    }
+
+    pub(crate) fn record_zk_slot04_order_create(
+        &mut self,
+        txid: TxId,
+        height: u64,
+        mut order: crate::zk_slot04::ZkSlot04BtcOrder,
+    ) -> Result<u32, RegistryError> {
+        use crate::zk_slot04::{BtcOrderStatus, MAX_SLOT04_ORDERS, SLOT04_ID};
+        if self.zk_fee.is_none() {
+            return Err(RegistryError::ZkVerifyDisabled);
+        }
+        if height == 0 {
+            return Err(RegistryError::InvalidHeight);
+        }
+        if self.last_height.is_some_and(|prior| height < prior) {
+            return Err(RegistryError::HeightRegression);
+        }
+        if self.processed.contains(&txid) {
+            return Err(RegistryError::Replay(txid));
+        }
+        if order.slot_id != SLOT04_ID {
+            return Err(RegistryError::InvalidZkBtcOrderSlot(order.slot_id));
+        }
+        if order.seller.as_str().starts_with('~')
+            || order.sale_amount == 0
+            || order.bond_amount == 0
+            || order.expiry_height <= height
+            || order.status != BtcOrderStatus::Open
+            || order.buyer.is_some()
+            || order.accepted_height.is_some()
+            || order.created_height != height
+            || order.settled_height.is_some()
+            || order.payment_nullifier.is_some()
+            || order.bond_slashed_atoms != 0
+        {
+            return Err(RegistryError::InvalidField("zk slot04 order"));
+        }
+        if self.zk_slot04_orders.contains_key(&order.order_id) {
+            return Err(RegistryError::DuplicateZkBtcOrder);
+        }
+        if self.zk_slot04_orders.len() >= MAX_SLOT04_ORDERS {
+            return Err(RegistryError::ZkRegistryFull);
+        }
+        let seq_id = self.next_btc_order_seq_id;
+        if seq_id == 0 {
+            return Err(RegistryError::IdExhausted);
+        }
+        let next_seq = seq_id.checked_add(1).ok_or(RegistryError::IdExhausted)?;
+        if self.zk_slot04_order_seq_index.contains_key(&seq_id) {
+            return Err(RegistryError::DuplicateZkBtcOrder);
+        }
+        order.seq_id = seq_id;
+        let order_id = order.order_id;
+        self.processed.insert(txid);
+        self.last_height = Some(height);
+        self.next_btc_order_seq_id = next_seq;
+        self.zk_slot04_order_seq_index.insert(seq_id, order_id);
+        self.zk_slot04_orders.insert(order_id, order);
+        Ok(seq_id)
+    }
+
+    pub(crate) fn record_zk_slot04_order_accept(
+        &mut self,
+        txid: TxId,
+        height: u64,
+        order_id: [u8; 32],
+        buyer: AccountId,
+    ) -> Result<(), RegistryError> {
+        use crate::zk_slot04::{BtcOrderStatus, SLOT04_ID};
+        if self.zk_fee.is_none() {
+            return Err(RegistryError::ZkVerifyDisabled);
+        }
+        if height == 0 {
+            return Err(RegistryError::InvalidHeight);
+        }
+        if self.last_height.is_some_and(|prior| height < prior) {
+            return Err(RegistryError::HeightRegression);
+        }
+        if self.processed.contains(&txid) {
+            return Err(RegistryError::Replay(txid));
+        }
+        if buyer.as_str().starts_with('~') {
+            return Err(RegistryError::InvalidField("zk slot04 buyer"));
+        }
+        let order = self
+            .zk_slot04_orders
+            .get_mut(&order_id)
+            .ok_or(RegistryError::UnknownZkBtcOrder)?;
+        if order.slot_id != SLOT04_ID {
+            return Err(RegistryError::InvalidZkBtcOrderSlot(order.slot_id));
+        }
+        if order.status != BtcOrderStatus::Open {
+            return Err(RegistryError::InvalidZkBtcOrderState);
+        }
+        if height < order.created_height {
+            return Err(RegistryError::HeightRegression);
+        }
+        if height > order.expiry_height {
+            return Err(RegistryError::ZkBtcOrderExpired);
+        }
+        if buyer == order.seller {
+            return Err(RegistryError::Unauthorized);
+        }
+        order.status = BtcOrderStatus::Locked;
+        order.buyer = Some(buyer);
+        order.accepted_height = Some(height);
+        self.processed.insert(txid);
+        self.last_height = Some(height);
+        Ok(())
+    }
+
+    pub(crate) fn record_zk_slot04_coop_release(
+        &mut self,
+        txid: TxId,
+        height: u64,
+        order_id: [u8; 32],
+        actor: &AccountId,
+    ) -> Result<(), RegistryError> {
+        use crate::zk_slot04::{BtcOrderStatus, SLOT04_ID};
+        if self.zk_fee.is_none() {
+            return Err(RegistryError::ZkVerifyDisabled);
+        }
+        if height == 0 {
+            return Err(RegistryError::InvalidHeight);
+        }
+        if self.last_height.is_some_and(|prior| height < prior) {
+            return Err(RegistryError::HeightRegression);
+        }
+        if self.processed.contains(&txid) {
+            return Err(RegistryError::Replay(txid));
+        }
+        let order = self
+            .zk_slot04_orders
+            .get_mut(&order_id)
+            .ok_or(RegistryError::UnknownZkBtcOrder)?;
+        if order.slot_id != SLOT04_ID {
+            return Err(RegistryError::InvalidZkBtcOrderSlot(order.slot_id));
+        }
+        if actor != &order.seller {
+            return Err(RegistryError::Unauthorized);
+        }
+        if order.status != BtcOrderStatus::Locked || order.buyer.is_none() {
+            return Err(RegistryError::InvalidZkBtcOrderState);
+        }
+        let anchor = order.accepted_height.unwrap_or(order.created_height);
+        if height < anchor {
+            return Err(RegistryError::HeightRegression);
+        }
+        order.status = BtcOrderStatus::SettledCooperative;
+        order.settled_height = Some(height);
+        order.bond_slashed_atoms = 0;
+        self.processed.insert(txid);
+        self.last_height = Some(height);
+        Ok(())
+    }
+
+    pub(crate) fn record_zk_slot04_zk_clear(
+        &mut self,
+        txid: TxId,
+        height: u64,
+        order_id: [u8; 32],
+        settlement: &crate::zk_slot04::Slot04ClearSettlement,
+    ) -> Result<(), RegistryError> {
+        use crate::zk_slot04::{BtcOrderStatus, MAX_SLOT04_NULLIFIERS, SLOT04_ID};
+        if self.zk_fee.is_none() {
+            return Err(RegistryError::ZkVerifyDisabled);
+        }
+        if height == 0 {
+            return Err(RegistryError::InvalidHeight);
+        }
+        if self.last_height.is_some_and(|prior| height < prior) {
+            return Err(RegistryError::HeightRegression);
+        }
+        if self.processed.contains(&txid) {
+            return Err(RegistryError::Replay(txid));
+        }
+        if self
+            .zk_slot04_consumed_nullifiers
+            .contains(&settlement.payment_nullifier)
+        {
+            return Err(RegistryError::ZkBtcNullifierConsumed);
+        }
+        if self.zk_slot04_consumed_nullifiers.len() >= MAX_SLOT04_NULLIFIERS {
+            return Err(RegistryError::ZkRegistryFull);
+        }
+        let order = self
+            .zk_slot04_orders
+            .get_mut(&order_id)
+            .ok_or(RegistryError::UnknownZkBtcOrder)?;
+        if order.slot_id != SLOT04_ID {
+            return Err(RegistryError::InvalidZkBtcOrderSlot(order.slot_id));
+        }
+        if !order.status.is_funded() {
+            return Err(RegistryError::InvalidZkBtcOrderState);
+        }
+        if height > order.expiry_height {
+            return Err(RegistryError::ZkBtcOrderExpired);
+        }
+        let anchor = order.accepted_height.unwrap_or(order.created_height);
+        if height < anchor {
+            return Err(RegistryError::HeightRegression);
+        }
+        if settlement.buyer.as_str().starts_with('~') || settlement.buyer == order.seller {
+            return Err(RegistryError::InvalidField("zk slot04 buyer"));
+        }
+        if let Some(locked_buyer) = &order.buyer {
+            if locked_buyer != &settlement.buyer {
+                return Err(RegistryError::Unauthorized);
+            }
+        }
+        if settlement.sale_amount != order.sale_amount
+            || settlement
+                .bond_to_buyer
+                .checked_add(settlement.bond_to_seller)
+                != Some(order.bond_amount)
+        {
+            return Err(RegistryError::InvalidField("zk slot04 split"));
+        }
+        order.status = BtcOrderStatus::SettledZkProof;
+        order.buyer = Some(settlement.buyer.clone());
+        order.settled_height = Some(height);
+        order.payment_nullifier = Some(settlement.payment_nullifier);
+        order.bond_slashed_atoms = settlement.bond_to_buyer;
+        self.zk_slot04_consumed_nullifiers
+            .insert(settlement.payment_nullifier);
+        self.processed.insert(txid);
+        self.last_height = Some(height);
+        Ok(())
+    }
+
+    pub(crate) fn record_zk_slot04_cancel_or_expire(
+        &mut self,
+        txid: TxId,
+        height: u64,
+        order_id: [u8; 32],
+        actor: &AccountId,
+    ) -> Result<bool, RegistryError> {
+        use crate::zk_slot04::{BtcOrderStatus, SLOT04_ID};
+        if self.zk_fee.is_none() {
+            return Err(RegistryError::ZkVerifyDisabled);
+        }
+        if height == 0 {
+            return Err(RegistryError::InvalidHeight);
+        }
+        if self.last_height.is_some_and(|prior| height < prior) {
+            return Err(RegistryError::HeightRegression);
+        }
+        if self.processed.contains(&txid) {
+            return Err(RegistryError::Replay(txid));
+        }
+        let order = self
+            .zk_slot04_orders
+            .get_mut(&order_id)
+            .ok_or(RegistryError::UnknownZkBtcOrder)?;
+        if order.slot_id != SLOT04_ID {
+            return Err(RegistryError::InvalidZkBtcOrderSlot(order.slot_id));
+        }
+        if actor != &order.seller {
+            return Err(RegistryError::Unauthorized);
+        }
+        let is_expired = match order.status {
+            BtcOrderStatus::Open => {
+                if height < order.created_height {
+                    return Err(RegistryError::HeightRegression);
+                }
+                order.status = BtcOrderStatus::Canceled;
+                false
+            }
+            BtcOrderStatus::Locked => {
+                if height <= order.expiry_height {
+                    return Err(RegistryError::ZkBtcOrderNotExpired);
+                }
+                order.status = BtcOrderStatus::Expired;
+                true
+            }
+            _ => return Err(RegistryError::InvalidZkBtcOrderState),
+        };
+        order.settled_height = Some(height);
+        self.processed.insert(txid);
+        self.last_height = Some(height);
+        Ok(is_expired)
+    }
+
+    pub(super) fn put_slot04_orders(&self, out: &mut Vec<u8>) -> Result<(), RegistrySnapshotError> {
+        out.extend_from_slice(&self.next_btc_order_seq_id.to_be_bytes());
+        put_u32(out, self.zk_slot04_orders.len())?;
+        for o in self.zk_slot04_orders.values() {
+            out.extend_from_slice(&o.seq_id.to_be_bytes());
+            out.extend_from_slice(&o.order_id);
+            put_account(out, &o.seller)?;
+            out.extend_from_slice(&o.sale_property_id.get().to_be_bytes());
+            out.extend_from_slice(&o.sale_amount.to_be_bytes());
+            out.extend_from_slice(&o.bond_property_id.get().to_be_bytes());
+            out.extend_from_slice(&o.bond_amount.to_be_bytes());
+            out.extend_from_slice(&o.expiry_height.to_be_bytes());
+            out.push(o.slot_id);
+            out.extend_from_slice(&o.policy_hash);
+            out.push(o.status.code());
+            match &o.buyer {
+                None => out.push(0),
+                Some(b) => {
+                    out.push(1);
+                    put_account(out, b)?;
+                }
+            }
+            put_optional_height(out, o.accepted_height);
+            out.extend_from_slice(&o.created_height.to_be_bytes());
+            put_optional_height(out, o.settled_height);
+            match o.payment_nullifier {
+                None => out.push(0),
+                Some(n) => {
+                    out.push(1);
+                    out.extend_from_slice(&n);
+                }
+            }
+            out.extend_from_slice(&o.bond_slashed_atoms.to_be_bytes());
+        }
+        put_u32(out, self.zk_slot04_consumed_nullifiers.len())?;
+        for n in &self.zk_slot04_consumed_nullifiers {
+            out.extend_from_slice(n);
+        }
+        Ok(())
+    }
+
+    pub(super) fn read_slot04_orders(
+        &mut self,
+        r: &mut Cursor<'_>,
+    ) -> Result<(), RegistrySnapshotError> {
+        use crate::zk_slot04::{
+            BtcOrderStatus, ZkSlot04BtcOrder, MAX_SLOT04_NULLIFIERS, MAX_SLOT04_ORDERS, SLOT04_ID,
+        };
+        let next_btc_order_seq_id = r.u32().map_err(|_| err("zk slot04 next seq id"))?;
+        if next_btc_order_seq_id == 0 {
+            return Err(err("zero next btc order seq id"));
+        }
+        let count = read_count(r)?;
+        if count > MAX_SLOT04_ORDERS {
+            return Err(err("zk slot04 order count"));
+        }
+        let mut last_id: Option<[u8; 32]> = None;
+        for _ in 0..count {
+            let seq_id = r.u32().map_err(|_| err("zk slot04 seq id"))?;
+            if seq_id == 0 || seq_id >= next_btc_order_seq_id {
+                return Err(err("invalid zk slot04 seq id"));
+            }
+            let order_id = r.fixed::<32>().map_err(|_| err("zk slot04 order id"))?;
+            if last_id.is_some_and(|prior| prior >= order_id) {
+                return Err(err("noncanonical zk slot04 orders"));
+            }
+            let seller = read_account(r)?;
+            if seller.as_str().starts_with('~') {
+                return Err(err("reserved zk slot04 seller"));
+            }
+            let sale_property_id =
+                PropertyId::try_from(r.u32().map_err(|_| err("zk slot04 sale prop"))?)
+                    .map_err(|_| err("zk slot04 sale prop"))?;
+            let sale_amount = r.u64().map_err(|_| err("zk slot04 sale amount"))?;
+            let bond_property_id =
+                PropertyId::try_from(r.u32().map_err(|_| err("zk slot04 bond prop"))?)
+                    .map_err(|_| err("zk slot04 bond prop"))?;
+            let bond_amount = r.u64().map_err(|_| err("zk slot04 bond amount"))?;
+            let expiry_height = r.u64().map_err(|_| err("zk slot04 expiry height"))?;
+            let slot_id = r.u8().map_err(|_| err("zk slot04 slot id"))?;
+            if slot_id != SLOT04_ID || sale_amount == 0 || bond_amount == 0 {
+                return Err(err("invalid zk slot04 order params"));
+            }
+            let policy_hash = r.fixed::<32>().map_err(|_| err("zk slot04 policy hash"))?;
+            let status = BtcOrderStatus::from_code(r.u8().map_err(|_| err("zk slot04 status"))?)
+                .ok_or_else(|| err("invalid zk slot04 status"))?;
+            let buyer = if read_flag(r)? {
+                let b = read_account(r)?;
+                if b.as_str().starts_with('~') || b == seller {
+                    return Err(err("invalid zk slot04 buyer"));
+                }
+                Some(b)
+            } else {
+                None
+            };
+            let accepted_height = read_optional_height(r)?;
+            let created_height = r.u64().map_err(|_| err("zk slot04 created height"))?;
+            let settled_height = read_optional_height(r)?;
+            let payment_nullifier = if read_flag(r)? {
+                Some(r.fixed::<32>().map_err(|_| err("zk slot04 nullifier"))?)
+            } else {
+                None
+            };
+            let bond_slashed_atoms = r.u64().map_err(|_| err("zk slot04 bond slashed"))?;
+
+            if created_height == 0
+                || expiry_height <= created_height
+                || bond_slashed_atoms > bond_amount
+            {
+                return Err(err("invalid zk slot04 order bounds"));
+            }
+            let valid_state = match status {
+                BtcOrderStatus::Open => {
+                    buyer.is_none()
+                        && accepted_height.is_none()
+                        && settled_height.is_none()
+                        && payment_nullifier.is_none()
+                        && bond_slashed_atoms == 0
+                }
+                BtcOrderStatus::Locked => {
+                    buyer.is_some()
+                        && accepted_height
+                            .is_some_and(|h| h >= created_height && h <= expiry_height)
+                        && settled_height.is_none()
+                        && payment_nullifier.is_none()
+                        && bond_slashed_atoms == 0
+                }
+                BtcOrderStatus::SettledCooperative => {
+                    buyer.is_some()
+                        && accepted_height.is_some_and(|h| h >= created_height)
+                        && settled_height
+                            .is_some_and(|s| s >= accepted_height.unwrap_or(created_height))
+                        && payment_nullifier.is_none()
+                        && bond_slashed_atoms == 0
+                }
+                BtcOrderStatus::SettledZkProof => {
+                    buyer.is_some()
+                        && accepted_height.is_none_or(|h| h >= created_height && h <= expiry_height)
+                        && settled_height.is_some_and(|s| {
+                            s >= accepted_height.unwrap_or(created_height) && s <= expiry_height
+                        })
+                        && payment_nullifier.is_some()
+                }
+                BtcOrderStatus::Canceled => {
+                    buyer.is_none()
+                        && accepted_height.is_none()
+                        && settled_height.is_some_and(|s| s >= created_height)
+                        && payment_nullifier.is_none()
+                        && bond_slashed_atoms == 0
+                }
+                BtcOrderStatus::Expired => {
+                    buyer.is_some()
+                        && accepted_height.is_some_and(|h| h >= created_height)
+                        && settled_height.is_some_and(|s| s > expiry_height)
+                        && payment_nullifier.is_none()
+                        && bond_slashed_atoms == 0
+                }
+            };
+            if !valid_state {
+                return Err(err("invalid zk slot04 order history"));
+            }
+            if self
+                .zk_slot04_order_seq_index
+                .insert(seq_id, order_id)
+                .is_some()
+            {
+                return Err(err("duplicate zk slot04 seq id"));
+            }
+            self.zk_slot04_orders.insert(
+                order_id,
+                ZkSlot04BtcOrder {
+                    seq_id,
+                    order_id,
+                    seller,
+                    sale_property_id,
+                    sale_amount,
+                    bond_property_id,
+                    bond_amount,
+                    expiry_height,
+                    slot_id,
+                    policy_hash,
+                    status,
+                    buyer,
+                    accepted_height,
+                    created_height,
+                    settled_height,
+                    payment_nullifier,
+                    bond_slashed_atoms,
+                },
+            );
+            last_id = Some(order_id);
+        }
+        let null_count = read_count(r)?;
+        if null_count > MAX_SLOT04_NULLIFIERS {
+            return Err(err("zk slot04 nullifier count"));
+        }
+        for _ in 0..null_count {
+            let n = r.fixed::<32>().map_err(|_| err("zk slot04 nullifier"))?;
+            if self
+                .zk_slot04_consumed_nullifiers
+                .last()
+                .is_some_and(|prior| prior >= &n)
+            {
+                return Err(err("noncanonical zk slot04 nullifiers"));
+            }
+            self.zk_slot04_consumed_nullifiers.insert(n);
+        }
+        if count == 0 && next_btc_order_seq_id == 1 && null_count == 0 {
+            return Err(err("empty zk slot04 section"));
+        }
+        self.next_btc_order_seq_id = next_btc_order_seq_id;
+        if !self.zk_slot04_index_consistent() {
+            return Err(err("inconsistent zk slot04 index"));
+        }
         Ok(())
     }
 }

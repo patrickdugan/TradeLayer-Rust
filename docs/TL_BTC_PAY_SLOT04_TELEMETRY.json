@@ -1,0 +1,47 @@
+{
+  "schema": "tl-btc-pay-slot04-telemetry-v1",
+  "policy_version": "tl-btc-pay-v1",
+  "slot_id": 4,
+  "bitcoin_core_regtest": "/Satoshi:31.1.0/",
+  "whir_hash_primitive": "Keccak",
+  "whir_decoding_regime": "Johnson",
+  "whir_security_bits": 128,
+  "whir_mode": "Standard",
+  "whir_pow_bits": 20,
+  "verifier_binary_sha256": "167293b3394c533bba6ed2309b890020ac1b529ff74c9f48bef02329c55e3b00",
+  "r1cs_hash": "d958122c2ad5ab1653e9508d2fb8812c2d4103b8e195317e473789ba2da9b5e0",
+  "circuit_vk_hash": "a5eeb2fcb3be7e11e22d1277194628e726f7ef1ccd4a4523d5634dc9d32bb995",
+  "r1cs_constraints_used": 256373,
+  "r1cs_witness_used": 254337,
+  "r1cs_witness_padded": 262144,
+  "proved_tx_sha_blocks": 2,
+  "proved_merkle_depth": 1,
+  "proof_bytes": 102385,
+  "prover_ms": 747.1,
+  "verifier_ms": 266.9,
+  "op_return_bytes": {
+    "btc_pay_create_0x2b": 68,
+    "btc_pay_accept_0x2c": 7,
+    "btc_pay_coop_release_0x2d": 7,
+    "btc_pay_zk_clear_0x2e_compact": 71,
+    "btc_pay_cancel_or_expire_0x2f": 7,
+    "pure_btc_payment_tx_op_return_outputs": 0
+  },
+  "zk_clear_tx_vbytes": 192,
+  "cooperative_path": {
+    "sale_released_to_buyer": 5000,
+    "bond_returned_to_seller": 1000,
+    "bond_slashed_atoms": 0,
+    "zk_proving_cost_ms": 0.0
+  },
+  "unilateral_zk_path": {
+    "sale_released_to_buyer": 10000,
+    "bond_slashed_to_buyer": 2000,
+    "bond_returned_to_seller": 0,
+    "consumed_nullifiers": 1
+  },
+  "adversarial_controls_passed": 6,
+  "multinode_replay_and_rollback_verified": true,
+  "final_main_hash": "b581f4fbf6bf81fba112cf6ebf79e113ddc4434363e6aa5c30db2828e30dcafb",
+  "final_chain_head_commitment": "6cc6635b581039a4bce22429d4808122f1f90de806465ba9369bdcca9f00e96f"
+}

@@ -523,8 +523,13 @@ impl ZkActivatePayload {
 /// - `0x26`: `ZkVerifyV1` type-36 activation
 /// - `0x27` (`39`): `ZK_VAULT_CREATE` (Slot 0x01 Keccak-WHIR vault lock, 48 bytes)
 /// - `0x28` (`40`): `ZK_SETTLE` (Slot 0x01 Keccak-WHIR batch settlement, 79 bytes compact / 107 bytes full)
-/// - `0x29` (`41`): `SERVE_ESCROW_CREATE` (Slot 0x02 FlashProve metered serving escrow, 48 bytes)
-/// - `0x2a` (`42`): `SERVE_SETTLE` (Slot 0x02 FlashProve metered batch settlement, 47 bytes compact / 75 bytes full)
+/// - `0x29` (`41`): `SERVE_ESCROW_CREATE` (Slot 0x02/0x03 metered serving escrow, 48 bytes)
+/// - `0x2a` (`42`): `SERVE_SETTLE` (Slot 0x02/0x03 metered batch settlement, 47 bytes compact / 75 bytes full)
+/// - `0x2b` (`43`): `BTC_PAY_CREATE` (Slot 0x04 bonded pure-BTC order create, 68 bytes)
+/// - `0x2c` (`44`): `BTC_PAY_ACCEPT` (Slot 0x04 buyer lock, 7 bytes compact / 35 bytes full)
+/// - `0x2d` (`45`): `BTC_PAY_COOP_RELEASE` (Slot 0x04 cooperative release returning 100% bond, 7/35 bytes)
+/// - `0x2e` (`46`): `BTC_PAY_ZK_CLEAR` (Slot 0x04 unilateral pure-BTC ZK clear + bond slash, 71/99 bytes)
+/// - `0x2f` (`47`): `BTC_PAY_CANCEL_OR_EXPIRE` (Slot 0x04 seller cancel/expire refund, 7/35 bytes)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ZkNodeFrame {
     Verify(ZkVerifyPayload),
@@ -534,6 +539,11 @@ pub enum ZkNodeFrame {
     Settle(crate::zk_slot01::ZkSettlePayload),
     ServeEscrowCreate(crate::zk_slot02::ServeEscrowCreatePayload),
     ServeSettle(crate::zk_slot02::ServeSettlePayload),
+    BtcPayCreate(crate::zk_slot04::BtcPayCreatePayload),
+    BtcPayAccept(crate::zk_slot04::BtcPayAcceptPayload),
+    BtcPayCoopRelease(crate::zk_slot04::BtcPayCoopReleasePayload),
+    BtcPayZkClear(crate::zk_slot04::BtcPayZkClearPayload),
+    BtcPayCancelOrExpire(crate::zk_slot04::BtcPayCancelOrExpirePayload),
 }
 
 impl ZkNodeFrame {
@@ -550,6 +560,11 @@ impl ZkNodeFrame {
                     | crate::zk_slot01::ZK_SETTLE_FRAME_BYTE
                     | crate::zk_slot02::SERVE_ESCROW_CREATE_FRAME_BYTE
                     | crate::zk_slot02::SERVE_SETTLE_FRAME_BYTE
+                    | crate::zk_slot04::BTC_PAY_CREATE_FRAME_BYTE
+                    | crate::zk_slot04::BTC_PAY_ACCEPT_FRAME_BYTE
+                    | crate::zk_slot04::BTC_PAY_COOP_RELEASE_FRAME_BYTE
+                    | crate::zk_slot04::BTC_PAY_ZK_CLEAR_FRAME_BYTE
+                    | crate::zk_slot04::BTC_PAY_CANCEL_OR_EXPIRE_FRAME_BYTE
             )
     }
 
@@ -574,6 +589,23 @@ impl ZkNodeFrame {
             crate::zk_slot02::SERVE_SETTLE_FRAME_BYTE => {
                 crate::zk_slot02::ServeSettlePayload::decode_frame(raw).map(Self::ServeSettle)
             }
+            crate::zk_slot04::BTC_PAY_CREATE_FRAME_BYTE => {
+                crate::zk_slot04::BtcPayCreatePayload::decode_frame(raw).map(Self::BtcPayCreate)
+            }
+            crate::zk_slot04::BTC_PAY_ACCEPT_FRAME_BYTE => {
+                crate::zk_slot04::BtcPayAcceptPayload::decode_frame(raw).map(Self::BtcPayAccept)
+            }
+            crate::zk_slot04::BTC_PAY_COOP_RELEASE_FRAME_BYTE => {
+                crate::zk_slot04::BtcPayCoopReleasePayload::decode_frame(raw)
+                    .map(Self::BtcPayCoopRelease)
+            }
+            crate::zk_slot04::BTC_PAY_ZK_CLEAR_FRAME_BYTE => {
+                crate::zk_slot04::BtcPayZkClearPayload::decode_frame(raw).map(Self::BtcPayZkClear)
+            }
+            crate::zk_slot04::BTC_PAY_CANCEL_OR_EXPIRE_FRAME_BYTE => {
+                crate::zk_slot04::BtcPayCancelOrExpirePayload::decode_frame(raw)
+                    .map(Self::BtcPayCancelOrExpire)
+            }
             _ => Err(ZkWireError::NotZkFrame),
         }
     }
@@ -587,6 +619,11 @@ impl ZkNodeFrame {
             Self::Settle(p) => p.encode_frame(),
             Self::ServeEscrowCreate(p) => p.encode_frame(),
             Self::ServeSettle(p) => p.encode_frame(),
+            Self::BtcPayCreate(p) => p.encode_frame(),
+            Self::BtcPayAccept(p) => p.encode_frame(),
+            Self::BtcPayCoopRelease(p) => p.encode_frame(),
+            Self::BtcPayZkClear(p) => p.encode_frame(),
+            Self::BtcPayCancelOrExpire(p) => p.encode_frame(),
         }
     }
 }
@@ -719,6 +756,15 @@ pub trait ZkVerifier {
     ) -> Result<crate::zk_slot02::Slot02Settlement, crate::zk_slot02::Slot02Reject> {
         Err(crate::zk_slot02::Slot02Reject::VerifierUnavailable)
     }
+
+    /// Verifies a TradeLayer Slot 0x04 (`tl-btc-pay-v1`) bonded pure-BTC payment ZK proof
+    /// (`BTC_PAY_ZK_CLEAR`, type 46) against a canonical Bitcoin block hash anchor.
+    fn verify_slot04(
+        &self,
+        _request: &crate::zk_slot04::Slot04VerifyRequest,
+    ) -> Result<crate::zk_slot04::Slot04ClearSettlement, crate::zk_slot04::Slot04Reject> {
+        Err(crate::zk_slot04::Slot04Reject::VerifierUnavailable)
+    }
 }
 
 /// Deterministic test verifier: accepts exactly [`MOCK_PROOF_MAGIC`] under Nova with a nonempty
@@ -780,6 +826,7 @@ pub struct RecordedZkVerifier {
     verdict: RecordedVerdict,
     slot01: RecordedSlot01Verdict,
     slot02: RecordedSlot02Verdict,
+    slot04: RecordedSlot04Verdict,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RecordedVerdict {
@@ -800,6 +847,12 @@ enum RecordedSlot01Verdict {
 enum RecordedSlot02Verdict {
     Settled(String),
     Reject(crate::zk_slot02::Slot02Reject),
+    NotReached,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RecordedSlot04Verdict {
+    Cleared(String),
+    Reject(crate::zk_slot04::Slot04Reject),
     NotReached,
 }
 impl RecordedZkVerifier {
@@ -839,10 +892,21 @@ impl RecordedZkVerifier {
         } else {
             RecordedSlot02Verdict::NotReached
         };
+        let slot04 = if reason.starts_with(crate::zk_slot04::ZK_SLOT04_CLEARED_PREFIX) {
+            RecordedSlot04Verdict::Cleared(reason.to_owned())
+        } else if let Some(tag) = reason.strip_prefix(crate::zk_slot04::ZK_SLOT04_REJECTED_PREFIX) {
+            crate::zk_slot04::Slot04Reject::from_tag(tag).map_or(
+                RecordedSlot04Verdict::NotReached,
+                RecordedSlot04Verdict::Reject,
+            )
+        } else {
+            RecordedSlot04Verdict::NotReached
+        };
         Self {
             verdict,
             slot01,
             slot02,
+            slot04,
         }
     }
 }
@@ -919,6 +983,52 @@ impl ZkVerifier for RecordedZkVerifier {
         request: &crate::zk_slot02::Slot02VerifyRequest,
     ) -> Result<crate::zk_slot02::Slot02Settlement, crate::zk_slot02::Slot02Reject> {
         self.verify_slot02(request)
+    }
+
+    fn verify_slot04(
+        &self,
+        request: &crate::zk_slot04::Slot04VerifyRequest,
+    ) -> Result<crate::zk_slot04::Slot04ClearSettlement, crate::zk_slot04::Slot04Reject> {
+        use crate::zk_slot04::{decode_slot04_cleared_reason, Slot04Reject};
+        match &self.slot04 {
+            RecordedSlot04Verdict::Cleared(reason) => {
+                let s =
+                    decode_slot04_cleared_reason(reason).ok_or(Slot04Reject::MalformedManifest)?;
+                if request.current_height > request.expiry_height {
+                    return Err(Slot04Reject::OrderExpired);
+                }
+                if s.sale_amount != request.sale_amount
+                    || s.bond_to_buyer.checked_add(s.bond_to_seller) != Some(request.bond_amount)
+                {
+                    return Err(Slot04Reject::VerifierOutputMismatch);
+                }
+                if s.payment_nullifier != request.payment_nullifier {
+                    return Err(Slot04Reject::NullifierMismatch);
+                }
+                if request
+                    .consumed_nullifiers
+                    .contains(&request.payment_nullifier)
+                {
+                    return Err(Slot04Reject::NullifierAlreadyConsumed);
+                }
+                if s.buyer == request.seller {
+                    return Err(Slot04Reject::InvalidBuyerAddress);
+                }
+                if let Some(locked) = &request.locked_buyer {
+                    if &s.buyer != locked {
+                        return Err(Slot04Reject::InvalidBuyerAddress);
+                    }
+                }
+                if s.block_height < request.created_height
+                    || s.block_height > request.current_height
+                {
+                    return Err(Slot04Reject::PaymentBeforeOrderCreation);
+                }
+                Ok(s)
+            }
+            RecordedSlot04Verdict::Reject(reject) => Err(*reject),
+            RecordedSlot04Verdict::NotReached => Err(Slot04Reject::VerifierUnavailable),
+        }
     }
 }
 
