@@ -159,6 +159,7 @@ pub mod zk_slot01; // Native Slot 0x01 Keccak-WHIR settlement vaults (types 39/4
 pub mod zk_slot02; // Native Slot 0x02 FlashProve metered model serving escrows (types 41/42: SERVE_ESCROW_CREATE & SERVE_SETTLE).
 pub mod zk_slot03; // Native Slot 0x03 WHIR-backed proof-of-inference metered serving policy & verifier (reuses types 41/42 with slot_id=3).
 pub mod zk_slot04; // Native Slot 0x04 bonded pure-BTC payment clearing with Spartan-over-WHIR proofs (types 43-47: 0x2b..=0x2f).
+pub mod zk_slot05; // Native Slot 0x05 CompactRSI DAG + ND local-maxima/Pareto ZK research challenges (types 48-51: 0x30..=0x33).
 pub mod zk_verify; // In-protocol ZK verification phase 1 (ZkVerifyV1): type 36, program registry, receipts.
 
 /// Highest transaction type dispatched by the historical JavaScript

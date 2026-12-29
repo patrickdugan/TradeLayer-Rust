@@ -10,6 +10,7 @@ use crate::ledger::{AccountId, TxId};
 use crate::zk_slot01::ZkSlot01Vault;
 use crate::zk_slot02::ZkSlot02Escrow;
 use crate::zk_slot04::ZkSlot04BtcOrder;
+use crate::zk_slot05::{ZkSlot05RsiChallenge, ZkSlot05WorkerClaim};
 use crate::zk_verify::{
     StatementReceipt, ZkEffect, ZkFeePolicy, ZkProgram, ZkProgramExt, ZkSystem, ZK_TX_TYPE,
 };
@@ -207,6 +208,14 @@ pub enum RegistryError {
     ZkBtcOrderNotExpired,
     ZkBtcOrderExpired,
     ZkBtcNullifierConsumed,
+    DuplicateZkRsiChallenge,
+    UnknownZkRsiChallenge,
+    InvalidZkRsiChallengeSlot(u8),
+    InvalidZkRsiChallengeState,
+    ZkRsiChallengeExpired,
+    ZkRsiChallengeActiveClaims,
+    DuplicateZkRsiClaim,
+    ZkRsiNullifierConsumed,
 }
 
 impl core::fmt::Display for RegistryError {
@@ -257,6 +266,15 @@ pub struct Registry {
     next_btc_order_seq_id: u32,
     /// Globally consumed Bitcoin payment nullifiers (`SHA256("TL_BTC_PAY_NULL_V1\0" || txid || vout)`).
     zk_slot04_consumed_nullifiers: BTreeSet<[u8; 32]>,
+    /// Native Slot 0x05 CompactRSI verifiable research challenges (types 48-51: `0x30..=0x33`).
+    /// Empty with `next_rsi_challenge_seq_id == 1` preserves byte-identical v1..v7 snapshots.
+    zk_slot05_challenges: BTreeMap<[u8; 32], ZkSlot05RsiChallenge>,
+    zk_slot05_challenge_seq_index: BTreeMap<u32, [u8; 32]>,
+    next_rsi_challenge_seq_id: u32,
+    /// Active bonded worker claims keyed by `(challenge_id, worker)`.
+    zk_slot05_claims: BTreeMap<([u8; 32], AccountId), ZkSlot05WorkerClaim>,
+    /// Globally consumed CompactRSI peak nullifiers (`SHA256("TL_RSI_NULL_V1\0" || challenge_id || coords_8B)`).
+    zk_slot05_consumed_nullifiers: BTreeSet<[u8; 32]>,
     next_whitelist_id: u32,
     next_oracle_id: u32,
     processed: BTreeSet<TxId>,
@@ -288,6 +306,11 @@ impl Registry {
             zk_slot04_order_seq_index: BTreeMap::new(),
             next_btc_order_seq_id: 1,
             zk_slot04_consumed_nullifiers: BTreeSet::new(),
+            zk_slot05_challenges: BTreeMap::new(),
+            zk_slot05_challenge_seq_index: BTreeMap::new(),
+            next_rsi_challenge_seq_id: 1,
+            zk_slot05_claims: BTreeMap::new(),
+            zk_slot05_consumed_nullifiers: BTreeSet::new(),
             next_whitelist_id: 1,
             next_oracle_id: 1,
             processed: BTreeSet::new(),

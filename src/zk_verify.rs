@@ -530,6 +530,10 @@ impl ZkActivatePayload {
 /// - `0x2d` (`45`): `BTC_PAY_COOP_RELEASE` (Slot 0x04 cooperative release returning 100% bond, 7/35 bytes)
 /// - `0x2e` (`46`): `BTC_PAY_ZK_CLEAR` (Slot 0x04 unilateral pure-BTC ZK clear + bond slash, 71/99 bytes)
 /// - `0x2f` (`47`): `BTC_PAY_CANCEL_OR_EXPIRE` (Slot 0x04 seller cancel/expire refund, 7/35 bytes)
+/// - `0x30` (`48`): `RSI_CHALLENGE_CREATE` (Slot 0x05 CompactRSI research bounty lock, 71 bytes)
+/// - `0x31` (`49`): `RSI_JOB_CLAIM` (Slot 0x05 bonded researcher claim commit, 39/67 bytes)
+/// - `0x32` (`50`): `RSI_JOB_SETTLE` (Slot 0x05 ZK-verified research payout, 71/99 bytes)
+/// - `0x33` (`51`): `RSI_CHALLENGE_CLOSE` (Slot 0x05 expired bond sweep & sponsor refund, 7/35 bytes)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ZkNodeFrame {
     Verify(ZkVerifyPayload),
@@ -544,6 +548,10 @@ pub enum ZkNodeFrame {
     BtcPayCoopRelease(crate::zk_slot04::BtcPayCoopReleasePayload),
     BtcPayZkClear(crate::zk_slot04::BtcPayZkClearPayload),
     BtcPayCancelOrExpire(crate::zk_slot04::BtcPayCancelOrExpirePayload),
+    RsiChallengeCreate(crate::zk_slot05::RsiChallengeCreatePayload),
+    RsiJobClaim(crate::zk_slot05::RsiJobClaimPayload),
+    RsiJobSettle(crate::zk_slot05::RsiJobSettlePayload),
+    RsiChallengeClose(crate::zk_slot05::RsiChallengeClosePayload),
 }
 
 impl ZkNodeFrame {
@@ -565,6 +573,10 @@ impl ZkNodeFrame {
                     | crate::zk_slot04::BTC_PAY_COOP_RELEASE_FRAME_BYTE
                     | crate::zk_slot04::BTC_PAY_ZK_CLEAR_FRAME_BYTE
                     | crate::zk_slot04::BTC_PAY_CANCEL_OR_EXPIRE_FRAME_BYTE
+                    | crate::zk_slot05::RSI_CHALLENGE_CREATE_FRAME_BYTE
+                    | crate::zk_slot05::RSI_JOB_CLAIM_FRAME_BYTE
+                    | crate::zk_slot05::RSI_JOB_SETTLE_FRAME_BYTE
+                    | crate::zk_slot05::RSI_CHALLENGE_CLOSE_FRAME_BYTE
             )
     }
 
@@ -606,6 +618,20 @@ impl ZkNodeFrame {
                 crate::zk_slot04::BtcPayCancelOrExpirePayload::decode_frame(raw)
                     .map(Self::BtcPayCancelOrExpire)
             }
+            crate::zk_slot05::RSI_CHALLENGE_CREATE_FRAME_BYTE => {
+                crate::zk_slot05::RsiChallengeCreatePayload::decode_frame(raw)
+                    .map(Self::RsiChallengeCreate)
+            }
+            crate::zk_slot05::RSI_JOB_CLAIM_FRAME_BYTE => {
+                crate::zk_slot05::RsiJobClaimPayload::decode_frame(raw).map(Self::RsiJobClaim)
+            }
+            crate::zk_slot05::RSI_JOB_SETTLE_FRAME_BYTE => {
+                crate::zk_slot05::RsiJobSettlePayload::decode_frame(raw).map(Self::RsiJobSettle)
+            }
+            crate::zk_slot05::RSI_CHALLENGE_CLOSE_FRAME_BYTE => {
+                crate::zk_slot05::RsiChallengeClosePayload::decode_frame(raw)
+                    .map(Self::RsiChallengeClose)
+            }
             _ => Err(ZkWireError::NotZkFrame),
         }
     }
@@ -624,6 +650,10 @@ impl ZkNodeFrame {
             Self::BtcPayCoopRelease(p) => p.encode_frame(),
             Self::BtcPayZkClear(p) => p.encode_frame(),
             Self::BtcPayCancelOrExpire(p) => p.encode_frame(),
+            Self::RsiChallengeCreate(p) => p.encode_frame(),
+            Self::RsiJobClaim(p) => p.encode_frame(),
+            Self::RsiJobSettle(p) => p.encode_frame(),
+            Self::RsiChallengeClose(p) => p.encode_frame(),
         }
     }
 }
@@ -765,6 +795,15 @@ pub trait ZkVerifier {
     ) -> Result<crate::zk_slot04::Slot04ClearSettlement, crate::zk_slot04::Slot04Reject> {
         Err(crate::zk_slot04::Slot04Reject::VerifierUnavailable)
     }
+
+    /// Verifies a TradeLayer Slot 0x05 (`tl-rsi-challenge-v1`) CompactRSI DAG + ND local-maxima
+    /// & Pareto benchmark ZK proof (`RSI_JOB_SETTLE`, type 50).
+    fn verify_slot05_rsi_challenge(
+        &self,
+        _request: &crate::zk_slot05::Slot05VerifyRequest,
+    ) -> Result<crate::zk_slot05::Slot05JobSettlement, crate::zk_slot05::Slot05Reject> {
+        Err(crate::zk_slot05::Slot05Reject::VerifierUnavailable)
+    }
 }
 
 /// Deterministic test verifier: accepts exactly [`MOCK_PROOF_MAGIC`] under Nova with a nonempty
@@ -827,6 +866,7 @@ pub struct RecordedZkVerifier {
     slot01: RecordedSlot01Verdict,
     slot02: RecordedSlot02Verdict,
     slot04: RecordedSlot04Verdict,
+    slot05: RecordedSlot05Verdict,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RecordedVerdict {
@@ -853,6 +893,12 @@ enum RecordedSlot02Verdict {
 enum RecordedSlot04Verdict {
     Cleared(String),
     Reject(crate::zk_slot04::Slot04Reject),
+    NotReached,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RecordedSlot05Verdict {
+    Settled(String),
+    Reject(crate::zk_slot05::Slot05Reject),
     NotReached,
 }
 impl RecordedZkVerifier {
@@ -902,11 +948,22 @@ impl RecordedZkVerifier {
         } else {
             RecordedSlot04Verdict::NotReached
         };
+        let slot05 = if reason.starts_with(crate::zk_slot05::ZK_SLOT05_SETTLED_PREFIX) {
+            RecordedSlot05Verdict::Settled(reason.to_owned())
+        } else if let Some(tag) = reason.strip_prefix(crate::zk_slot05::ZK_SLOT05_REJECTED_PREFIX) {
+            crate::zk_slot05::Slot05Reject::from_tag(tag).map_or(
+                RecordedSlot05Verdict::NotReached,
+                RecordedSlot05Verdict::Reject,
+            )
+        } else {
+            RecordedSlot05Verdict::NotReached
+        };
         Self {
             verdict,
             slot01,
             slot02,
             slot04,
+            slot05,
         }
     }
 }
@@ -1028,6 +1085,40 @@ impl ZkVerifier for RecordedZkVerifier {
             }
             RecordedSlot04Verdict::Reject(reject) => Err(*reject),
             RecordedSlot04Verdict::NotReached => Err(Slot04Reject::VerifierUnavailable),
+        }
+    }
+
+    fn verify_slot05_rsi_challenge(
+        &self,
+        request: &crate::zk_slot05::Slot05VerifyRequest,
+    ) -> Result<crate::zk_slot05::Slot05JobSettlement, crate::zk_slot05::Slot05Reject> {
+        use crate::zk_slot05::{decode_slot05_settled_reason, Slot05Reject};
+        match &self.slot05 {
+            RecordedSlot05Verdict::Settled(reason) => {
+                let s = decode_slot05_settled_reason(reason)
+                    .ok_or(Slot05Reject::MalformedManifest)?;
+                if request.current_height > request.expiry_height {
+                    return Err(Slot05Reject::ChallengeExpired);
+                }
+                if s.payout_atoms == 0 || s.payout_atoms > request.bounty_remaining {
+                    return Err(Slot05Reject::InsufficientBounty);
+                }
+                if s.benchmark_dim != request.benchmark_dim {
+                    return Err(Slot05Reject::DimMismatch);
+                }
+                if s.job_nullifier != request.job_nullifier {
+                    return Err(Slot05Reject::NullifierMismatch);
+                }
+                if request.consumed_nullifiers.contains(&request.job_nullifier) {
+                    return Err(Slot05Reject::NullifierAlreadyConsumed);
+                }
+                if s.worker == request.sponsor {
+                    return Err(Slot05Reject::InvalidWorkerAddress);
+                }
+                Ok(s)
+            }
+            RecordedSlot05Verdict::Reject(reject) => Err(*reject),
+            RecordedSlot05Verdict::NotReached => Err(Slot05Reject::VerifierUnavailable),
         }
     }
 }

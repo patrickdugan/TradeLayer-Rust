@@ -429,6 +429,12 @@ impl Registry {
                         h >= o.accepted_height.unwrap_or(o.created_height) && h <= latest
                     })
             })
+            && self.zk_slot05_challenges.values().all(|c| {
+                c.created_height <= latest
+                    && c.closed_height
+                        .is_none_or(|h| h >= c.created_height && h <= latest)
+            })
+            && self.zk_slot05_claims.values().all(|cl| cl.claimed_height <= latest)
     }
 
     // -----------------------------------------------------------------------
@@ -1631,6 +1637,616 @@ impl Registry {
         self.next_btc_order_seq_id = next_btc_order_seq_id;
         if !self.zk_slot04_index_consistent() {
             return Err(err("inconsistent zk slot04 index"));
+        }
+        Ok(())
+    }
+
+    // -----------------------------------------------------------------------
+    // Native Slot 0x05 CompactRSI Research Challenges (Types 48-51: 0x30..=0x33)
+    // -----------------------------------------------------------------------
+
+    pub fn zk_slot05_challenge(
+        &self,
+        challenge_id: &[u8; 32],
+    ) -> Option<&crate::zk_slot05::ZkSlot05RsiChallenge> {
+        self.zk_slot05_challenges.get(challenge_id)
+    }
+
+    pub fn zk_slot05_challenge_by_seq_id(
+        &self,
+        seq_id: u32,
+    ) -> Option<&crate::zk_slot05::ZkSlot05RsiChallenge> {
+        if seq_id == 0 {
+            return None;
+        }
+        let id = self.zk_slot05_challenge_seq_index.get(&seq_id)?;
+        self.zk_slot05_challenges.get(id)
+    }
+
+    pub fn next_rsi_challenge_seq_id(&self) -> u32 {
+        self.next_rsi_challenge_seq_id
+    }
+
+    pub fn zk_slot05_challenges(
+        &self,
+    ) -> &BTreeMap<[u8; 32], crate::zk_slot05::ZkSlot05RsiChallenge> {
+        &self.zk_slot05_challenges
+    }
+
+    pub fn zk_slot05_claims(
+        &self,
+    ) -> &BTreeMap<([u8; 32], AccountId), crate::zk_slot05::ZkSlot05WorkerClaim> {
+        &self.zk_slot05_claims
+    }
+
+    pub fn zk_slot05_claim(
+        &self,
+        challenge_id: &[u8; 32],
+        worker: &AccountId,
+    ) -> Option<&crate::zk_slot05::ZkSlot05WorkerClaim> {
+        self.zk_slot05_claims
+            .get(&(*challenge_id, worker.clone()))
+    }
+
+    pub fn zk_slot05_consumed_nullifiers(&self) -> &BTreeSet<[u8; 32]> {
+        &self.zk_slot05_consumed_nullifiers
+    }
+
+    pub fn zk_slot05_nullifier_consumed(&self, nullifier: &[u8; 32]) -> bool {
+        self.zk_slot05_consumed_nullifiers.contains(nullifier)
+    }
+
+    pub fn resolve_zk_slot05_challenge(
+        &self,
+        reference: &crate::zk_slot05::ChallengeIdRef,
+    ) -> Option<&crate::zk_slot05::ZkSlot05RsiChallenge> {
+        use crate::zk_slot05::ChallengeIdRef;
+        match reference {
+            ChallengeIdRef::SeqId(seq_id) => self.zk_slot05_challenge_by_seq_id(*seq_id),
+            ChallengeIdRef::Full(id) => self.zk_slot05_challenges.get(id),
+        }
+    }
+
+    pub(crate) fn zk_slot05_index_consistent(&self) -> bool {
+        if self.next_rsi_challenge_seq_id == 0
+            || self.zk_slot05_challenge_seq_index.len() != self.zk_slot05_challenges.len()
+        {
+            return false;
+        }
+        let max_seq = self
+            .zk_slot05_challenge_seq_index
+            .keys()
+            .next_back()
+            .copied()
+            .unwrap_or(0);
+        if self.next_rsi_challenge_seq_id <= max_seq {
+            return false;
+        }
+        let mut total_completed: usize = 0;
+        for (cid, ch) in &self.zk_slot05_challenges {
+            if ch.seq_id == 0
+                || ch.seq_id >= self.next_rsi_challenge_seq_id
+                || ch.challenge_id != *cid
+                || self.zk_slot05_challenge_seq_index.get(&ch.seq_id) != Some(cid)
+                || ch.bounty_remaining > ch.bounty_total
+                || ch.completed_jobs > ch.max_claims
+            {
+                return false;
+            }
+            total_completed = total_completed.saturating_add(usize::from(ch.completed_jobs));
+        }
+        for ((cid, worker), cl) in &self.zk_slot05_claims {
+            let Some(ch) = self.zk_slot05_challenges.get(cid) else {
+                return false;
+            };
+            if cl.challenge_id != *cid
+                || &cl.worker != worker
+                || cl.bond_amount != ch.worker_bond_amount
+                || worker == &ch.sponsor
+                || worker.as_str().starts_with('~')
+            {
+                return false;
+            }
+        }
+        total_completed == self.zk_slot05_consumed_nullifiers.len()
+    }
+
+    pub(crate) fn record_zk_slot05_challenge_create(
+        &mut self,
+        txid: TxId,
+        height: u64,
+        mut challenge: crate::zk_slot05::ZkSlot05RsiChallenge,
+    ) -> Result<u32, RegistryError> {
+        use crate::zk_slot05::{
+            RsiChallengeStatus, MAX_RSI_BENCHMARK_DIM, MAX_SLOT05_CHALLENGES,
+            MIN_RSI_BENCHMARK_DIM, SLOT05_ID,
+        };
+        if self.zk_fee.is_none() {
+            return Err(RegistryError::ZkVerifyDisabled);
+        }
+        if height == 0 {
+            return Err(RegistryError::InvalidHeight);
+        }
+        if self.last_height.is_some_and(|prior| height < prior) {
+            return Err(RegistryError::HeightRegression);
+        }
+        if self.processed.contains(&txid) {
+            return Err(RegistryError::Replay(txid));
+        }
+        if challenge.slot_id != SLOT05_ID {
+            return Err(RegistryError::InvalidZkRsiChallengeSlot(challenge.slot_id));
+        }
+        if challenge.sponsor.as_str().starts_with('~')
+            || challenge.bounty_total == 0
+            || challenge.bounty_remaining != challenge.bounty_total
+            || challenge.expiry_height <= height
+            || challenge.max_claims == 0
+            || challenge.completed_jobs != 0
+            || challenge.benchmark_dim < MIN_RSI_BENCHMARK_DIM
+            || challenge.benchmark_dim > MAX_RSI_BENCHMARK_DIM
+            || challenge.status != RsiChallengeStatus::Open
+            || challenge.created_height != height
+            || challenge.closed_height.is_some()
+        {
+            return Err(RegistryError::InvalidField("zk slot05 challenge"));
+        }
+        if self.zk_slot05_challenges.contains_key(&challenge.challenge_id) {
+            return Err(RegistryError::DuplicateZkRsiChallenge);
+        }
+        if self.zk_slot05_challenges.len() >= MAX_SLOT05_CHALLENGES {
+            return Err(RegistryError::ZkRegistryFull);
+        }
+        let seq_id = self.next_rsi_challenge_seq_id;
+        if seq_id == 0 {
+            return Err(RegistryError::IdExhausted);
+        }
+        let next_seq = seq_id.checked_add(1).ok_or(RegistryError::IdExhausted)?;
+        if self.zk_slot05_challenge_seq_index.contains_key(&seq_id) {
+            return Err(RegistryError::DuplicateZkRsiChallenge);
+        }
+        challenge.seq_id = seq_id;
+        let cid = challenge.challenge_id;
+        self.processed.insert(txid);
+        self.last_height = Some(height);
+        self.next_rsi_challenge_seq_id = next_seq;
+        self.zk_slot05_challenge_seq_index.insert(seq_id, cid);
+        self.zk_slot05_challenges.insert(cid, challenge);
+        Ok(seq_id)
+    }
+
+    pub(crate) fn record_zk_slot05_job_claim(
+        &mut self,
+        txid: TxId,
+        height: u64,
+        challenge_id: [u8; 32],
+        worker: AccountId,
+        job_commitment: [u8; 32],
+    ) -> Result<(), RegistryError> {
+        use crate::zk_slot05::{
+            RsiChallengeStatus, ZkSlot05WorkerClaim, DEFAULT_RSI_CLAIM_WINDOW_BLOCKS,
+            MAX_SLOT05_CLAIMS, SLOT05_ID,
+        };
+        if self.zk_fee.is_none() {
+            return Err(RegistryError::ZkVerifyDisabled);
+        }
+        if height == 0 {
+            return Err(RegistryError::InvalidHeight);
+        }
+        if self.last_height.is_some_and(|prior| height < prior) {
+            return Err(RegistryError::HeightRegression);
+        }
+        if self.processed.contains(&txid) {
+            return Err(RegistryError::Replay(txid));
+        }
+        if worker.as_str().starts_with('~') {
+            return Err(RegistryError::InvalidField("zk slot05 worker"));
+        }
+        let ch = self
+            .zk_slot05_challenges
+            .get(&challenge_id)
+            .ok_or(RegistryError::UnknownZkRsiChallenge)?;
+        if ch.slot_id != SLOT05_ID {
+            return Err(RegistryError::InvalidZkRsiChallengeSlot(ch.slot_id));
+        }
+        if ch.status != RsiChallengeStatus::Open {
+            return Err(RegistryError::InvalidZkRsiChallengeState);
+        }
+        if height < ch.created_height {
+            return Err(RegistryError::HeightRegression);
+        }
+        if height > ch.expiry_height {
+            return Err(RegistryError::ZkRsiChallengeExpired);
+        }
+        if worker == ch.sponsor {
+            return Err(RegistryError::Unauthorized);
+        }
+        if self.zk_slot05_claims.len() >= MAX_SLOT05_CLAIMS {
+            return Err(RegistryError::ZkRegistryFull);
+        }
+        let key = (challenge_id, worker.clone());
+        if self.zk_slot05_claims.contains_key(&key) {
+            return Err(RegistryError::DuplicateZkRsiClaim);
+        }
+        let claim_expiry_height = height
+            .saturating_add(DEFAULT_RSI_CLAIM_WINDOW_BLOCKS)
+            .min(ch.expiry_height);
+        let claim = ZkSlot05WorkerClaim {
+            challenge_id,
+            worker,
+            job_commitment,
+            bond_amount: ch.worker_bond_amount,
+            claimed_height: height,
+            claim_expiry_height,
+        };
+        self.zk_slot05_claims.insert(key, claim);
+        self.processed.insert(txid);
+        self.last_height = Some(height);
+        Ok(())
+    }
+
+    pub(crate) fn record_zk_slot05_job_settle(
+        &mut self,
+        txid: TxId,
+        height: u64,
+        challenge_id: [u8; 32],
+        settlement: &crate::zk_slot05::Slot05JobSettlement,
+    ) -> Result<u64, RegistryError> {
+        use crate::zk_slot05::{RsiChallengeStatus, MAX_SLOT05_NULLIFIERS, SLOT05_ID};
+        if self.zk_fee.is_none() {
+            return Err(RegistryError::ZkVerifyDisabled);
+        }
+        if height == 0 {
+            return Err(RegistryError::InvalidHeight);
+        }
+        if self.last_height.is_some_and(|prior| height < prior) {
+            return Err(RegistryError::HeightRegression);
+        }
+        if self.processed.contains(&txid) {
+            return Err(RegistryError::Replay(txid));
+        }
+        if self
+            .zk_slot05_consumed_nullifiers
+            .contains(&settlement.job_nullifier)
+        {
+            return Err(RegistryError::ZkRsiNullifierConsumed);
+        }
+        if self.zk_slot05_consumed_nullifiers.len() >= MAX_SLOT05_NULLIFIERS {
+            return Err(RegistryError::ZkRegistryFull);
+        }
+        let ch = self
+            .zk_slot05_challenges
+            .get_mut(&challenge_id)
+            .ok_or(RegistryError::UnknownZkRsiChallenge)?;
+        if ch.slot_id != SLOT05_ID {
+            return Err(RegistryError::InvalidZkRsiChallengeSlot(ch.slot_id));
+        }
+        if ch.status != RsiChallengeStatus::Open {
+            return Err(RegistryError::InvalidZkRsiChallengeState);
+        }
+        if height < ch.created_height {
+            return Err(RegistryError::HeightRegression);
+        }
+        if height > ch.expiry_height {
+            return Err(RegistryError::ZkRsiChallengeExpired);
+        }
+        if ch.completed_jobs >= ch.max_claims
+            || settlement.payout_atoms == 0
+            || settlement.payout_atoms > ch.bounty_remaining
+        {
+            return Err(RegistryError::InvalidZkRsiChallengeState);
+        }
+        ch.bounty_remaining = ch
+            .bounty_remaining
+            .checked_sub(settlement.payout_atoms)
+            .ok_or(RegistryError::InvalidZkRsiChallengeState)?;
+        ch.completed_jobs = ch
+            .completed_jobs
+            .checked_add(1)
+            .ok_or(RegistryError::IdExhausted)?;
+        ch.total_payout_atoms = ch
+            .total_payout_atoms
+            .saturating_add(settlement.payout_atoms);
+        if settlement.claimed_peak_score > ch.best_peak_score {
+            ch.best_peak_score = settlement.claimed_peak_score;
+        }
+        if ch.completed_jobs >= ch.max_claims || ch.bounty_remaining == 0 {
+            ch.status = RsiChallengeStatus::Completed;
+            ch.closed_height = Some(height);
+        }
+        let released_bond = self
+            .zk_slot05_claims
+            .remove(&(challenge_id, settlement.worker.clone()))
+            .map_or(0, |cl| cl.bond_amount);
+        self.zk_slot05_consumed_nullifiers
+            .insert(settlement.job_nullifier);
+        self.processed.insert(txid);
+        self.last_height = Some(height);
+        Ok(released_bond)
+    }
+
+    pub(crate) fn record_zk_slot05_challenge_close(
+        &mut self,
+        txid: TxId,
+        height: u64,
+        challenge_id: [u8; 32],
+        actor: &AccountId,
+    ) -> Result<(u64, u64), RegistryError> {
+        use crate::zk_slot05::{RsiChallengeStatus, SLOT05_ID};
+        if self.zk_fee.is_none() {
+            return Err(RegistryError::ZkVerifyDisabled);
+        }
+        if height == 0 {
+            return Err(RegistryError::InvalidHeight);
+        }
+        if self.last_height.is_some_and(|prior| height < prior) {
+            return Err(RegistryError::HeightRegression);
+        }
+        if self.processed.contains(&txid) {
+            return Err(RegistryError::Replay(txid));
+        }
+        let (sponsor, status, expiry_height, created_height, slot_id, completed_jobs) = {
+            let ch = self
+                .zk_slot05_challenges
+                .get(&challenge_id)
+                .ok_or(RegistryError::UnknownZkRsiChallenge)?;
+            (
+                ch.sponsor.clone(),
+                ch.status,
+                ch.expiry_height,
+                ch.created_height,
+                ch.slot_id,
+                ch.completed_jobs,
+            )
+        };
+        if slot_id != SLOT05_ID {
+            return Err(RegistryError::InvalidZkRsiChallengeSlot(slot_id));
+        }
+        if height < created_height {
+            return Err(RegistryError::HeightRegression);
+        }
+        if status == RsiChallengeStatus::Closed {
+            return Err(RegistryError::InvalidZkRsiChallengeState);
+        }
+        let is_expired = height > expiry_height;
+        if !is_expired && actor != &sponsor {
+            return Err(RegistryError::Unauthorized);
+        }
+        // Sweep any expired claims; reject if active unexpired claims still exist!
+        let mut expired_keys = Vec::new();
+        let mut has_active_claim = false;
+        let mut slashed_bonds: u64 = 0;
+        for (k, cl) in &self.zk_slot05_claims {
+            if k.0 == challenge_id {
+                if height > cl.claim_expiry_height {
+                    expired_keys.push(k.clone());
+                    slashed_bonds = slashed_bonds
+                        .checked_add(cl.bond_amount)
+                        .ok_or(RegistryError::IdExhausted)?;
+                } else {
+                    has_active_claim = true;
+                }
+            }
+        }
+        if has_active_claim {
+            return Err(RegistryError::ZkRsiChallengeActiveClaims);
+        }
+        if !is_expired && status == RsiChallengeStatus::Open && completed_jobs > 0 {
+            return Err(RegistryError::InvalidZkRsiChallengeState);
+        }
+        for k in expired_keys {
+            self.zk_slot05_claims.remove(&k);
+        }
+        let ch = self
+            .zk_slot05_challenges
+            .get_mut(&challenge_id)
+            .ok_or(RegistryError::UnknownZkRsiChallenge)?;
+        let bounty_refund = ch.bounty_remaining;
+        ch.bounty_remaining = 0;
+        ch.total_bonds_slashed = ch.total_bonds_slashed.saturating_add(slashed_bonds);
+        ch.status = RsiChallengeStatus::Closed;
+        ch.closed_height = Some(height);
+        self.processed.insert(txid);
+        self.last_height = Some(height);
+        Ok((bounty_refund, slashed_bonds))
+    }
+
+    pub(super) fn put_slot05_challenges(
+        &self,
+        out: &mut Vec<u8>,
+    ) -> Result<(), RegistrySnapshotError> {
+        out.extend_from_slice(&self.next_rsi_challenge_seq_id.to_be_bytes());
+        put_u32(out, self.zk_slot05_challenges.len())?;
+        for c in self.zk_slot05_challenges.values() {
+            out.extend_from_slice(&c.seq_id.to_be_bytes());
+            out.extend_from_slice(&c.challenge_id);
+            put_account(out, &c.sponsor)?;
+            out.extend_from_slice(&c.bounty_property_id.get().to_be_bytes());
+            out.extend_from_slice(&c.bounty_total.to_be_bytes());
+            out.extend_from_slice(&c.bounty_remaining.to_be_bytes());
+            out.extend_from_slice(&c.bond_property_id.get().to_be_bytes());
+            out.extend_from_slice(&c.worker_bond_amount.to_be_bytes());
+            out.extend_from_slice(&c.expiry_height.to_be_bytes());
+            out.extend_from_slice(&c.max_claims.to_be_bytes());
+            out.extend_from_slice(&c.completed_jobs.to_be_bytes());
+            out.push(c.benchmark_dim);
+            out.push(c.slot_id);
+            out.extend_from_slice(&c.policy_hash);
+            out.push(c.status.code());
+            out.extend_from_slice(&c.created_height.to_be_bytes());
+            put_optional_height(out, c.closed_height);
+            out.extend_from_slice(&c.best_peak_score.to_be_bytes());
+            out.extend_from_slice(&c.total_payout_atoms.to_be_bytes());
+            out.extend_from_slice(&c.total_bonds_slashed.to_be_bytes());
+        }
+        put_u32(out, self.zk_slot05_claims.len())?;
+        for cl in self.zk_slot05_claims.values() {
+            out.extend_from_slice(&cl.challenge_id);
+            put_account(out, &cl.worker)?;
+            out.extend_from_slice(&cl.job_commitment);
+            out.extend_from_slice(&cl.bond_amount.to_be_bytes());
+            out.extend_from_slice(&cl.claimed_height.to_be_bytes());
+            out.extend_from_slice(&cl.claim_expiry_height.to_be_bytes());
+        }
+        put_u32(out, self.zk_slot05_consumed_nullifiers.len())?;
+        for n in &self.zk_slot05_consumed_nullifiers {
+            out.extend_from_slice(n);
+        }
+        Ok(())
+    }
+
+    pub(super) fn read_slot05_challenges(
+        &mut self,
+        r: &mut Cursor<'_>,
+    ) -> Result<(), RegistrySnapshotError> {
+        use crate::zk_slot05::{
+            RsiChallengeStatus, ZkSlot05RsiChallenge, ZkSlot05WorkerClaim, MAX_RSI_BENCHMARK_DIM,
+            MAX_SLOT05_CHALLENGES, MAX_SLOT05_CLAIMS, MAX_SLOT05_NULLIFIERS, MIN_RSI_BENCHMARK_DIM,
+            SLOT05_ID,
+        };
+        let next_seq = r.u32().map_err(|_| err("zk slot05 next seq id"))?;
+        if next_seq == 0 {
+            return Err(err("zero next rsi challenge seq id"));
+        }
+        let count = read_count(r)?;
+        if count > MAX_SLOT05_CHALLENGES {
+            return Err(err("zk slot05 challenge count"));
+        }
+        let mut last_id: Option<[u8; 32]> = None;
+        for _ in 0..count {
+            let seq_id = r.u32().map_err(|_| err("zk slot05 seq id"))?;
+            if seq_id == 0 || seq_id >= next_seq {
+                return Err(err("invalid zk slot05 seq id"));
+            }
+            let challenge_id = r.fixed::<32>().map_err(|_| err("zk slot05 challenge id"))?;
+            if last_id.is_some_and(|prior| prior >= challenge_id) {
+                return Err(err("noncanonical zk slot05 challenges"));
+            }
+            let sponsor = read_account(r)?;
+            if sponsor.as_str().starts_with('~') {
+                return Err(err("reserved zk slot05 sponsor"));
+            }
+            let bounty_property_id =
+                PropertyId::try_from(r.u32().map_err(|_| err("zk slot05 bounty prop"))?)
+                    .map_err(|_| err("zk slot05 bounty prop"))?;
+            let bounty_total = r.u64().map_err(|_| err("zk slot05 bounty total"))?;
+            let bounty_remaining = r.u64().map_err(|_| err("zk slot05 bounty rem"))?;
+            let bond_property_id =
+                PropertyId::try_from(r.u32().map_err(|_| err("zk slot05 bond prop"))?)
+                    .map_err(|_| err("zk slot05 bond prop"))?;
+            let worker_bond_amount = r.u64().map_err(|_| err("zk slot05 bond amt"))?;
+            let expiry_height = r.u64().map_err(|_| err("zk slot05 expiry"))?;
+            let max_claims = u16::from_be_bytes(
+                r.fixed::<2>().map_err(|_| err("zk slot05 max claims"))?,
+            );
+            let completed_jobs = u16::from_be_bytes(
+                r.fixed::<2>().map_err(|_| err("zk slot05 completed jobs"))?,
+            );
+            let benchmark_dim = r.u8().map_err(|_| err("zk slot05 dim"))?;
+            let slot_id = r.u8().map_err(|_| err("zk slot05 slot id"))?;
+            let policy_hash = r.fixed::<32>().map_err(|_| err("zk slot05 policy hash"))?;
+            let status = RsiChallengeStatus::from_code(r.u8().map_err(|_| err("zk slot05 status"))?)
+                .ok_or_else(|| err("invalid zk slot05 status"))?;
+            let created_height = r.u64().map_err(|_| err("zk slot05 created height"))?;
+            let closed_height = read_optional_height(r)?;
+            let best_peak_score = r.u64().map_err(|_| err("zk slot05 best peak"))?;
+            let total_payout_atoms = r.u64().map_err(|_| err("zk slot05 total payout"))?;
+            let total_bonds_slashed = r.u64().map_err(|_| err("zk slot05 bonds slashed"))?;
+
+            if slot_id != SLOT05_ID
+                || bounty_total == 0
+                || bounty_remaining > bounty_total
+                || max_claims == 0
+                || completed_jobs > max_claims
+                || !(MIN_RSI_BENCHMARK_DIM..=MAX_RSI_BENCHMARK_DIM).contains(&benchmark_dim)
+                || created_height == 0
+                || expiry_height <= created_height
+            {
+                return Err(err("invalid zk slot05 challenge bounds"));
+            }
+            if self
+                .zk_slot05_challenge_seq_index
+                .insert(seq_id, challenge_id)
+                .is_some()
+            {
+                return Err(err("duplicate zk slot05 seq id"));
+            }
+            self.zk_slot05_challenges.insert(
+                challenge_id,
+                ZkSlot05RsiChallenge {
+                    seq_id,
+                    challenge_id,
+                    sponsor,
+                    bounty_property_id,
+                    bounty_total,
+                    bounty_remaining,
+                    bond_property_id,
+                    worker_bond_amount,
+                    expiry_height,
+                    max_claims,
+                    completed_jobs,
+                    benchmark_dim,
+                    slot_id,
+                    policy_hash,
+                    status,
+                    created_height,
+                    closed_height,
+                    best_peak_score,
+                    total_payout_atoms,
+                    total_bonds_slashed,
+                },
+            );
+            last_id = Some(challenge_id);
+        }
+        let claim_count = read_count(r)?;
+        if claim_count > MAX_SLOT05_CLAIMS {
+            return Err(err("zk slot05 claim count"));
+        }
+        for _ in 0..claim_count {
+            let challenge_id = r.fixed::<32>().map_err(|_| err("zk slot05 claim cid"))?;
+            let worker = read_account(r)?;
+            let job_commitment = r.fixed::<32>().map_err(|_| err("zk slot05 claim commit"))?;
+            let bond_amount = r.u64().map_err(|_| err("zk slot05 claim bond"))?;
+            let claimed_height = r.u64().map_err(|_| err("zk slot05 claim height"))?;
+            let claim_expiry_height = r.u64().map_err(|_| err("zk slot05 claim expiry"))?;
+            if self
+                .zk_slot05_claims
+                .insert(
+                    (challenge_id, worker.clone()),
+                    ZkSlot05WorkerClaim {
+                        challenge_id,
+                        worker,
+                        job_commitment,
+                        bond_amount,
+                        claimed_height,
+                        claim_expiry_height,
+                    },
+                )
+                .is_some()
+            {
+                return Err(err("duplicate zk slot05 claim"));
+            }
+        }
+        let null_count = read_count(r)?;
+        if null_count > MAX_SLOT05_NULLIFIERS {
+            return Err(err("zk slot05 nullifier count"));
+        }
+        for _ in 0..null_count {
+            let n = r.fixed::<32>().map_err(|_| err("zk slot05 nullifier"))?;
+            if self
+                .zk_slot05_consumed_nullifiers
+                .last()
+                .is_some_and(|prior| prior >= &n)
+            {
+                return Err(err("noncanonical zk slot05 nullifiers"));
+            }
+            self.zk_slot05_consumed_nullifiers.insert(n);
+        }
+        if count == 0 && claim_count == 0 && next_seq == 1 && null_count == 0 {
+            return Err(err("empty zk slot05 section"));
+        }
+        self.next_rsi_challenge_seq_id = next_seq;
+        if !self.zk_slot05_index_consistent() {
+            return Err(err("inconsistent zk slot05 index"));
         }
         Ok(())
     }

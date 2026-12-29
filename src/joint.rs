@@ -1530,6 +1530,372 @@ impl JointProtocolState {
         Ok((order.order_id, is_expired))
     }
 
+    /// Applies `RSI_CHALLENGE_CREATE` (`0x30`, Type 48, Slot 0x05): locks `bounty_amount` into `~zkr:<id>`.
+    pub(crate) fn apply_zk_slot05_create_for_economic_unverified(
+        &mut self,
+        height: u64,
+        txid: TxId,
+        vout: u32,
+        actor: AccountId,
+        payload: &crate::zk_slot05::RsiChallengeCreatePayload,
+    ) -> Result<[u8; 32], JointError> {
+        use crate::zk_slot05::{
+            derive_rsi_challenge_id, rsi_challenge_account, RsiChallengeStatus,
+            ZkSlot05RsiChallenge, MAX_RSI_BENCHMARK_DIM, MIN_RSI_BENCHMARK_DIM, SLOT05_ID,
+        };
+        if height == 0 || self.finalized_height.is_some_and(|prior| height <= prior) {
+            return Err(JointError::InvalidHeight);
+        }
+        if self.economic_pending_height.is_some_and(|p| p != height) {
+            return Err(JointError::InvalidHeight);
+        }
+        if self.global_input_ids.contains(&txid) || self.ledger().is_processed(txid) {
+            return Err(JointError::ReplayConflict);
+        }
+        if payload.slot_id != SLOT05_ID {
+            return Err(JointError::Registry(
+                RegistryError::InvalidZkRsiChallengeSlot(payload.slot_id),
+            ));
+        }
+        if payload.bounty_amount == 0
+            || payload.max_claims == 0
+            || payload.expiry_height <= height
+            || payload.benchmark_dim < MIN_RSI_BENCHMARK_DIM
+            || payload.benchmark_dim > MAX_RSI_BENCHMARK_DIM
+            || actor.as_str().starts_with('~')
+        {
+            return Err(JointError::Registry(RegistryError::InvalidField(
+                "zk slot05 create",
+            )));
+        }
+        let challenge_id = derive_rsi_challenge_id(
+            txid,
+            vout,
+            &actor,
+            payload.bounty_property_id,
+            payload.bond_property_id,
+        );
+        let custody = rsi_challenge_account(&challenge_id)
+            .map_err(|e| JointError::Spot(SpotError::Ledger(e)))?;
+
+        let mut pre = b"TradeLayer/ZkSlot05LockBounty/v1/".to_vec();
+        pre.extend_from_slice(&txid.as_bytes());
+        let leg_txid = TxId::from_bytes(crate::hash256::sha256(&pre));
+        if leg_txid == txid
+            || self.global_input_ids.contains(&leg_txid)
+            || self.ledger().is_processed(leg_txid)
+        {
+            return Err(JointError::ReplayConflict);
+        }
+
+        let mut staged = self.clone();
+        staged.spot.apply_zk_slot05_challenge_transfer_unverified(
+            leg_txid,
+            payload.bounty_property_id,
+            actor.clone(),
+            custody,
+            u128::from(payload.bounty_amount),
+        )?;
+        staged.registry.record_zk_slot05_challenge_create(
+            txid,
+            height,
+            ZkSlot05RsiChallenge {
+                seq_id: 0,
+                challenge_id,
+                sponsor: actor,
+                bounty_property_id: payload.bounty_property_id,
+                bounty_total: payload.bounty_amount,
+                bounty_remaining: payload.bounty_amount,
+                bond_property_id: payload.bond_property_id,
+                worker_bond_amount: payload.worker_bond_amount,
+                expiry_height: payload.expiry_height,
+                max_claims: payload.max_claims,
+                completed_jobs: 0,
+                benchmark_dim: payload.benchmark_dim,
+                slot_id: payload.slot_id,
+                policy_hash: payload.policy_hash,
+                status: RsiChallengeStatus::Open,
+                created_height: height,
+                closed_height: None,
+                best_peak_score: 0,
+                total_payout_atoms: 0,
+                total_bonds_slashed: 0,
+            },
+        )?;
+        staged.ledger_input_ids.insert(leg_txid);
+        staged.global_input_ids.insert(leg_txid);
+        staged.global_input_ids.insert(txid);
+        staged.economic_pending_height = Some(height);
+        *self = staged;
+        Ok(challenge_id)
+    }
+
+    /// Applies `RSI_JOB_CLAIM` (`0x31`, Type 49, Slot 0x05): locks optional worker bond into `~zkr:<id>`.
+    pub(crate) fn apply_zk_slot05_claim_for_economic_unverified(
+        &mut self,
+        height: u64,
+        txid: TxId,
+        actor: AccountId,
+        payload: &crate::zk_slot05::RsiJobClaimPayload,
+    ) -> Result<[u8; 32], JointError> {
+        use crate::zk_slot05::rsi_challenge_account;
+        if height == 0 || self.finalized_height.is_some_and(|prior| height <= prior) {
+            return Err(JointError::InvalidHeight);
+        }
+        if self.economic_pending_height.is_some_and(|p| p != height) {
+            return Err(JointError::InvalidHeight);
+        }
+        if self.global_input_ids.contains(&txid) || self.ledger().is_processed(txid) {
+            return Err(JointError::ReplayConflict);
+        }
+        let ch = self
+            .registry
+            .resolve_zk_slot05_challenge(&payload.challenge_id)
+            .ok_or(JointError::Registry(RegistryError::UnknownZkRsiChallenge))?
+            .clone();
+        let custody = rsi_challenge_account(&ch.challenge_id)
+            .map_err(|e| JointError::Spot(SpotError::Ledger(e)))?;
+
+        let mut staged = self.clone();
+        if ch.worker_bond_amount > 0 {
+            let mut pre = b"TradeLayer/ZkSlot05ClaimBond/v1/".to_vec();
+            pre.extend_from_slice(&txid.as_bytes());
+            let bond_txid = TxId::from_bytes(crate::hash256::sha256(&pre));
+            if bond_txid == txid
+                || staged.global_input_ids.contains(&bond_txid)
+                || staged.ledger().is_processed(bond_txid)
+            {
+                return Err(JointError::ReplayConflict);
+            }
+            staged.spot.apply_zk_slot05_challenge_transfer_unverified(
+                bond_txid,
+                ch.bond_property_id,
+                actor.clone(),
+                custody,
+                u128::from(ch.worker_bond_amount),
+            )?;
+            staged.ledger_input_ids.insert(bond_txid);
+            staged.global_input_ids.insert(bond_txid);
+        }
+        staged.registry.record_zk_slot05_job_claim(
+            txid,
+            height,
+            ch.challenge_id,
+            actor,
+            payload.job_commitment,
+        )?;
+        staged.global_input_ids.insert(txid);
+        staged.economic_pending_height = Some(height);
+        *self = staged;
+        Ok(ch.challenge_id)
+    }
+
+    /// Applies `RSI_JOB_SETTLE` (`0x32`, Type 50, Slot 0x05): verifies `TLRC` ZK proof and pays tokens.
+    pub(crate) fn apply_zk_slot05_settle_for_economic_unverified<V: ZkVerifier + ?Sized>(
+        &mut self,
+        height: u64,
+        txid: TxId,
+        payload: &crate::zk_slot05::RsiJobSettlePayload,
+        verifier: &V,
+    ) -> Result<
+        Result<crate::zk_slot05::Slot05JobSettlement, crate::zk_slot05::Slot05Reject>,
+        JointError,
+    > {
+        use crate::zk_slot05::{
+            rsi_challenge_account, RsiChallengeStatus, Slot05Reject, Slot05VerifyRequest, SLOT05_ID,
+        };
+        if height == 0 || self.finalized_height.is_some_and(|prior| height <= prior) {
+            return Err(JointError::InvalidHeight);
+        }
+        if self.economic_pending_height.is_some_and(|p| p != height) {
+            return Err(JointError::InvalidHeight);
+        }
+        if self.global_input_ids.contains(&txid) || self.ledger().is_processed(txid) {
+            return Err(JointError::ReplayConflict);
+        }
+        let ch = self
+            .registry
+            .resolve_zk_slot05_challenge(&payload.challenge_id)
+            .ok_or(JointError::Registry(RegistryError::UnknownZkRsiChallenge))?
+            .clone();
+        if ch.slot_id != SLOT05_ID {
+            return Err(JointError::Registry(
+                RegistryError::InvalidZkRsiChallengeSlot(ch.slot_id),
+            ));
+        }
+        if ch.status != RsiChallengeStatus::Open {
+            return Err(JointError::Registry(
+                RegistryError::InvalidZkRsiChallengeState,
+            ));
+        }
+        if height > ch.expiry_height {
+            return Ok(Err(Slot05Reject::ChallengeExpired));
+        }
+        if self
+            .registry
+            .zk_slot05_nullifier_consumed(&payload.job_nullifier)
+        {
+            return Ok(Err(Slot05Reject::NullifierAlreadyConsumed));
+        }
+
+        let req = Slot05VerifyRequest {
+            challenge_seq_id: ch.seq_id,
+            challenge_id: ch.challenge_id,
+            sponsor: ch.sponsor.clone(),
+            bounty_property_id: ch.bounty_property_id,
+            bounty_remaining: ch.bounty_remaining,
+            bond_property_id: ch.bond_property_id,
+            worker_bond_amount: ch.worker_bond_amount,
+            benchmark_dim: ch.benchmark_dim,
+            expiry_height: ch.expiry_height,
+            current_height: height,
+            policy_hash: ch.policy_hash,
+            job_nullifier: payload.job_nullifier,
+            bundle_hash: payload.bundle_hash,
+            consumed_nullifiers: self.registry.zk_slot05_consumed_nullifiers().clone(),
+        };
+        let settlement = match verifier.verify_slot05_rsi_challenge(&req) {
+            Ok(s) => s,
+            Err(reject) => return Ok(Err(reject)),
+        };
+
+        let custody = rsi_challenge_account(&ch.challenge_id)
+            .map_err(|e| JointError::Spot(SpotError::Ledger(e)))?;
+
+        let mut staged = self.clone();
+        let released_bond = staged.registry.record_zk_slot05_job_settle(
+            txid,
+            height,
+            ch.challenge_id,
+            &settlement,
+        )?;
+
+        let mut pre_pay = b"TradeLayer/ZkSlot05Payout/v1/".to_vec();
+        pre_pay.extend_from_slice(&txid.as_bytes());
+        let pay_txid = TxId::from_bytes(crate::hash256::sha256(&pre_pay));
+        if pay_txid == txid
+            || staged.global_input_ids.contains(&pay_txid)
+            || staged.ledger().is_processed(pay_txid)
+        {
+            return Err(JointError::ReplayConflict);
+        }
+        staged.spot.apply_zk_slot05_challenge_transfer_unverified(
+            pay_txid,
+            ch.bounty_property_id,
+            custody.clone(),
+            settlement.worker.clone(),
+            u128::from(settlement.payout_atoms),
+        )?;
+        staged.ledger_input_ids.insert(pay_txid);
+        staged.global_input_ids.insert(pay_txid);
+
+        if released_bond > 0 {
+            let mut pre_bond = b"TradeLayer/ZkSlot05BondReturn/v1/".to_vec();
+            pre_bond.extend_from_slice(&txid.as_bytes());
+            let bond_txid = TxId::from_bytes(crate::hash256::sha256(&pre_bond));
+            if bond_txid == txid
+                || bond_txid == pay_txid
+                || staged.global_input_ids.contains(&bond_txid)
+                || staged.ledger().is_processed(bond_txid)
+            {
+                return Err(JointError::ReplayConflict);
+            }
+            staged.spot.apply_zk_slot05_challenge_transfer_unverified(
+                bond_txid,
+                ch.bond_property_id,
+                custody,
+                settlement.worker.clone(),
+                u128::from(released_bond),
+            )?;
+            staged.ledger_input_ids.insert(bond_txid);
+            staged.global_input_ids.insert(bond_txid);
+        }
+
+        staged.global_input_ids.insert(txid);
+        staged.economic_pending_height = Some(height);
+        *self = staged;
+        Ok(Ok(settlement))
+    }
+
+    /// Applies `RSI_CHALLENGE_CLOSE` (`0x33`, Type 51, Slot 0x05): sweeps expired worker bonds & refunds bounty.
+    pub(crate) fn apply_zk_slot05_close_for_economic_unverified(
+        &mut self,
+        height: u64,
+        txid: TxId,
+        actor: AccountId,
+        payload: &crate::zk_slot05::RsiChallengeClosePayload,
+    ) -> Result<[u8; 32], JointError> {
+        use crate::zk_slot05::rsi_challenge_account;
+        if height == 0 || self.finalized_height.is_some_and(|prior| height <= prior) {
+            return Err(JointError::InvalidHeight);
+        }
+        if self.economic_pending_height.is_some_and(|p| p != height) {
+            return Err(JointError::InvalidHeight);
+        }
+        if self.global_input_ids.contains(&txid) || self.ledger().is_processed(txid) {
+            return Err(JointError::ReplayConflict);
+        }
+        let ch = self
+            .registry
+            .resolve_zk_slot05_challenge(&payload.challenge_id)
+            .ok_or(JointError::Registry(RegistryError::UnknownZkRsiChallenge))?
+            .clone();
+        let custody = rsi_challenge_account(&ch.challenge_id)
+            .map_err(|e| JointError::Spot(SpotError::Ledger(e)))?;
+
+        let mut staged = self.clone();
+        let (bounty_refund, slashed_bonds) = staged.registry.record_zk_slot05_challenge_close(
+            txid,
+            height,
+            ch.challenge_id,
+            &actor,
+        )?;
+        if bounty_refund > 0 {
+            let mut pre = b"TradeLayer/ZkSlot05CloseRefund/v1/".to_vec();
+            pre.extend_from_slice(&txid.as_bytes());
+            let ref_txid = TxId::from_bytes(crate::hash256::sha256(&pre));
+            if ref_txid == txid
+                || staged.global_input_ids.contains(&ref_txid)
+                || staged.ledger().is_processed(ref_txid)
+            {
+                return Err(JointError::ReplayConflict);
+            }
+            staged.spot.apply_zk_slot05_challenge_transfer_unverified(
+                ref_txid,
+                ch.bounty_property_id,
+                custody.clone(),
+                ch.sponsor.clone(),
+                u128::from(bounty_refund),
+            )?;
+            staged.ledger_input_ids.insert(ref_txid);
+            staged.global_input_ids.insert(ref_txid);
+        }
+        if slashed_bonds > 0 {
+            let mut pre = b"TradeLayer/ZkSlot05CloseSlash/v1/".to_vec();
+            pre.extend_from_slice(&txid.as_bytes());
+            let sl_txid = TxId::from_bytes(crate::hash256::sha256(&pre));
+            if sl_txid == txid
+                || staged.global_input_ids.contains(&sl_txid)
+                || staged.ledger().is_processed(sl_txid)
+            {
+                return Err(JointError::ReplayConflict);
+            }
+            staged.spot.apply_zk_slot05_challenge_transfer_unverified(
+                sl_txid,
+                ch.bond_property_id,
+                custody,
+                ch.sponsor.clone(),
+                u128::from(slashed_bonds),
+            )?;
+            staged.ledger_input_ids.insert(sl_txid);
+            staged.global_input_ids.insert(sl_txid);
+        }
+        staged.global_input_ids.insert(txid);
+        staged.economic_pending_height = Some(height);
+        *self = staged;
+        Ok(ch.challenge_id)
+    }
+
     /// End-of-block queue matching spends the exact same ledger balances
     /// touched by preceding ordinary token operations in the block.
     pub(crate) fn finalize_block_unverified(&mut self, height: u64) -> Result<(), JointError> {
@@ -1713,6 +2079,48 @@ impl JointProtocolState {
                 }
             }
             if !expected_zkb.is_empty() {
+                return Err(JointError::InconsistentComponents);
+            }
+        }
+        {
+            if !self.registry.zk_slot05_index_consistent() {
+                return Err(JointError::InconsistentComponents);
+            }
+            // Reconcile every ~zkr:<challenge_id_hex> ledger custody 1:1 against Registry Slot 0x05
+            // remaining bounties + active staked worker bonds.
+            let mut expected_zkr: std::collections::BTreeMap<(PropertyId, AccountId), u128> =
+                std::collections::BTreeMap::new();
+            for ch in self.registry.zk_slot05_challenges().values() {
+                if ch.bounty_remaining > 0 {
+                    let acc = crate::zk_slot05::rsi_challenge_account(&ch.challenge_id)
+                        .map_err(|_| JointError::InconsistentComponents)?;
+                    *expected_zkr
+                        .entry((ch.bounty_property_id, acc))
+                        .or_insert(0) += u128::from(ch.bounty_remaining);
+                }
+            }
+            for cl in self.registry.zk_slot05_claims().values() {
+                if cl.bond_amount > 0 {
+                    let ch = self
+                        .registry
+                        .zk_slot05_challenge(&cl.challenge_id)
+                        .ok_or(JointError::InconsistentComponents)?;
+                    let acc = crate::zk_slot05::rsi_challenge_account(&ch.challenge_id)
+                        .map_err(|_| JointError::InconsistentComponents)?;
+                    *expected_zkr
+                        .entry((ch.bond_property_id, acc))
+                        .or_insert(0) += u128::from(cl.bond_amount);
+                }
+            }
+            for (property, account, atoms) in self
+                .ledger()
+                .balances_with_account_prefix(crate::zk_slot05::ZK_RSI_CHALLENGE_ACCOUNT_PREFIX)
+            {
+                if expected_zkr.remove(&(property, account)) != Some(atoms) {
+                    return Err(JointError::InconsistentComponents);
+                }
+            }
+            if !expected_zkr.is_empty() {
                 return Err(JointError::InconsistentComponents);
             }
         }

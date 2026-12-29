@@ -364,7 +364,11 @@ fn zk_transaction(
         | ZkNodeFrame::BtcPayAccept(_)
         | ZkNodeFrame::BtcPayCoopRelease(_)
         | ZkNodeFrame::BtcPayZkClear(_)
-        | ZkNodeFrame::BtcPayCancelOrExpire(_) => {
+        | ZkNodeFrame::BtcPayCancelOrExpire(_)
+        | ZkNodeFrame::RsiChallengeCreate(_)
+        | ZkNodeFrame::RsiJobClaim(_)
+        | ZkNodeFrame::RsiJobSettle(_)
+        | ZkNodeFrame::RsiChallengeClose(_) => {
             SourceValue::Object(vec![("vout".to_owned(), number(vout as f64))])
         }
         ZkNodeFrame::Verify(_) | ZkNodeFrame::Register(_) | ZkNodeFrame::Activate(_) => {

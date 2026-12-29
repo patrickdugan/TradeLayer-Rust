@@ -584,6 +584,49 @@ impl SpotExchange {
         Ok(())
     }
 
+    /// Private Slot 0x05 CompactRSI challenge custody leg (`~zkr:<challenge_id_hex>`).
+    /// Exactly one endpoint must be a `~zkr:` challenge escrow account and the other a normal non-`~`
+    /// account. `JointProtocolState` reconciles every `~zkr:` balance 1:1 against
+    /// `Registry::zk_slot05_challenges` + active `Registry::zk_slot05_claims`.
+    pub(crate) fn apply_zk_slot05_challenge_transfer_unverified(
+        &mut self,
+        txid: TxId,
+        property: PropertyId,
+        from: AccountId,
+        to: AccountId,
+        amount_atoms: u128,
+    ) -> Result<(), SpotError> {
+        let zkr_from = from
+            .as_str()
+            .starts_with(crate::zk_slot05::ZK_RSI_CHALLENGE_ACCOUNT_PREFIX);
+        let zkr_to = to
+            .as_str()
+            .starts_with(crate::zk_slot05::ZK_RSI_CHALLENGE_ACCOUNT_PREFIX);
+        if amount_atoms == 0
+            || zkr_from == zkr_to
+            || (from.as_str().starts_with('~') && !zkr_from)
+            || (to.as_str().starts_with('~') && !zkr_to)
+        {
+            return Err(SpotError::ReservedAccount);
+        }
+        if self.seen.contains(&txid) || self.ledger.is_processed(txid) {
+            return Err(SpotError::Replay(txid));
+        }
+        let mut staged = self.clone();
+        staged.ledger.apply(
+            txid,
+            Operation::Transfer {
+                id: property,
+                from,
+                to,
+                amount_atoms,
+            },
+        )?;
+        staged.verify_reserves()?;
+        *self = staged;
+        Ok(())
+    }
+
     /// One internal leg of the combined-economic owner. The owner's sequence
     /// high-water mark identifies the leg, so the leg leaves no replay marker
     /// and `leg` consults no replay set; the reserved-account rules are those
@@ -1033,6 +1076,9 @@ impl SpotExchange {
                     || account
                         .as_str()
                         .starts_with(crate::zk_slot04::ZK_BTC_ORDER_ACCOUNT_PREFIX)
+                    || account
+                        .as_str()
+                        .starts_with(crate::zk_slot05::ZK_RSI_CHALLENGE_ACCOUNT_PREFIX)
                     || (self.native_policy.is_some() && account.as_str().starts_with("~native:")))
             })
         {
