@@ -17,13 +17,25 @@ export async function loadTradeLayer(source) {
   function callRaw(text) {
     const req = encoder.encode(text);
     const ptr = tl_alloc(req.length);
-    new Uint8Array(memory.buffer, ptr, req.length).set(req);
-    const out = tl_call(ptr, req.length);
-    tl_free(ptr, req.length);
+    if (ptr === 0) {
+      throw new Error('tl_alloc failed');
+    }
+    let out = 0;
+    try {
+      new Uint8Array(memory.buffer, ptr, req.length).set(req);
+      out = tl_call(ptr, req.length);
+    } finally {
+      tl_free(ptr, req.length);
+    }
+    if (out === 0) {
+      throw new Error('tl_call failed');
+    }
     const len = new DataView(memory.buffer).getUint32(out, true);
-    const body = decoder.decode(new Uint8Array(memory.buffer, out + 4, len));
-    tl_free(out, 4 + len);
-    return body;
+    try {
+      return decoder.decode(new Uint8Array(memory.buffer, out + 4, len));
+    } finally {
+      tl_free(out, 4 + len);
+    }
   }
   return {
     exports: instance.exports,

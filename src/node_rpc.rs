@@ -11,16 +11,19 @@
 use crate::chain::BlockId;
 use crate::node_follower::{BlockSource, SourceError};
 use crate::raw_block_ingest::MAX_UNVERIFIED_RAW_BLOCK_BYTES;
+use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const RPC_USER_ENV: &str = "TRADELAYER_RPC_USER";
 pub const RPC_PASSWORD_ENV: &str = "TRADELAYER_RPC_PASSWORD";
 /// One whole HTTP response body: a 4 MB raw block as hex, plus its envelope.
 pub const MAX_RPC_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_HEADER_BYTES: usize = 16 * 1024;
+const MAX_HEADER_LINES: usize = 64;
 const MAX_JSON_DEPTH: usize = 8;
+const MAX_JSON_VALUES: usize = 1024;
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 pub const DEFAULT_IO_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -139,12 +142,9 @@ impl RpcBlockSource {
             format!("{{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"{method}\",\"params\":{params}}}");
         let mut stream = TcpStream::connect_timeout(&self.config.addr, self.config.connect_timeout)
             .map_err(io_error)?;
-        stream
-            .set_read_timeout(Some(self.config.io_timeout))
-            .map_err(io_error)?;
-        stream
-            .set_write_timeout(Some(self.config.io_timeout))
-            .map_err(io_error)?;
+        let deadline = Instant::now()
+            .checked_add(self.config.io_timeout)
+            .ok_or(SourceError::Config("io timeout overflow"))?;
         let head = format!(
             "POST / HTTP/1.1\r\nHost: {addr}\r\nAuthorization: {auth}\r\n\
              Content-Type: application/json\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n",
@@ -152,9 +152,13 @@ impl RpcBlockSource {
             auth = self.config.credentials.authorization(),
             len = body.len(),
         );
-        stream.write_all(head.as_bytes()).map_err(io_error)?;
-        stream.write_all(body.as_bytes()).map_err(io_error)?;
-        let (status, payload) = read_http_response(&mut stream)?;
+        write_all_deadline(&mut stream, head.as_bytes(), deadline)?;
+        write_all_deadline(&mut stream, body.as_bytes(), deadline)?;
+        let mut reader = DeadlineReader {
+            stream: &mut stream,
+            deadline,
+        };
+        let (status, payload) = read_http_response(&mut reader)?;
         match status {
             200 | 500 => parse_rpc_envelope(&payload),
             401 => Err(SourceError::Unauthorized),
@@ -200,6 +204,66 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         .position(|window| window == needle)
 }
 
+fn remaining_until(deadline: Instant) -> Result<Duration, SourceError> {
+    deadline
+        .checked_duration_since(Instant::now())
+        .filter(|left| !left.is_zero())
+        .ok_or(SourceError::Timeout)
+}
+
+fn write_all_deadline(
+    stream: &mut TcpStream,
+    mut bytes: &[u8],
+    deadline: Instant,
+) -> Result<(), SourceError> {
+    while !bytes.is_empty() {
+        let left = remaining_until(deadline)?;
+        stream.set_write_timeout(Some(left)).map_err(io_error)?;
+        match stream.write(bytes) {
+            Ok(0) => return Err(SourceError::Io(ErrorKind::WriteZero)),
+            Ok(written) => bytes = &bytes[written..],
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) => return Err(io_error(err)),
+        }
+    }
+    Ok(())
+}
+
+/// Read side with an overall deadline for the whole HTTP response so a slow
+/// endpoint trickling bytes cannot extend `io_timeout` indefinitely.
+struct DeadlineReader<'a> {
+    stream: &'a mut TcpStream,
+    deadline: Instant,
+}
+
+impl Read for DeadlineReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            let Some(left) = self
+                .deadline
+                .checked_duration_since(Instant::now())
+                .filter(|left| !left.is_zero())
+            else {
+                return Err(std::io::Error::from(ErrorKind::TimedOut));
+            };
+            self.stream.set_read_timeout(Some(left))?;
+            match self.stream.read(buf) {
+                Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+                other => return other,
+            }
+        }
+    }
+}
+
+fn is_token_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte)
+}
+
+fn has_forbidden_header_ctl(text: &str) -> bool {
+    text.bytes()
+        .any(|byte| (byte < 0x20 && byte != b'\t') || byte == 0x7f)
+}
+
 /// Reads one HTTP/1.x response. Requires `Content-Length`, rejects chunked
 /// encoding, and never allocates more than `MAX_RPC_RESPONSE_BYTES`.
 fn read_http_response(stream: &mut impl Read) -> Result<(u16, Vec<u8>), SourceError> {
@@ -212,13 +276,17 @@ fn read_http_response(stream: &mut impl Read) -> Result<(u16, Vec<u8>), SourceEr
         if pending.len() > MAX_HEADER_BYTES {
             return Err(SourceError::MalformedHttp("headers too large"));
         }
-        let read = stream.read(&mut chunk).map_err(io_error)?;
+        let read = match stream.read(&mut chunk) {
+            Ok(n) => n,
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) => return Err(io_error(err)),
+        };
         if read == 0 {
             return Err(SourceError::ShortResponse);
         }
         pending.extend_from_slice(&chunk[..read]);
     };
-    if header_end > MAX_HEADER_BYTES {
+    if header_end + 4 > MAX_HEADER_BYTES {
         return Err(SourceError::MalformedHttp("headers too large"));
     }
     let head = std::str::from_utf8(&pending[..header_end])
@@ -227,6 +295,9 @@ fn read_http_response(stream: &mut impl Read) -> Result<(u16, Vec<u8>), SourceEr
     let status_line = lines
         .next()
         .ok_or(SourceError::MalformedHttp("empty response"))?;
+    if has_forbidden_header_ctl(status_line) {
+        return Err(SourceError::MalformedHttp("status line control character"));
+    }
     let mut parts = status_line.splitn(3, ' ');
     if !matches!(parts.next(), Some("HTTP/1.1" | "HTTP/1.0")) {
         return Err(SourceError::MalformedHttp("status line"));
@@ -235,21 +306,38 @@ fn read_http_response(stream: &mut impl Read) -> Result<(u16, Vec<u8>), SourceEr
         .next()
         .filter(|code| code.len() == 3 && code.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|code| code.parse::<u16>().ok())
+        .filter(|code| (100..=599).contains(code))
         .ok_or(SourceError::MalformedHttp("status code"))?;
     let mut content_length: Option<usize> = None;
-    for line in lines {
+    let mut content_encoding = false;
+    for (index, line) in lines.enumerate() {
+        if index >= MAX_HEADER_LINES {
+            return Err(SourceError::MalformedHttp("too many headers"));
+        }
+        if line.starts_with([' ', '\t']) || has_forbidden_header_ctl(line) {
+            return Err(SourceError::MalformedHttp("header line"));
+        }
         let (name, value) = line
             .split_once(':')
             .ok_or(SourceError::MalformedHttp("header line"))?;
+        if name.is_empty() || !name.bytes().all(is_token_byte) {
+            return Err(SourceError::MalformedHttp("header name"));
+        }
         let name = name.to_ascii_lowercase();
+        let value = value.trim_matches([' ', '\t']);
         if name == "transfer-encoding" {
             return Err(SourceError::MalformedHttp("chunked encoding unsupported"));
+        }
+        if name == "content-encoding" {
+            if content_encoding || !value.eq_ignore_ascii_case("identity") {
+                return Err(SourceError::MalformedHttp("content-encoding unsupported"));
+            }
+            content_encoding = true;
         }
         if name == "content-length" {
             if content_length.is_some() {
                 return Err(SourceError::MalformedHttp("duplicate content-length"));
             }
-            let value = value.trim();
             if value.is_empty() || value.len() > 12 || !value.bytes().all(|b| b.is_ascii_digit()) {
                 return Err(SourceError::MalformedHttp("content-length"));
             }
@@ -265,11 +353,18 @@ fn read_http_response(stream: &mut impl Read) -> Result<(u16, Vec<u8>), SourceEr
         return Err(SourceError::ResponseTooLarge);
     }
     let leftover = &pending[header_end + 4..];
+    if leftover.len() > length {
+        return Err(SourceError::MalformedHttp("trailing response bytes"));
+    }
     let mut body = Vec::with_capacity(length);
-    body.extend_from_slice(&leftover[..leftover.len().min(length)]);
+    body.extend_from_slice(leftover);
     while body.len() < length {
         let want = (length - body.len()).min(chunk.len());
-        let read = stream.read(&mut chunk[..want]).map_err(io_error)?;
+        let read = match stream.read(&mut chunk[..want]) {
+            Ok(n) => n,
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) => return Err(io_error(err)),
+        };
         if read == 0 {
             return Err(SourceError::ShortResponse);
         }
@@ -304,11 +399,8 @@ fn parse_rpc_envelope(payload: &[u8]) -> Result<Json, SourceError> {
         .ok_or(SourceError::MalformedJson("missing result"))
 }
 
-fn field<'a>(fields: &'a [(String, Json)], name: &str) -> Option<&'a Json> {
-    fields
-        .iter()
-        .find(|(key, _)| key == name)
-        .map(|(_, value)| value)
+fn field<'a>(fields: &'a BTreeMap<String, Json>, name: &str) -> Option<&'a Json> {
+    fields.get(name)
 }
 
 fn as_u64(value: &Json) -> Option<u64> {
@@ -404,11 +496,15 @@ enum Json {
     Number(String),
     Str(String),
     Array(Vec<Json>),
-    Object(Vec<(String, Json)>),
+    Object(BTreeMap<String, Json>),
 }
 
 fn parse_json(input: &[u8]) -> Result<Json, SourceError> {
-    let mut parser = JsonParser { input, pos: 0 };
+    let mut parser = JsonParser {
+        input,
+        pos: 0,
+        values: 0,
+    };
     let value = parser.value(0)?;
     parser.skip_ws();
     if parser.pos != input.len() {
@@ -420,6 +516,7 @@ fn parse_json(input: &[u8]) -> Result<Json, SourceError> {
 struct JsonParser<'a> {
     input: &'a [u8],
     pos: usize,
+    values: usize,
 }
 
 impl JsonParser<'_> {
@@ -455,6 +552,10 @@ impl JsonParser<'_> {
         if depth > MAX_JSON_DEPTH {
             return Err(SourceError::MalformedJson("nesting too deep"));
         }
+        self.values += 1;
+        if self.values > MAX_JSON_VALUES {
+            return Err(SourceError::MalformedJson("too many JSON values"));
+        }
         self.skip_ws();
         match self.peek() {
             Some(b'{') => self.object(depth),
@@ -470,7 +571,7 @@ impl JsonParser<'_> {
 
     fn object(&mut self, depth: usize) -> Result<Json, SourceError> {
         self.expect(b'{')?;
-        let mut fields: Vec<(String, Json)> = Vec::new();
+        let mut fields: BTreeMap<String, Json> = BTreeMap::new();
         self.skip_ws();
         if self.peek() == Some(b'}') {
             self.pos += 1;
@@ -479,13 +580,13 @@ impl JsonParser<'_> {
         loop {
             self.skip_ws();
             let key = self.string()?;
-            if fields.iter().any(|(existing, _)| *existing == key) {
+            if fields.contains_key(&key) {
                 return Err(SourceError::MalformedJson("duplicate key"));
             }
             self.skip_ws();
             self.expect(b':')?;
             let value = self.value(depth + 1)?;
-            fields.push((key, value));
+            fields.insert(key, value);
             self.skip_ws();
             match self.peek() {
                 Some(b',') => self.pos += 1,

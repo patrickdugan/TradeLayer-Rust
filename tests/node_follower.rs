@@ -1008,3 +1008,173 @@ fn credentials_never_appear_in_any_error_text() {
     }
     assert!(messages.len() >= 10);
 }
+
+#[test]
+fn rpc_rejects_excessive_json_values_and_duplicate_keys() {
+    let mut wide_object = String::from("{");
+    for i in 0..2000 {
+        if i > 0 {
+            wide_object.push(',');
+        }
+        wide_object.push_str(&format!("\"k{i}\":{i}"));
+    }
+    wide_object.push('}');
+    let started = std::time::Instant::now();
+    assert_eq!(
+        error_for_fixed_reply(http(200, &wide_object)),
+        SourceError::MalformedJson("too many JSON values")
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "wide JSON object took too long: {:?}",
+        started.elapsed()
+    );
+
+    let mut wide_array = String::from("[");
+    for i in 0..2000 {
+        if i > 0 {
+            wide_array.push(',');
+        }
+        wide_array.push('0');
+    }
+    wide_array.push(']');
+    assert_eq!(
+        error_for_fixed_reply(http(200, &wide_array)),
+        SourceError::MalformedJson("too many JSON values")
+    );
+
+    assert_eq!(
+        error_for_fixed_reply(http(
+            200,
+            "{\"result\":1,\"result\":2,\"error\":null,\"id\":1}"
+        )),
+        SourceError::MalformedJson("duplicate key")
+    );
+}
+
+#[test]
+fn rpc_rejects_smuggled_or_malformed_http_headers_and_trailing_bytes() {
+    let body = "{\"result\":3,\"error\":null,\"id\":1}";
+    let bad_replies: [(&str, Vec<u8>); 9] = [
+        (
+            "space before colon",
+            format!(
+                "HTTP/1.1 200 OK\r\nTransfer-Encoding : chunked\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .into_bytes(),
+        ),
+        (
+            "space in header name",
+            format!(
+                "HTTP/1.1 200 OK\r\nBad Name: 1\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .into_bytes(),
+        ),
+        (
+            "folded header",
+            format!(
+                "HTTP/1.1 200 OK\r\n folded: 1\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .into_bytes(),
+        ),
+        (
+            "control byte in header",
+            format!(
+                "HTTP/1.1 200 OK\r\nX-Test: a\x00b\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .into_bytes(),
+        ),
+        (
+            "invalid status code",
+            format!(
+                "HTTP/1.1 999 Weird\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .into_bytes(),
+        ),
+        (
+            "gzip content-encoding",
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .into_bytes(),
+        ),
+        (
+            "duplicate identity content-encoding",
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Encoding: identity\r\nContent-Encoding: identity\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .into_bytes(),
+        ),
+        (
+            "too many headers",
+            {
+                let mut reply = String::from("HTTP/1.1 200 OK\r\n");
+                for i in 0..65 {
+                    reply.push_str(&format!("X-H{i}: v\r\n"));
+                }
+                reply.push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
+                reply.into_bytes()
+            },
+        ),
+        (
+            "trailing bytes past content-length",
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}EXTRA",
+                body.len()
+            )
+            .into_bytes(),
+        ),
+    ];
+    for (label, reply) in bad_replies {
+        let err = error_for_fixed_reply(reply);
+        assert!(
+            matches!(err, SourceError::MalformedHttp(_)),
+            "{label}: expected MalformedHttp, got {err:?}"
+        );
+    }
+
+    let identity_ok = format!(
+        "HTTP/1.1 200 OK\r\nContent-Encoding: identity\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .into_bytes();
+    let addr = serve(move |_, _| identity_ok.clone());
+    assert_eq!(rpc_to(addr).best_height().unwrap(), 3);
+}
+
+#[test]
+fn rpc_times_out_on_slowloris_trickle_within_overall_deadline() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let _ = read_request(&mut stream);
+            let trickle = b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{\"result\":1}";
+            for &byte in trickle {
+                if stream.write_all(&[byte]).is_err() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(40));
+            }
+        }
+    });
+    let config = RpcConfig::new(addr, creds(), EndpointPolicy::LoopbackOnly)
+        .unwrap()
+        .with_timeouts(Duration::from_secs(2), Duration::from_millis(250))
+        .unwrap();
+    let started = std::time::Instant::now();
+    let err = RpcBlockSource::new(config).best_height().unwrap_err();
+    assert_eq!(err, SourceError::Timeout);
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "slowloris trickle outlived overall deadline: {:?}",
+        started.elapsed()
+    );
+}

@@ -373,11 +373,13 @@ impl<R: ObservationRpc, P: PrevoutProvider> NodeRunner<R, P> {
             match self.service.serve_one(control) {
                 Ok(ServeOutcome::Idle | ServeOutcome::Stopped) => break,
                 Ok(ServeOutcome::Responded { .. }) => served += 1,
-                // One bad connection does not stop the node.
+                // One bad connection or malformed/oversized request does not stop the node.
                 Err(
                     ServiceError::Transport(_)
                     | ServiceError::Timeout
                     | ServiceError::InvalidHttp
+                    | ServiceError::InvalidRequest
+                    | ServiceError::Capacity
                     | ServiceError::Cancelled,
                 ) => break,
                 Err(error) => return Err(error.into()),

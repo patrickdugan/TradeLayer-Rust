@@ -234,6 +234,13 @@ fn decode_target(target: &str) -> Result<(String, BTreeMap<String, String>)> {
     Ok((path, values))
 }
 
+fn is_loopback_ip(ip: std::net::IpAddr) -> bool {
+    ip.is_loopback()
+        || match ip {
+            std::net::IpAddr::V6(v6) => v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()),
+            std::net::IpAddr::V4(_) => false,
+        }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServeOutcome {
     Idle,
@@ -273,7 +280,7 @@ impl HttpServiceServer {
             }
             Err(error) => return Err(io_error(error)),
         };
-        if !peer.ip().is_loopback() {
+        if !is_loopback_ip(peer.ip()) {
             return Err(ServiceError::InvalidRequest);
         }
         stream.set_nonblocking(false).map_err(io_error)?;
@@ -526,4 +533,36 @@ fn write_response(
     let header=format!("HTTP/1.1 {} Response\r\nContent-Type: {content}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",response.status,response.body.len());
     write_all(stream, header.as_bytes(), start, timeout, control)?;
     write_all(stream, response.body.as_bytes(), start, timeout, control)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_loopback_ip;
+    use std::net::IpAddr;
+
+    #[test]
+    fn is_loopback_ip_accepts_v4_v6_and_v4_mapped_loopback_only() {
+        for addr in [
+            "127.0.0.1",
+            "127.42.0.9",
+            "::1",
+            "::ffff:127.0.0.1",
+            "::ffff:127.0.0.2",
+        ] {
+            let ip: IpAddr = addr.parse().unwrap();
+            assert!(is_loopback_ip(ip), "{addr} should be loopback");
+        }
+        for addr in [
+            "0.0.0.0",
+            "10.0.0.1",
+            "192.168.1.1",
+            "::",
+            "2001:db8::1",
+            "::ffff:10.0.0.1",
+            "::ffff:0.0.0.0",
+        ] {
+            let ip: IpAddr = addr.parse().unwrap();
+            assert!(!is_loopback_ip(ip), "{addr} should not be loopback");
+        }
+    }
 }

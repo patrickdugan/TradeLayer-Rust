@@ -20,8 +20,10 @@ use crate::network_profile::TradeLayerMainnet;
 
 pub const MAX_REQUEST_BODY_BYTES: usize = 64 * 1024;
 pub const MAX_HEADER_BYTES: usize = 8 * 1024;
+pub const MAX_HEADER_LINES: usize = 64;
 pub const MAX_CONCURRENT_CONNECTIONS: usize = 16;
 pub const CONNECTION_TIMEOUT: Duration = Duration::from_secs(5);
+const OVERLOAD_WRITE_TIMEOUT: Duration = Duration::from_millis(50);
 pub const MAX_JSON_DEPTH: usize = 8;
 pub const MAX_JSON_VALUES: usize = 512;
 pub const MAX_JSON_STRING_BYTES: usize = 1024;
@@ -625,6 +627,10 @@ fn is_token_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte)
 }
 
+fn has_forbidden_header_ctl(bytes: &[u8]) -> bool {
+    bytes.iter().any(|&b| (b < 0x20 && b != b'\t') || b == 0x7f)
+}
+
 fn io_to_http(err: &io::Error) -> HttpError {
     match err.kind() {
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => HttpError::RequestTimeout,
@@ -676,11 +682,16 @@ fn parse_head(head: &[u8]) -> Result<usize, HttpError> {
     }
 
     let mut content_length: Option<u64> = None;
-    for line in lines {
+    let mut host_seen = false;
+    let mut content_encoding_seen = false;
+    for (index, line) in lines.enumerate() {
+        if index >= MAX_HEADER_LINES {
+            return Err(HttpError::HeaderTooLarge);
+        }
         if line.starts_with(' ') || line.starts_with('\t') {
             return Err(HttpError::BadRequest);
         }
-        if line.bytes().any(|byte| byte == b'\r' || byte == b'\n') {
+        if has_forbidden_header_ctl(line.as_bytes()) {
             return Err(HttpError::BadRequest);
         }
         let (name, value) = line.split_once(':').ok_or(HttpError::BadRequest)?;
@@ -690,6 +701,21 @@ fn parse_head(head: &[u8]) -> Result<usize, HttpError> {
         let value = value.trim_matches(|c| c == ' ' || c == '\t');
         if name.eq_ignore_ascii_case("transfer-encoding") {
             return Err(HttpError::NotImplemented);
+        }
+        if name.eq_ignore_ascii_case("expect") {
+            return Err(HttpError::BadRequest);
+        }
+        if name.eq_ignore_ascii_case("host") {
+            if host_seen || value.is_empty() {
+                return Err(HttpError::BadRequest);
+            }
+            host_seen = true;
+        }
+        if name.eq_ignore_ascii_case("content-encoding") {
+            if content_encoding_seen || !value.eq_ignore_ascii_case("identity") {
+                return Err(HttpError::BadRequest);
+            }
+            content_encoding_seen = true;
         }
         if name.eq_ignore_ascii_case("content-length") {
             if content_length.is_some() {
@@ -740,8 +766,33 @@ fn reason_phrase(status: u16) -> &'static str {
     }
 }
 
-fn write_response(stream: &TcpStream, status: u16, body: &[u8]) -> io::Result<()> {
-    stream.set_write_timeout(Some(CONNECTION_TIMEOUT))?;
+fn write_all_deadline(stream: &TcpStream, mut bytes: &[u8], deadline: Instant) -> io::Result<()> {
+    let mut out: &TcpStream = stream;
+    while !bytes.is_empty() {
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|left| !left.is_zero())
+            .ok_or_else(|| io::Error::from(io::ErrorKind::TimedOut))?;
+        stream.set_write_timeout(Some(remaining))?;
+        match out.write(bytes) {
+            Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero)),
+            Ok(n) => bytes = &bytes[n..],
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
+}
+
+fn write_response_with_timeout(
+    stream: &TcpStream,
+    status: u16,
+    body: &[u8],
+    timeout: Duration,
+) -> io::Result<()> {
+    let deadline = Instant::now()
+        .checked_add(timeout)
+        .ok_or_else(|| io::Error::from(io::ErrorKind::TimedOut))?;
     let content_type = if body.is_empty() {
         ""
     } else {
@@ -752,10 +803,16 @@ fn write_response(stream: &TcpStream, status: u16, body: &[u8]) -> io::Result<()
         reason_phrase(status),
         body.len()
     );
+    write_all_deadline(stream, head.as_bytes(), deadline)?;
+    if !body.is_empty() {
+        write_all_deadline(stream, body, deadline)?;
+    }
     let mut out: &TcpStream = stream;
-    out.write_all(head.as_bytes())?;
-    out.write_all(body)?;
     out.flush()
+}
+
+fn write_response(stream: &TcpStream, status: u16, body: &[u8]) -> io::Result<()> {
+    write_response_with_timeout(stream, status, body, CONNECTION_TIMEOUT)
 }
 
 /// Read side with an overall deadline for the whole request, so a client
@@ -810,7 +867,7 @@ pub fn serve(listener: TcpListener, state: Arc<JointProtocolState>) -> io::Resul
         };
         if active.fetch_add(1, Ordering::AcqRel) >= MAX_CONCURRENT_CONNECTIONS {
             active.fetch_sub(1, Ordering::AcqRel);
-            let _ = write_response(&stream, 503, &[]);
+            let _ = write_response_with_timeout(&stream, 503, &[], OVERLOAD_WRITE_TIMEOUT);
             continue;
         }
         let slot = ActiveSlot(Arc::clone(&active));

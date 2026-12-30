@@ -241,11 +241,14 @@ fn serve(values: &BTreeMap<String, String>) -> Result<(), Failure> {
             Ok(ServeOutcome::Idle) => std::thread::sleep(Duration::from_millis(2)),
             Ok(ServeOutcome::Responded { .. }) => served += 1,
             Ok(ServeOutcome::Stopped) => break,
-            // One bad connection (reset, timeout, malformed framing) does not stop the service.
+            // One bad connection (reset, timeout, malformed framing, rejected peer/request)
+            // does not stop the service.
             Err(
                 ServiceError::Transport(_)
                 | ServiceError::Timeout
                 | ServiceError::InvalidHttp
+                | ServiceError::InvalidRequest
+                | ServiceError::Capacity
                 | ServiceError::Cancelled,
             ) => {
                 dropped += 1;

@@ -982,3 +982,69 @@ fn binary_serves_a_checkpoint_on_loopback() {
         r#"{"jsonrpc":"2.0","result":{"source":"checkpoint","finalized_height":42,"processed_count":0},"id":5}"#
     ));
 }
+
+#[test]
+fn control_chars_duplicate_host_expect_encoding_and_header_flood_are_refused() {
+    let bad_cases = [
+        (
+            "nul in header",
+            "POST / HTTP/1.1\r\nX-A: a\x00b\r\nContent-Length: 2\r\n\r\n{}",
+            HttpError::BadRequest,
+        ),
+        (
+            "del in header",
+            "POST / HTTP/1.1\r\nX-A: a\x7fb\r\nContent-Length: 2\r\n\r\n{}",
+            HttpError::BadRequest,
+        ),
+        (
+            "duplicate host",
+            "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\n{}",
+            HttpError::BadRequest,
+        ),
+        (
+            "empty host",
+            "POST / HTTP/1.1\r\nHost:   \r\nContent-Length: 2\r\n\r\n{}",
+            HttpError::BadRequest,
+        ),
+        (
+            "expect header",
+            "POST / HTTP/1.1\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\n{}",
+            HttpError::BadRequest,
+        ),
+        (
+            "gzip content-encoding",
+            "POST / HTTP/1.1\r\nContent-Encoding: gzip\r\nContent-Length: 2\r\n\r\n{}",
+            HttpError::BadRequest,
+        ),
+        (
+            "duplicate identity content-encoding",
+            "POST / HTTP/1.1\r\nContent-Encoding: identity\r\nContent-Encoding: identity\r\nContent-Length: 2\r\n\r\n{}",
+            HttpError::BadRequest,
+        ),
+    ];
+    for (label, wire, expected) in bad_cases {
+        let mut reader: &[u8] = wire.as_bytes();
+        assert_eq!(read_http_body(&mut reader), Err(expected), "{label}");
+    }
+
+    let ok_wire = "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Encoding: identity\r\nContent-Length: 2\r\n\r\n{}";
+    let mut reader: &[u8] = ok_wire.as_bytes();
+    assert_eq!(read_http_body(&mut reader).unwrap(), b"{}".to_vec());
+
+    let max_headers = tradelayer_core::rpc_server::MAX_HEADER_LINES;
+    let mut at_cap = String::from("POST / HTTP/1.1\r\n");
+    for i in 0..(max_headers - 1) {
+        at_cap.push_str(&format!("X-H{i}: v\r\n"));
+    }
+    at_cap.push_str("Content-Length: 2\r\n\r\n{}");
+    let mut reader: &[u8] = at_cap.as_bytes();
+    assert_eq!(read_http_body(&mut reader).unwrap(), b"{}".to_vec());
+
+    let mut over_cap = String::from("POST / HTTP/1.1\r\n");
+    for i in 0..max_headers {
+        over_cap.push_str(&format!("X-H{i}: v\r\n"));
+    }
+    over_cap.push_str("Content-Length: 2\r\n\r\n{}");
+    let mut reader: &[u8] = over_cap.as_bytes();
+    assert_eq!(read_http_body(&mut reader), Err(HttpError::HeaderTooLarge));
+}
