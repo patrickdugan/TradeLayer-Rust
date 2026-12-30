@@ -1,0 +1,191 @@
+{
+  "schema": "ZTB_LIVE_E2E_ROUNDTRIP_RECEIPT_V1",
+  "runtime": {
+    "neard_version": "2.14.0",
+    "protocol_version": 88,
+    "chain_id": "test-chain-8tWwe",
+    "epoch_length": 20,
+    "genesis_block_hash_b58": "7EDXhKWL8zrgxd8o4qLdKyzuRZ43YbM4Z3wnqtHD1Mwh"
+  },
+  "compiler": "rustc 1.90.0 (1159e78c4 2025-09-14)",
+  "zero_cargo_toml": true,
+  "zero_external_crates": true,
+  "wasm_contracts": {
+    "mock_nep141_usdc": {
+      "source": "research/near-zk-bridge/sandbox/contracts/mock_nep141_usdc.rs",
+      "byte_length": 29843,
+      "sha256": "57e78a6474c76578ee7ae33e430efc2310d4283560ca8a36addc41fa5690cce7",
+      "func_exports": [
+        "ft_balance_of",
+        "ft_metadata",
+        "ft_resolve_transfer",
+        "ft_total_supply",
+        "ft_transfer",
+        "ft_transfer_call",
+        "mint_test",
+        "new",
+        "storage_balance_of",
+        "storage_deposit"
+      ],
+      "import_count": 18,
+      "import_modules": [
+        "env"
+      ],
+      "audit_passed": true
+    },
+    "ztb_escrow_vault": {
+      "source": "research/near-zk-bridge/sandbox/contracts/ztb_escrow_vault.rs",
+      "byte_length": 57785,
+      "sha256": "453346273902b634d181aad500c955fd8121f1255d229e4b38bd904efe4ad1fb",
+      "func_exports": [
+        "anchor_tl_statement",
+        "begin_payout",
+        "ft_on_transfer",
+        "get_candidate",
+        "get_exit",
+        "new",
+        "on_payout_complete",
+        "pause",
+        "reconcile_reserve",
+        "recover_payout_from_receipt",
+        "register_verified_exit",
+        "submit_btc_header",
+        "vault_state"
+      ],
+      "import_count": 20,
+      "import_modules": [
+        "env"
+      ],
+      "w9_no_admin_transfer_or_upgrade_verified": true,
+      "audit_passed": true
+    }
+  },
+  "pins": {
+    "domain_hex": "1f9059f2e226c8dba2b2d57bc58a63ae4f759f60485d2b333ead5a0e72d666c8",
+    "near_genesis_hex": "5c88d6c3550e67a7b4e23a34ea1cac97a728c13e62ae76d56a1e0d682d5221b4",
+    "btc_genesis_hex": "6fccba6da860f7d5bbb0a4dacc78cc0962146523071132fbf1a3748e0bc0f3f3",
+    "activation_hex": "2acacc928f44f900b4e7a20d12c73bd9c570d28521c5992a4f877de9340466b7",
+    "policy_hex": "a458520e2e66e1aebbab651834b772dd70c0bfd538207fbe0ff74bec11584302",
+    "token_account": "usdc.test.near",
+    "vault_account": "vault.test.near",
+    "property": 1,
+    "activation_block_hash_hex": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+    "activation_height": 100,
+    "init_root_hex": "6604a98dbde66c41206d5aa188b9ebd5378bf7ffde689f1266a23837f7b241fd"
+  },
+  "custody_gates": {
+    "wasm_export_audit_passed": true,
+    "w9_no_admin_transfer_or_upgrade_verified": true,
+    "zero_full_access_keys_verified": true,
+    "vault_access_keys_count": 0,
+    "onchain_code_hashes_match_sha256": true
+  },
+  "light_client_chain_summary": {
+    "update_count": 5,
+    "epoch_handoffs": 4,
+    "intra_epoch_advances": 1,
+    "verified_signatures": 5,
+    "final_head_height": 88,
+    "final_head_hash_b58": "BP7qwpxtAPKE2bu6JiJ2oabeSbyHmGVh7kU95HFm4Kzf",
+    "final_head_hash_hex": "9a3f62ae05e5638fe2dea606568b6fc7cf3eed3488fcbe13226dbb534a76c590"
+  },
+  "nearpay01_a_live_proofs": {
+    "transfer": {
+      "receipt_id_b58": "59UnRtNQqoM2qLqH871NwUYA2GqwgjL5xKxasqu7DCgE",
+      "receipt_id_hex": "3d9acf0e2ab6c82e016b69363ec19daad625f58a15d21787d6ad5c68bfd0f62f",
+      "executor": "usdc.test.near",
+      "outcome_path_len": 0,
+      "shard_path_len": 0,
+      "block_path_len": 5,
+      "nearpay01_a_prove_outcome_passed": true
+    },
+    "receiver": {
+      "receipt_id_b58": "5iFDXfk7NDsxxPf2wPw7DdPNJrjAVBGnGYHqczdjNes2",
+      "receipt_id_hex": "45ffa28db3f7e09f2d70a496b1a628c53523d890ed8245c26cb8d7b04207edb1",
+      "executor": "vault.test.near",
+      "outcome_path_len": 1,
+      "shard_path_len": 0,
+      "block_path_len": 5,
+      "nearpay01_a_prove_outcome_passed": true
+    },
+    "resolver": {
+      "receipt_id_b58": "DA4Gjn6V9FiyNkHwSMg28Y9yCWRTHKYwn3Fu8s8exhfe",
+      "receipt_id_hex": "b49e2b57ecde8d2e9901ecb7bc729110307ff4b5e5e35496a548cb459f4461a9",
+      "executor": "usdc.test.near",
+      "outcome_path_len": 1,
+      "shard_path_len": 0,
+      "block_path_len": 5,
+      "nearpay01_a_prove_outcome_passed": true
+    }
+  },
+  "tradelayer_rust_output": {
+    "statement_wire_bytes": 576,
+    "statement_hash_hex": "2c2470ba65af68119e4b114ef29d012f7a70e93d45d720da2a9d1e40ed1af03c",
+    "bitcoin_packet_hex": "544c4252444730322c2470ba65af68119e4b114ef29d012f7a70e93d45d720da2a9d1e40ed1af03c",
+    "next_root_hex": "fd48786448cceac5f2b1f6817fd1e4a6b0dc0707ec151aecc9324d855d71bddc",
+    "exit_root_hex": "79ff15bb452b13cd72b00e08d96a69d0c9bbb9c5d739167a0445a463ffd39123",
+    "exit_id_hex": "fb96eb5ade802289efc88da027c6e1674d6ca4dae9384489aae77cb260b11354",
+    "exit_leaf_index": 0,
+    "exit_proof_depth": 16,
+    "deposited": "5000000",
+    "minted": "5000000",
+    "burned": "2000000",
+    "outstanding": "3000000",
+    "alice_balance": "3000000",
+    "bob_balance": "0"
+  },
+  "bitcoin_spv": {
+    "anchor_block_hash_hex": "4bf32db505fe9f12e41e9a9113226976e0a36f63c798acd3498764bfa5e34c00",
+    "tip_block_hash_hex": "6cae2f1600f4b2be8280f4e4d5540bf069955a802d66fa106c5188e4567c5e0b",
+    "confirmations": 4,
+    "merkle_branch_len": 1,
+    "submit_header_txs": [
+      "HSKDFVKoYorqeZiMSnsJ2SC2x3wrgsv65HDeSiZX2zf4",
+      "8Q1LCZiyZqN1Xn6cgzroLkpwpXMhhAxJh4wGx27BpHaQ",
+      "E7t2C5FsognpETc1c9jGDaCKo3rQPEahHt6DpbEJzJyF",
+      "4Gn1VcWXQuG5k3RkxkpSakw5fRadWRNzc2rCHz2RM4h6"
+    ]
+  },
+  "near_settlement": {
+    "deposit_tx": "8PuyQeX117vcrHpTXJV7ZQfqD45kGXeFMz1uzkUTdbur",
+    "anchor_tx": "76XfeA3jvdPC3zfrSPBAPNCcV2MX82hQBs6GibhnjEay",
+    "register_exit_tx": "3EfAVqv5fdZb1vKqEBN9LxTxkW5QEgHMLpHF7qFgoCfp",
+    "payout_tx": "DbKnTyhBLDpmxR8MYcXrRc94sxawGQiXCfynfCnY4qhB",
+    "ft_transfer_receipt_b58": "4y5c4S6ez5NHMYHoxVeDFVCDkJCmYg9YRBWApgiuo7DH",
+    "callback_receipt_b58": "H4cfjpJ5bG2btjZViYxankTB3tQnLcjDtp47NRWuN37B",
+    "replay_register_rejected_tx": "Hv3YyFknzLZm5C4RcRwoeEadoWCbnzEy2cYzBNmkpoBs",
+    "replay_payout_rejected_tx": "BrdVfUDFwwTmmRMGY17Wgstq8HyRZkAVS4oqp7dCPgj8",
+    "total_gas_burnt": "99616167210636"
+  },
+  "cross_chain_conservation": {
+    "near_balances": {
+      "alice": "5000000",
+      "vault": "3000000",
+      "bob": "2000000",
+      "total_supply": "10000000"
+    },
+    "tradelayer_accounting": {
+      "D": "5000000",
+      "M": "5000000",
+      "B": "2000000",
+      "O": "3000000",
+      "alice": "3000000",
+      "bob": "0"
+    },
+    "peg_exact_match_O_eq_vault": true,
+    "replay_register_rejected": true,
+    "replay_payout_rejected": true
+  },
+  "authority_flags": {
+    "sandbox_only": true,
+    "live_e2e_roundtrip_verified": true,
+    "live_light_client_outcome_proof_verified": true,
+    "live_sandbox_light_client_chain_verified": true,
+    "native_near_finality_verified": false,
+    "nova_verified": false,
+    "economic_authorized": false,
+    "can_mint": false,
+    "can_redeem": false,
+    "production_ready": false
+  }
+}

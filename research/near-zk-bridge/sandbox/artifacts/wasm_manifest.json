@@ -1,0 +1,57 @@
+{
+  "schema": "ZTB_NEAR_SANDBOX_WASM_MANIFEST_V1",
+  "compiler": "rustc 1.90.0 (1159e78c4 2025-09-14)",
+  "target": "wasm32-unknown-unknown",
+  "zero_cargo_toml": true,
+  "zero_external_crates": true,
+  "contracts": {
+    "mock_nep141_usdc": {
+      "source": "research/near-zk-bridge/sandbox/contracts/mock_nep141_usdc.rs",
+      "byte_length": 29843,
+      "sha256": "57e78a6474c76578ee7ae33e430efc2310d4283560ca8a36addc41fa5690cce7",
+      "func_exports": [
+        "ft_balance_of",
+        "ft_metadata",
+        "ft_resolve_transfer",
+        "ft_total_supply",
+        "ft_transfer",
+        "ft_transfer_call",
+        "mint_test",
+        "new",
+        "storage_balance_of",
+        "storage_deposit"
+      ],
+      "import_count": 18,
+      "import_modules": [
+        "env"
+      ],
+      "audit_passed": true
+    },
+    "ztb_escrow_vault": {
+      "source": "research/near-zk-bridge/sandbox/contracts/ztb_escrow_vault.rs",
+      "byte_length": 57785,
+      "sha256": "453346273902b634d181aad500c955fd8121f1255d229e4b38bd904efe4ad1fb",
+      "func_exports": [
+        "anchor_tl_statement",
+        "begin_payout",
+        "ft_on_transfer",
+        "get_candidate",
+        "get_exit",
+        "new",
+        "on_payout_complete",
+        "pause",
+        "reconcile_reserve",
+        "recover_payout_from_receipt",
+        "register_verified_exit",
+        "submit_btc_header",
+        "vault_state"
+      ],
+      "import_count": 20,
+      "import_modules": [
+        "env"
+      ],
+      "w9_no_admin_transfer_or_upgrade_verified": true,
+      "audit_passed": true
+    }
+  }
+}

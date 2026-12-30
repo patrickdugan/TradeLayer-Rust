@@ -1,0 +1,343 @@
+{
+  "schema": "nearhead01.manifest.v1",
+  "captured_at_utc": "2026-12-30T10:45:31.917Z",
+  "vectors_file": "testnet_epochs.json",
+  "vectors_bytes": 69221,
+  "vectors_sha256": "48792290194b66e5bba1e722a55106e0d3da8b7652b55dd71efbcb285579ea1e",
+  "chain_id": "testnet",
+  "protocol_version": 89,
+  "nearcore_version": "2.15.2",
+  "nearcore_commit": "9f1d56366df7f77f2c3508336a602348ffda236a",
+  "rpc_urls_attempted": [
+    "https://archival-rpc.testnet.near.org",
+    "https://test.rpc.fastnear.com",
+    "https://rpc.testnet.near.org"
+  ],
+  "rpc_urls_used": [
+    "https://test.rpc.fastnear.com"
+  ],
+  "rpc_fallback_notes": [
+    {
+      "url": "https://archival-rpc.testnet.near.org",
+      "method": "status",
+      "error": "HTTP 429"
+    }
+  ],
+  "protocol_parameters": {
+    "genesis_height": 42376888,
+    "genesis_time": "2020-07-31T03:39:42.911378Z",
+    "epoch_length_blocks": 43200,
+    "num_block_producer_seats": 20,
+    "block_producer_kickout_threshold": 80,
+    "max_kickout_stake_perc": 30,
+    "gas_limit": 1000000000000000,
+    "transaction_validity_period": 86400,
+    "shard_count": 10,
+    "unbonding_reference": {
+      "staking_pool_num_epochs_to_unlock": 4,
+      "unbonding_blocks_nominal": 172800,
+      "protocol_stake_transition_epochs": 2,
+      "note": "NEAR standard staking-pool unbonding window is 4 epochs (NUM_EPOCHS_TO_UNLOCK = 4); light client checkpoints must advance strictly within the unbonding window to avoid long-range stake-recycling attacks."
+    }
+  },
+  "observed_producer_sets": [
+    {
+      "for_epoch_id": "69JpFAAiUw3sTqDkkzMMd4CtLuVMECS2Kn3CngrG2eSV",
+      "size": 20,
+      "next_bp_hash": "HneTHxjCPao1v3UUu969EFJuaS3Lm3Wm5Ugbjx2aU7Wx",
+      "key_types": [
+        "ed25519"
+      ],
+      "struct_versions": [
+        "V1"
+      ]
+    },
+    {
+      "for_epoch_id": "yUf4pZuVk2aZUvcutx7JhSHvAyaiUVJuTZbZhSaCcnv",
+      "size": 20,
+      "next_bp_hash": "7DhNuegnC4Uzs67DkTDn8t8iFXCPpQz2NBBXrxwN8Dbk",
+      "key_types": [
+        "ed25519"
+      ],
+      "struct_versions": [
+        "V1"
+      ]
+    },
+    {
+      "for_epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+      "size": 20,
+      "next_bp_hash": "7H8Gyhy7H1V8FecDgnGocqobfW6fzFX2TQQ2Wz2adP1S",
+      "key_types": [
+        "ed25519"
+      ],
+      "struct_versions": [
+        "V1"
+      ]
+    },
+    {
+      "for_epoch_id": "4f5jQPVDy4BMzopjm6uiHezZcYqz7XxGDzrqcymmPPrf",
+      "size": 20,
+      "next_bp_hash": "8U69TuNBREz1QbYhT6fQPKAAtRZbJLWutwHAqMK7Yk4A",
+      "key_types": [
+        "ed25519"
+      ],
+      "struct_versions": [
+        "V1"
+      ]
+    },
+    {
+      "for_epoch_id": "4f5jQPVDy4BMzopjm6uiHezZcYqz7XxGDzrqcymmPPrf",
+      "size": 20,
+      "next_bp_hash": "8U69TuNBREz1QbYhT6fQPKAAtRZbJLWutwHAqMK7Yk4A",
+      "key_types": [
+        "ed25519"
+      ],
+      "struct_versions": [
+        "V1"
+      ]
+    },
+    {
+      "for_epoch_id": "4f5jQPVDy4BMzopjm6uiHezZcYqz7XxGDzrqcymmPPrf",
+      "size": 20,
+      "next_bp_hash": "8U69TuNBREz1QbYhT6fQPKAAtRZbJLWutwHAqMK7Yk4A",
+      "key_types": [
+        "ed25519"
+      ],
+      "struct_versions": [
+        "V1"
+      ]
+    },
+    {
+      "for_epoch_id": "4f5jQPVDy4BMzopjm6uiHezZcYqz7XxGDzrqcymmPPrf",
+      "size": 20,
+      "next_bp_hash": "8U69TuNBREz1QbYhT6fQPKAAtRZbJLWutwHAqMK7Yk4A",
+      "key_types": [
+        "ed25519"
+      ],
+      "struct_versions": [
+        "V1"
+      ]
+    },
+    {
+      "for_epoch_id": "4f5jQPVDy4BMzopjm6uiHezZcYqz7XxGDzrqcymmPPrf",
+      "size": 20,
+      "next_bp_hash": "8U69TuNBREz1QbYhT6fQPKAAtRZbJLWutwHAqMK7Yk4A",
+      "key_types": [
+        "ed25519"
+      ],
+      "struct_versions": [
+        "V1"
+      ]
+    }
+  ],
+  "epoch_chain_summary": {
+    "blocks_captured": 8,
+    "epoch_handoffs": 3,
+    "intra_epoch_advances": 4,
+    "total_verified_signatures": 122,
+    "steps": [
+      {
+        "index": 0,
+        "role": "checkpoint",
+        "height": "284384452",
+        "epoch_id": "6dEcn7CfPDxN3uLVfLM4ScyYc47eMRktLnxSTbg6t2EN",
+        "next_epoch_id": "69JpFAAiUw3sTqDkkzMMd4CtLuVMECS2Kn3CngrG2eSV",
+        "block_hash": "69FdebWShqWVff5LGgsYxMv69c6TFR7Qrqa7kNDm2fcA",
+        "next_bp_hash": "HneTHxjCPao1v3UUu969EFJuaS3Lm3Wm5Ugbjx2aU7Wx",
+        "next_bps_count": 20
+      },
+      {
+        "index": 1,
+        "role": "epoch_handoff",
+        "height": "284427652",
+        "epoch_id": "69JpFAAiUw3sTqDkkzMMd4CtLuVMECS2Kn3CngrG2eSV",
+        "next_epoch_id": "yUf4pZuVk2aZUvcutx7JhSHvAyaiUVJuTZbZhSaCcnv",
+        "block_hash": "2hZToXV9yjr5HrTiAXBows9P32JKweWsEqFfGN4YH9Xh",
+        "next_bp_hash": "7DhNuegnC4Uzs67DkTDn8t8iFXCPpQz2NBBXrxwN8Dbk",
+        "producer_count": 20,
+        "valid_signatures": 19,
+        "signed_stake": "508229619074404325460412028216953",
+        "total_stake": "614671253130798961670930564805585",
+        "stake_bps_ratio": 8268,
+        "next_bps_count": 20
+      },
+      {
+        "index": 2,
+        "role": "epoch_handoff",
+        "height": "284470852",
+        "epoch_id": "yUf4pZuVk2aZUvcutx7JhSHvAyaiUVJuTZbZhSaCcnv",
+        "next_epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+        "block_hash": "9SeKKZjD521DVu5Y3Xq9ue6tX99STGrT9JMXHXo2uS9u",
+        "next_bp_hash": "7H8Gyhy7H1V8FecDgnGocqobfW6fzFX2TQQ2Wz2adP1S",
+        "producer_count": 20,
+        "valid_signatures": 18,
+        "signed_stake": "409917405910061000142189500645388",
+        "total_stake": "614718004387267926751700211445923",
+        "stake_bps_ratio": 6668,
+        "next_bps_count": 20
+      },
+      {
+        "index": 3,
+        "role": "epoch_handoff",
+        "height": "284478737",
+        "epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+        "next_epoch_id": "4f5jQPVDy4BMzopjm6uiHezZcYqz7XxGDzrqcymmPPrf",
+        "block_hash": "9yTxJYjc4zj8S68TYfR5iwZCEpKbNgAe2k3AVgUS6dCk",
+        "next_bp_hash": "8U69TuNBREz1QbYhT6fQPKAAtRZbJLWutwHAqMK7Yk4A",
+        "producer_count": 20,
+        "valid_signatures": 16,
+        "signed_stake": "486238689964886326274812049337799",
+        "total_stake": "614764963638091103555543843091020",
+        "stake_bps_ratio": 7909,
+        "next_bps_count": 20
+      },
+      {
+        "index": 4,
+        "role": "intra_epoch",
+        "height": "284478739",
+        "epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+        "next_epoch_id": "4f5jQPVDy4BMzopjm6uiHezZcYqz7XxGDzrqcymmPPrf",
+        "block_hash": "5cD4JrqELyR42y2XpUSg1Dm2GfT3KiNutmiBobUPKuox",
+        "next_bp_hash": "8U69TuNBREz1QbYhT6fQPKAAtRZbJLWutwHAqMK7Yk4A",
+        "producer_count": 20,
+        "valid_signatures": 17,
+        "signed_stake": "491310992020298429882719962398839",
+        "total_stake": "614764963638091103555543843091020",
+        "stake_bps_ratio": 7991,
+        "next_bps_count": 20
+      },
+      {
+        "index": 5,
+        "role": "intra_epoch",
+        "height": "284478740",
+        "epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+        "next_epoch_id": "4f5jQPVDy4BMzopjm6uiHezZcYqz7XxGDzrqcymmPPrf",
+        "block_hash": "CvYPGBPZhg31UGfas8kDmMAwy7iVJarPiXnD6zwuoQ9e",
+        "next_bp_hash": "8U69TuNBREz1QbYhT6fQPKAAtRZbJLWutwHAqMK7Yk4A",
+        "producer_count": 20,
+        "valid_signatures": 17,
+        "signed_stake": "491310992020298429882719962398839",
+        "total_stake": "614764963638091103555543843091020",
+        "stake_bps_ratio": 7991,
+        "next_bps_count": 20
+      },
+      {
+        "index": 6,
+        "role": "intra_epoch",
+        "height": "284478741",
+        "epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+        "next_epoch_id": "4f5jQPVDy4BMzopjm6uiHezZcYqz7XxGDzrqcymmPPrf",
+        "block_hash": "7CFdzZk1234B9n65Zm7vGi4zMbYp1voguneTivRkFN9k",
+        "next_bp_hash": "8U69TuNBREz1QbYhT6fQPKAAtRZbJLWutwHAqMK7Yk4A",
+        "producer_count": 20,
+        "valid_signatures": 17,
+        "signed_stake": "491310992020298429882719962398839",
+        "total_stake": "614764963638091103555543843091020",
+        "stake_bps_ratio": 7991,
+        "next_bps_count": 20
+      },
+      {
+        "index": 7,
+        "role": "intra_epoch",
+        "height": "284478752",
+        "epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+        "next_epoch_id": "4f5jQPVDy4BMzopjm6uiHezZcYqz7XxGDzrqcymmPPrf",
+        "block_hash": "TwpzvcfBfpoP7iaJDMwjUH69VHjqLwKKwnYg63m4aVa",
+        "next_bp_hash": "8U69TuNBREz1QbYhT6fQPKAAtRZbJLWutwHAqMK7Yk4A",
+        "producer_count": 20,
+        "valid_signatures": 18,
+        "signed_stake": "503234407598300636444283075168540",
+        "total_stake": "614764963638091103555543843091020",
+        "stake_bps_ratio": 8185,
+        "next_bps_count": 20
+      }
+    ]
+  },
+  "pinned_nearcore_light_client_rules": {
+    "nearcore_sources": [
+      "chain/chain/src/lightclient.rs@9f1d56366df7f77f2c3508336a602348ffda236a",
+      "core/primitives/src/block_header.rs@9f1d56366df7f77f2c3508336a602348ffda236a",
+      "core/primitives/src/epoch_sync.rs@9f1d56366df7f77f2c3508336a602348ffda236a",
+      "core/primitives/src/merkle.rs@9f1d56366df7f77f2c3508336a602348ffda236a"
+    ],
+    "inner_lite_borsh_bytes": 208,
+    "inner_lite_fields_order": [
+      "height:u64le",
+      "epoch_id:32B",
+      "next_epoch_id:32B",
+      "prev_state_root:32B",
+      "outcome_root:32B",
+      "timestamp_nanosec:u64le",
+      "next_bp_hash:32B",
+      "block_merkle_root:32B"
+    ],
+    "inner_hash_formula": "SHA256(SHA256(borsh(BlockHeaderInnerLite)) || inner_rest_hash)",
+    "block_hash_formula": "SHA256(inner_hash || prev_block_hash)",
+    "next_block_hash_formula": "SHA256(next_block_inner_hash || block_hash)",
+    "use_versioned_bp_hash_format": true,
+    "next_bp_hash_formula": "SHA256(u32le(len) || concat(0x00 || borsh(ValidatorStakeV1)))",
+    "approval_message_formula": "0x00 || next_block_hash(32B) || u64le(height + 2)",
+    "approval_message_bytes": 41,
+    "quorum_rule": "3 * signed_stake > 2 * total_stake (exact u128 arithmetic)",
+    "signature_policy": "Ed25519 RFC 8032 canonical S < L; fail-closed on any invalid or duplicate approval; exact array length match",
+    "timestamp_rule": "Must parse exact decimal string inner_lite.timestamp_nanosec (never lossy IEEE-754 inner_lite.timestamp)"
+  },
+  "block_raw_sha256": [
+    {
+      "step_index": 0,
+      "height": "284384452",
+      "epoch_id": "6dEcn7CfPDxN3uLVfLM4ScyYc47eMRktLnxSTbg6t2EN",
+      "rpc_block_hash": "69FdebWShqWVff5LGgsYxMv69c6TFR7Qrqa7kNDm2fcA",
+      "raw_json_sha256": "2db4a9d6e9c28606911df47e875fe3758f0db3c7f0b29683428c0f277701805c"
+    },
+    {
+      "step_index": 1,
+      "height": "284427652",
+      "epoch_id": "69JpFAAiUw3sTqDkkzMMd4CtLuVMECS2Kn3CngrG2eSV",
+      "rpc_block_hash": "2hZToXV9yjr5HrTiAXBows9P32JKweWsEqFfGN4YH9Xh",
+      "raw_json_sha256": "bbe9de633796f34fd913d4830a4e9856e491b78d0668b0a3eb3e4fd8f9ae6c61"
+    },
+    {
+      "step_index": 2,
+      "height": "284470852",
+      "epoch_id": "yUf4pZuVk2aZUvcutx7JhSHvAyaiUVJuTZbZhSaCcnv",
+      "rpc_block_hash": "9SeKKZjD521DVu5Y3Xq9ue6tX99STGrT9JMXHXo2uS9u",
+      "raw_json_sha256": "58cc87270bda65dd469d5d469354283ecb3b08922285f7e406f86d40f3800515"
+    },
+    {
+      "step_index": 3,
+      "height": "284478737",
+      "epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+      "rpc_block_hash": "9yTxJYjc4zj8S68TYfR5iwZCEpKbNgAe2k3AVgUS6dCk",
+      "raw_json_sha256": "17093384b4786518e06c8d8d422516bfc0a5152816d1f5a02bc99310e0c468eb"
+    },
+    {
+      "step_index": 4,
+      "height": "284478739",
+      "epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+      "rpc_block_hash": "5cD4JrqELyR42y2XpUSg1Dm2GfT3KiNutmiBobUPKuox",
+      "raw_json_sha256": "fe95e754315daf00b298671f7dddce2ac0fa1080e70d7351041c10091358eb3a"
+    },
+    {
+      "step_index": 5,
+      "height": "284478740",
+      "epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+      "rpc_block_hash": "CvYPGBPZhg31UGfas8kDmMAwy7iVJarPiXnD6zwuoQ9e",
+      "raw_json_sha256": "fa8b4d8a576d604dee064db0f7bdf010d6f244645f4c5153a96fe22ec65b52a2"
+    },
+    {
+      "step_index": 6,
+      "height": "284478741",
+      "epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+      "rpc_block_hash": "7CFdzZk1234B9n65Zm7vGi4zMbYp1voguneTivRkFN9k",
+      "raw_json_sha256": "99481917cefbb2fdd60349b83e9a290a96bad6e4559c7ab72dcb853b9dd5f501"
+    },
+    {
+      "step_index": 7,
+      "height": "284478752",
+      "epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+      "rpc_block_hash": "TwpzvcfBfpoP7iaJDMwjUH69VHjqLwKKwnYg63m4aVa",
+      "raw_json_sha256": "beb8da41b76c27cd4d02be9c51146610ee11b182415780f4b967e157a5ef5467"
+    }
+  ]
+}
