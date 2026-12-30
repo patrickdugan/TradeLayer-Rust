@@ -80,6 +80,13 @@ impl ZkEffect {
             _ => None,
         }
     }
+    /// True when the effect moves custody or balances (phase 2+).
+    /// Phase-1 `StatementReceipt` only records a receipt and moves no value.
+    pub const fn is_value_moving(self) -> bool {
+        match self {
+            Self::StatementReceipt => false,
+        }
+    }
 }
 
 /// A registered statement program. Immutable once recorded.
@@ -657,6 +664,34 @@ pub trait ZkVerifier {
         public_inputs: &[[u8; 32]],
         proof: &[u8],
     ) -> Result<VerifiedStatement, ZkReject>;
+
+    /// True when this verifier replays a previously recorded verdict rather than executing live
+    /// cryptographic proof verification. Recorded verdicts are restricted to local
+    /// `StatementReceipt` replay and are refused fail-closed for any value-moving effect (H2).
+    fn is_recorded(&self) -> bool {
+        false
+    }
+}
+
+/// Fail-closed H2 recorded-verdict policy check over an explicit value-movement classification.
+/// Any custody- or balance-moving effect MUST run a live cryptographic verifier and MUST refuse
+/// `RecordedZkVerifier` (or any verifier returning `is_recorded() == true`).
+pub fn assert_recorded_verdict_policy(
+    value_moving: bool,
+    verifier: &dyn ZkVerifier,
+) -> Result<(), ZkRejectReason> {
+    if value_moving && verifier.is_recorded() {
+        return Err(ZkRejectReason::RecordedVerdictDisallowed);
+    }
+    Ok(())
+}
+
+/// Fail-closed H2 trust boundary for a registered [`ZkEffect`].
+pub fn assert_recorded_verdict_allowed(
+    effect: ZkEffect,
+    verifier: &dyn ZkVerifier,
+) -> Result<(), ZkRejectReason> {
+    assert_recorded_verdict_policy(effect.is_value_moving(), verifier)
 }
 
 /// Deterministic test verifier: accepts exactly [`MOCK_PROOF_MAGIC`] under Nova with a nonempty
@@ -745,6 +780,37 @@ impl RecordedZkVerifier {
         };
         Self { verdict }
     }
+    /// Replays a recorded verdict only when permitted by the H2 trust boundary for `effect`.
+    /// Value-moving effects are refused fail-closed without consulting the recorded verdict.
+    pub fn verify_for_effect(
+        &self,
+        effect: ZkEffect,
+        system: ZkSystem,
+        key_bytes: &[u8],
+        num_steps: u32,
+        public_inputs: &[[u8; 32]],
+        proof: &[u8],
+    ) -> Result<VerifiedStatement, ZkRejectReason> {
+        assert_recorded_verdict_allowed(effect, self)?;
+        self.verify(system, key_bytes, num_steps, public_inputs, proof)
+            .map_err(ZkRejectReason::Verifier)
+    }
+
+    /// Replays a recorded verdict only when `value_moving == false`. Any value-moving custody
+    /// effect is refused fail-closed.
+    pub fn verify_with_value_policy(
+        &self,
+        value_moving: bool,
+        system: ZkSystem,
+        key_bytes: &[u8],
+        num_steps: u32,
+        public_inputs: &[[u8; 32]],
+        proof: &[u8],
+    ) -> Result<VerifiedStatement, ZkRejectReason> {
+        assert_recorded_verdict_policy(value_moving, self)?;
+        self.verify(system, key_bytes, num_steps, public_inputs, proof)
+            .map_err(ZkRejectReason::Verifier)
+    }
 }
 impl ZkVerifier for RecordedZkVerifier {
     fn verify(
@@ -765,6 +831,10 @@ impl ZkVerifier for RecordedZkVerifier {
             }),
             RecordedVerdict::NotReached => Err(ZkReject::MalformedProof),
         }
+    }
+
+    fn is_recorded(&self) -> bool {
+        true
     }
 }
 
@@ -901,6 +971,8 @@ pub enum ZkRejectReason {
     InitialStatePin,
     /// The program's statement key was already consumed by an earlier verified proof.
     StatementConsumed,
+    /// A recorded verdict (`RecordedZkVerifier`) was supplied for a value-moving effect (H2).
+    RecordedVerdictDisallowed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

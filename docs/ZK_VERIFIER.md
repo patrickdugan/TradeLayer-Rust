@@ -293,6 +293,27 @@ opt-in policy.
   registry (programs, receipts, fee policy, type-36 activation, consumed statement keys) is inside the
   embedded owner snapshot as `TLRG\x02` (`TLRG\x03` once a program carries an extension), and `verify` requires the registry policy to equal the config's. A checkpoint is as
   trustworthy as the process that wrote it, like every other recorded verdict.
+
+**Recorded-verdict trust boundary (Audit Finding H2 / W5).**
+
+- `RecordedZkVerifier` maps a receipt reason string (`"zk:verified"` or `zk:rejected:...`) to a
+  verifier verdict without executing proof math. For a node replaying its own local `StatementReceipt`
+  history during checkpoint restoration, rollback, or window eviction, this is a bounded local cache.
+- Importing a foreign receipt bundle or snapshot and trusting `"zk:verified"` without re-running the
+  live cryptographic verifier would make state authentication circular. Therefore:
+  1. `ZkEffect::is_value_moving()` classifies whether an effect can move balances or custody
+     (`false` for phase-1 `StatementReceipt`, `true` for any future phase-2 custody effect).
+  2. `ZkVerifier::is_recorded()` defaults to `false` for live verifiers (`ZkNovaAdapter`,
+     `MockZkVerifier`) and returns `true` on `RecordedZkVerifier`.
+  3. `assert_recorded_verdict_allowed(effect, verifier)` and
+     `assert_recorded_verdict_policy(value_moving, verifier)` enforce fail-closed refusal
+     (`ZkRejectReason::RecordedVerdictDisallowed`) whenever `verifier.is_recorded()` is `true` for a
+     value-moving effect. Both `Registry::zk_outcome` and `consensus_source::execute_block_unverified`
+     enforce this boundary before accepting any verdict, and `RecordedZkVerifier::verify_for_effect` /
+     `verify_with_value_policy` expose the same policy gate directly.
+  4. Any value-moving custody effect (including bridge deposit admission) MUST execute a live
+     cryptographic verifier (`ZkNovaAdapter` / native consensus verification) and NEVER accept a
+     recorded `"zk:verified"` receipt as proof authority.
 - Query. `tl_getZkReceipts` reads `registry().zk_receipts()` of the node's economic state.
 - Cost. The source history keeps a frame in hex, so a 12 KB Nova proof takes about 24 KB of the 16 MiB
   source-history budget (`MAX_SOURCE_HISTORY_BYTES`), which covers the frames retained in the rollback

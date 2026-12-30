@@ -1,0 +1,2324 @@
+{
+  "schema": "ZTB_LIVE_SANDBOX_DEPOSIT_BUNDLE_V1",
+  "runtime": {
+    "neard_version": "2.14.0",
+    "protocol_version": 88,
+    "chain_id": "test-chain-FRvqI",
+    "epoch_length": 20,
+    "genesis_block_hash_b58": "41gEviqEMzCo1h2dprw52adph2vHcaR3r4FoMpBpHz3z",
+    "genesis_block_hash_hex": "2cbf6e017839306d1a9437e55f9822bece15e852e99f736268715fd1adf6d421"
+  },
+  "pins": {
+    "domain_hex": "1916e80e3fb8829392bfebd2f2df2f90129a49dc2b238756a0c4530ae4d71124",
+    "near_genesis_hex": "2cbf6e017839306d1a9437e55f9822bece15e852e99f736268715fd1adf6d421",
+    "btc_genesis_hex": "6fccba6da860f7d5bbb0a4dacc78cc0962146523071132fbf1a3748e0bc0f3f3",
+    "activation_hex": "2acacc928f44f900b4e7a20d12c73bd9c570d28521c5992a4f877de9340466b7",
+    "policy_hex": "c0fe6c35ff5b83191895f268c0698dcc0fd2880df4aff976fb9a7226ec3607cc",
+    "token_account": "usdc.test.near",
+    "vault_account": "vault.test.near",
+    "property": 1,
+    "activation_block_hash_hex": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+    "activation_height": 100,
+    "init_root_hex": "c1db56750946c5a296578f30894f1e0d37e133f561b16a96fc66adb38c47ed2c",
+    "usdc_wasm_sha256": "86161339ea914ea9168e9845d543c7b87d3789f09afccca26e5001a5d2b51606",
+    "vault_wasm_sha256": "0b56b22fe4b0976ca41a41c970749dca1579ebbca255641e187aa8b70ba449d4"
+  },
+  "deposit": {
+    "tx_hash_b58": "6UuCAz6C4hGVw4Zt9LmQG7yVu3ZNJa67KUWtxjDQVEQV",
+    "sender": "alice.test.near",
+    "recipient_script_hash": "175103334cd571717ea717473a6822a25a6aa5572b2e9abc9f58ebbe7685da1d",
+    "requested_atoms": "5000000",
+    "retained_atoms": "5000000",
+    "unused_atoms": "0",
+    "candidate_seq": 1,
+    "transfer_receipt_id_b58": "3y1FcwgQH2yhuEnrvYdHeGUkSKBQb2tgYm155hvGkiMC",
+    "receiver_receipt_id_b58": "5E5zVUg4fQifXkjzhoFwK4bGbP9v2dUohKPVVLQpCWKD",
+    "resolver_receipt_id_b58": "2AWFuND51zVxCBUs2zzdtTaHFAXYHqCRM9EH1rxeEZTU",
+    "resolver_block_height": 126,
+    "gas_refund_receipt_ids_b58": [
+      "D4c4ahYFmFjQKX3sTBFX54k5VbVk2ancjt25LAfYgYKH",
+      "9jiHioQvtJzmqkNsNZoXQaaD9yBDvVnVRx4CS8YDWwJy",
+      "CBaFbPkdpydh4j23dxPX52iS5h7PVUnFC9ai2btHBoDQ"
+    ],
+    "total_receipts_in_tx": 6,
+    "gas_burnt_total": "6371475671566"
+  },
+  "light_client_head": {
+    "block_hash_b58": "B6XbopQAmpyNQLWBMNmqmx39Ay8GeiJGq8QYrqo4qbub",
+    "block_hash_hex": "95ff5f7b94b04e270caa0c57dab5994495f6217c539554c1d1a01a11f976eba2",
+    "block_height": 131,
+    "block_merkle_root_b58": "2fKjB2AEkBVAMcsR62edVr4KdaJ8jbRh39FskCNKYTKb",
+    "block_merkle_root_hex": "18aceeb79f7b1f7739503064429ba218ceeb470e3eaf53f0f1eb467c2f130c36",
+    "epoch_id": "3UYWFqHU4dAPbPTjKV4gn5UwJkFrj3gXqwTNwM1XuDA3",
+    "next_epoch_id": "5c1NTFtXXsmxiaQyHmZbe4crpKAUYUGsESK35VpPL1KN",
+    "next_bp_hash": "5qKxEhGzFpDnYCgcxg5v68XqmV37xgGgYJWJCJCsNPkb",
+    "updates_count": 7,
+    "epoch_handoffs": 6,
+    "verified_signatures": 7
+  },
+  "nearpay01_a_live_verification": {
+    "transfer": {
+      "receipt_id_b58": "3y1FcwgQH2yhuEnrvYdHeGUkSKBQb2tgYm155hvGkiMC",
+      "receipt_id_hex": "2c102f25ca83a3cdcd44c32a54c296dca45f3c18303ab041f49070470ec8221f",
+      "executor": "usdc.test.near",
+      "outcome_path_len": 0,
+      "shard_path_len": 0,
+      "block_path_len": 8,
+      "nearpay01_a_prove_outcome_passed": true
+    },
+    "receiver": {
+      "receipt_id_b58": "5E5zVUg4fQifXkjzhoFwK4bGbP9v2dUohKPVVLQpCWKD",
+      "receipt_id_hex": "3ec8f11affa9c73c74d622293cc946923c6f1f0dcc92fa4c3f8e497604e474fc",
+      "executor": "vault.test.near",
+      "outcome_path_len": 1,
+      "shard_path_len": 0,
+      "block_path_len": 8,
+      "nearpay01_a_prove_outcome_passed": true
+    },
+    "resolver": {
+      "receipt_id_b58": "2AWFuND51zVxCBUs2zzdtTaHFAXYHqCRM9EH1rxeEZTU",
+      "receipt_id_hex": "114afec1a201e9a5494c05db0999fa8e35dabd18f95b4c61a09c9406e2be1b77",
+      "executor": "usdc.test.near",
+      "outcome_path_len": 1,
+      "shard_path_len": 0,
+      "block_path_len": 8,
+      "nearpay01_a_prove_outcome_passed": true
+    }
+  },
+  "raw_rpc": {
+    "experimental_tx_status": {
+      "final_execution_status": "FINAL",
+      "receipts": [
+        {
+          "predecessor_id": "alice.test.near",
+          "priority": 0,
+          "receipt": {
+            "Action": {
+              "actions": [
+                {
+                  "FunctionCall": {
+                    "args": "eyJyZWNlaXZlcl9pZCI6InZhdWx0LnRlc3QubmVhciIsImFtb3VudCI6IjUwMDAwMDAiLCJtc2ciOiJaVEJfREVQT1NJVF9NU0dfVjE6MTkxNmU4MGUzZmI4ODI5MzkyYmZlYmQyZjJkZjJmOTAxMjlhNDlkYzJiMjM4NzU2YTBjNDUzMGFlNGQ3MTEyNDoxNzUxMDMzMzRjZDU3MTcxN2VhNzE3NDczYTY4MjJhMjVhNmFhNTU3MmIyZTlhYmM5ZjU4ZWJiZTc2ODVkYTFkOmZ1bGwifQ==",
+                    "deposit": "1",
+                    "gas": 150000000000000,
+                    "method_name": "ft_transfer_call"
+                  }
+                }
+              ],
+              "gas_price": "1000000000",
+              "input_data_ids": [],
+              "is_promise_yield": false,
+              "output_data_receivers": [],
+              "signer_id": "alice.test.near",
+              "signer_public_key": "ed25519:4VhdNLNypVbZySUJ45eAKtN4n77sp5xVwKDJNudo664B"
+            }
+          },
+          "receipt_id": "3y1FcwgQH2yhuEnrvYdHeGUkSKBQb2tgYm155hvGkiMC",
+          "receiver_id": "usdc.test.near"
+        },
+        {
+          "predecessor_id": "usdc.test.near",
+          "priority": 0,
+          "receipt": {
+            "Action": {
+              "actions": [
+                {
+                  "FunctionCall": {
+                    "args": "eyJzZW5kZXJfaWQiOiJhbGljZS50ZXN0Lm5lYXIiLCJhbW91bnQiOiI1MDAwMDAwIiwibXNnIjoiWlRCX0RFUE9TSVRfTVNHX1YxOjE5MTZlODBlM2ZiODgyOTM5MmJmZWJkMmYyZGYyZjkwMTI5YTQ5ZGMyYjIzODc1NmEwYzQ1MzBhZTRkNzExMjQ6MTc1MTAzMzM0Y2Q1NzE3MTdlYTcxNzQ3M2E2ODIyYTI1YTZhYTU1NzJiMmU5YWJjOWY1OGViYmU3Njg1ZGExZDpmdWxsIn0=",
+                    "deposit": "0",
+                    "gas": 45000000000000,
+                    "method_name": "ft_on_transfer"
+                  }
+                }
+              ],
+              "gas_price": "1000000000",
+              "input_data_ids": [],
+              "is_promise_yield": false,
+              "output_data_receivers": [
+                {
+                  "data_id": "Cui9PyvXfqPP4QXLFGnH1eoto1ofqWR4Bzsdy85ssb39",
+                  "receiver_id": "usdc.test.near"
+                }
+              ],
+              "signer_id": "alice.test.near",
+              "signer_public_key": "ed25519:4VhdNLNypVbZySUJ45eAKtN4n77sp5xVwKDJNudo664B"
+            }
+          },
+          "receipt_id": "5E5zVUg4fQifXkjzhoFwK4bGbP9v2dUohKPVVLQpCWKD",
+          "receiver_id": "vault.test.near"
+        },
+        {
+          "predecessor_id": "system",
+          "priority": 0,
+          "receipt": {
+            "Action": {
+              "actions": [
+                {
+                  "Transfer": {
+                    "deposit": "45686848304895500000000"
+                  }
+                }
+              ],
+              "gas_price": "0",
+              "input_data_ids": [],
+              "is_promise_yield": false,
+              "output_data_receivers": [],
+              "signer_id": "alice.test.near",
+              "signer_public_key": "ed25519:4VhdNLNypVbZySUJ45eAKtN4n77sp5xVwKDJNudo664B"
+            }
+          },
+          "receipt_id": "D4c4ahYFmFjQKX3sTBFX54k5VbVk2ancjt25LAfYgYKH",
+          "receiver_id": "alice.test.near"
+        },
+        {
+          "predecessor_id": "usdc.test.near",
+          "priority": 0,
+          "receipt": {
+            "Action": {
+              "actions": [
+                {
+                  "FunctionCall": {
+                    "args": "eyJzZW5kZXJfaWQiOiJhbGljZS50ZXN0Lm5lYXIiLCJyZWNlaXZlcl9pZCI6InZhdWx0LnRlc3QubmVhciIsImFtb3VudCI6IjUwMDAwMDAifQ==",
+                    "deposit": "0",
+                    "gas": 25000000000000,
+                    "method_name": "ft_resolve_transfer"
+                  }
+                }
+              ],
+              "gas_price": "1000000000",
+              "input_data_ids": [
+                "Cui9PyvXfqPP4QXLFGnH1eoto1ofqWR4Bzsdy85ssb39"
+              ],
+              "is_promise_yield": false,
+              "output_data_receivers": [],
+              "signer_id": "alice.test.near",
+              "signer_public_key": "ed25519:4VhdNLNypVbZySUJ45eAKtN4n77sp5xVwKDJNudo664B"
+            }
+          },
+          "receipt_id": "2AWFuND51zVxCBUs2zzdtTaHFAXYHqCRM9EH1rxeEZTU",
+          "receiver_id": "usdc.test.near"
+        },
+        {
+          "predecessor_id": "system",
+          "priority": 0,
+          "receipt": {
+            "Action": {
+              "actions": [
+                {
+                  "Transfer": {
+                    "deposit": "25784971511217100000000"
+                  }
+                }
+              ],
+              "gas_price": "0",
+              "input_data_ids": [],
+              "is_promise_yield": false,
+              "output_data_receivers": [],
+              "signer_id": "alice.test.near",
+              "signer_public_key": "ed25519:4VhdNLNypVbZySUJ45eAKtN4n77sp5xVwKDJNudo664B"
+            }
+          },
+          "receipt_id": "9jiHioQvtJzmqkNsNZoXQaaD9yBDvVnVRx4CS8YDWwJy",
+          "receiver_id": "alice.test.near"
+        },
+        {
+          "predecessor_id": "system",
+          "priority": 0,
+          "receipt": {
+            "Action": {
+              "actions": [
+                {
+                  "Transfer": {
+                    "deposit": "78878463825745800000000"
+                  }
+                }
+              ],
+              "gas_price": "0",
+              "input_data_ids": [],
+              "is_promise_yield": false,
+              "output_data_receivers": [],
+              "signer_id": "alice.test.near",
+              "signer_public_key": "ed25519:4VhdNLNypVbZySUJ45eAKtN4n77sp5xVwKDJNudo664B"
+            }
+          },
+          "receipt_id": "CBaFbPkdpydh4j23dxPX52iS5h7PVUnFC9ai2btHBoDQ",
+          "receiver_id": "alice.test.near"
+        }
+      ],
+      "receipts_outcome": [
+        {
+          "block_hash": "GPi36KmPQcWqFpk8CNqouiDPC4Cq9iXzk1Qey2khyrdy",
+          "id": "3y1FcwgQH2yhuEnrvYdHeGUkSKBQb2tgYm155hvGkiMC",
+          "outcome": {
+            "executor_id": "usdc.test.near",
+            "gas_burnt": 2332597886562,
+            "logs": [
+              "EVENT_JSON:{\"standard\":\"nep141\",\"version\":\"1.0.0\",\"event\":\"ft_transfer\",\"data\":[{\"old_owner_id\":\"alice.test.near\",\"new_owner_id\":\"vault.test.near\",\"amount\":\"5000000\"}]}"
+            ],
+            "metadata": {
+              "contracts": [
+                {
+                  "local": "A2R9yrgvtnduxPRMiKobGrU1RHMExNf3wVnRoF42PgHB"
+                }
+              ],
+              "gas_profile": [
+                {
+                  "cost": "FUNCTION_CALL_BASE",
+                  "cost_category": "ACTION_COST",
+                  "gas_used": "400000000000"
+                },
+                {
+                  "cost": "FUNCTION_CALL_BYTE",
+                  "cost_category": "ACTION_COST",
+                  "gas_used": "11002348924"
+                },
+                {
+                  "cost": "NEW_ACTION_RECEIPT",
+                  "cost_category": "ACTION_COST",
+                  "gas_used": "289092464624"
+                },
+                {
+                  "cost": "BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "7148738997"
+                },
+                {
+                  "cost": "CONTRACT_LOADING_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "35445963"
+                },
+                {
+                  "cost": "CONTRACT_LOADING_BYTES",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "32871655215"
+                },
+                {
+                  "cost": "LOG_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "3543313050"
+                },
+                {
+                  "cost": "LOG_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "2217396888"
+                },
+                {
+                  "cost": "PROMISE_RETURN",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "560152386"
+                },
+                {
+                  "cost": "READ_CACHED_TRIE_NODE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "25080000000"
+                },
+                {
+                  "cost": "READ_MEMORY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "46977537600"
+                },
+                {
+                  "cost": "READ_MEMORY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "2638125102"
+                },
+                {
+                  "cost": "READ_REGISTER_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "12585825930"
+                },
+                {
+                  "cost": "READ_REGISTER_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "27104550"
+                },
+                {
+                  "cost": "STORAGE_HAS_KEY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "162119689875"
+                },
+                {
+                  "cost": "STORAGE_HAS_KEY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "1170052110"
+                },
+                {
+                  "cost": "STORAGE_READ_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "112713691498"
+                },
+                {
+                  "cost": "STORAGE_READ_KEY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "1052386122"
+                },
+                {
+                  "cost": "STORAGE_READ_VALUE_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "179552128"
+                },
+                {
+                  "cost": "STORAGE_WRITE_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "128393472000"
+                },
+                {
+                  "cost": "STORAGE_WRITE_EVICTED_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "1027753824"
+                },
+                {
+                  "cost": "STORAGE_WRITE_KEY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "2396417478"
+                },
+                {
+                  "cost": "STORAGE_WRITE_VALUE_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "992593248"
+                },
+                {
+                  "cost": "TOUCHING_TRIE_NODE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "34200000000"
+                },
+                {
+                  "cost": "UTF8_DECODING_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "9335337183"
+                },
+                {
+                  "cost": "UTF8_DECODING_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "57441354363"
+                },
+                {
+                  "cost": "WASM_INSTRUCTION",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "61194123012"
+                },
+                {
+                  "cost": "WRITE_MEMORY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "16822769166"
+                },
+                {
+                  "cost": "WRITE_MEMORY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "792617652"
+                },
+                {
+                  "cost": "WRITE_REGISTER_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "20058657402"
+                },
+                {
+                  "cost": "WRITE_REGISTER_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "353545452"
+                }
+              ],
+              "version": 4
+            },
+            "receipt_ids": [
+              "5E5zVUg4fQifXkjzhoFwK4bGbP9v2dUohKPVVLQpCWKD",
+              "2AWFuND51zVxCBUs2zzdtTaHFAXYHqCRM9EH1rxeEZTU",
+              "CBaFbPkdpydh4j23dxPX52iS5h7PVUnFC9ai2btHBoDQ"
+            ],
+            "status": {
+              "SuccessReceiptId": "2AWFuND51zVxCBUs2zzdtTaHFAXYHqCRM9EH1rxeEZTU"
+            },
+            "tokens_burnt": "233259788656200000000"
+          },
+          "proof": []
+        },
+        {
+          "block_hash": "995GA2SRakiJ1HGiFw8oDB3K4BPmSV4dQoRZdzV3TGYN",
+          "id": "5E5zVUg4fQifXkjzhoFwK4bGbP9v2dUohKPVVLQpCWKD",
+          "outcome": {
+            "executor_id": "vault.test.near",
+            "gas_burnt": 2017165161885,
+            "logs": [
+              "ZTB_DEPOSIT_V1:1916e80e3fb8829392bfebd2f2df2f90129a49dc2b238756a0c4530ae4d71124:1:alice.test.near:175103334cd571717ea717473a6822a25a6aa5572b2e9abc9f58ebbe7685da1d:5000000:0"
+            ],
+            "metadata": {
+              "contracts": [
+                {
+                  "local": "mGAECTFNHfezg5y6V1t4fdZH8eiJQ2ZWM6P2w1CweGT"
+                }
+              ],
+              "gas_profile": [
+                {
+                  "cost": "NEW_DATA_RECEIPT_BYTE",
+                  "cost_category": "ACTION_COST",
+                  "gas_used": "194687178"
+                },
+                {
+                  "cost": "BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "9531651996"
+                },
+                {
+                  "cost": "CONTRACT_LOADING_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "35445963"
+                },
+                {
+                  "cost": "CONTRACT_LOADING_BYTES",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "73809539905"
+                },
+                {
+                  "cost": "LOG_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "3543313050"
+                },
+                {
+                  "cost": "LOG_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "2270192052"
+                },
+                {
+                  "cost": "READ_CACHED_TRIE_NODE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "45600000000"
+                },
+                {
+                  "cost": "READ_MEMORY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "44367674400"
+                },
+                {
+                  "cost": "READ_MEMORY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "1805633175"
+                },
+                {
+                  "cost": "READ_REGISTER_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "25171651860"
+                },
+                {
+                  "cost": "READ_REGISTER_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "29470038"
+                },
+                {
+                  "cost": "STORAGE_HAS_KEY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "54039896625"
+                },
+                {
+                  "cost": "STORAGE_HAS_KEY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "184745070"
+                },
+                {
+                  "cost": "STORAGE_READ_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "450854765992"
+                },
+                {
+                  "cost": "STORAGE_READ_KEY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "2290487442"
+                },
+                {
+                  "cost": "STORAGE_READ_VALUE_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "409603292"
+                },
+                {
+                  "cost": "STORAGE_WRITE_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "192590208000"
+                },
+                {
+                  "cost": "STORAGE_WRITE_EVICTED_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "513876912"
+                },
+                {
+                  "cost": "STORAGE_WRITE_KEY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "2325934611"
+                },
+                {
+                  "cost": "STORAGE_WRITE_VALUE_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "5800466793"
+                },
+                {
+                  "cost": "TOUCHING_TRIE_NODE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "38760000000"
+                },
+                {
+                  "cost": "UTF8_DECODING_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "3111779061"
+                },
+                {
+                  "cost": "UTF8_DECODING_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "50151842388"
+                },
+                {
+                  "cost": "WASM_INSTRUCTION",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "57577287636"
+                },
+                {
+                  "cost": "WRITE_MEMORY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "28037948610"
+                },
+                {
+                  "cost": "WRITE_MEMORY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "814407828"
+                },
+                {
+                  "cost": "WRITE_REGISTER_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "34386269832"
+                },
+                {
+                  "cost": "WRITE_REGISTER_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "391561092"
+                }
+              ],
+              "version": 4
+            },
+            "receipt_ids": [
+              "D4c4ahYFmFjQKX3sTBFX54k5VbVk2ancjt25LAfYgYKH"
+            ],
+            "status": {
+              "SuccessValue": "IjAi"
+            },
+            "tokens_burnt": "201716516188500000000"
+          },
+          "proof": [
+            {
+              "direction": "Right",
+              "hash": "A1N87fuuD6u9ky4Qrj1BV193JLq2j7KvKJpoeB8rQh83"
+            }
+          ]
+        },
+        {
+          "block_hash": "ALxDwmWUSd3bt8qDidzNNLzAvtjf99nhxQ5u8d9DiHSi",
+          "id": "D4c4ahYFmFjQKX3sTBFX54k5VbVk2ancjt25LAfYgYKH",
+          "outcome": {
+            "executor_id": "alice.test.near",
+            "gas_burnt": 223182562500,
+            "logs": [],
+            "metadata": {
+              "contracts": [
+                null
+              ],
+              "gas_profile": [],
+              "version": 4
+            },
+            "receipt_ids": [],
+            "status": {
+              "SuccessValue": ""
+            },
+            "tokens_burnt": "0"
+          },
+          "proof": [
+            {
+              "direction": "Right",
+              "hash": "4hgpMXthR6MuYySXmavTjdDYiPC8yhkXcrR2BxD4LN6s"
+            }
+          ]
+        },
+        {
+          "block_hash": "ALxDwmWUSd3bt8qDidzNNLzAvtjf99nhxQ5u8d9DiHSi",
+          "id": "2AWFuND51zVxCBUs2zzdtTaHFAXYHqCRM9EH1rxeEZTU",
+          "outcome": {
+            "executor_id": "usdc.test.near",
+            "gas_burnt": 1033138181169,
+            "logs": [],
+            "metadata": {
+              "contracts": [
+                {
+                  "local": "A2R9yrgvtnduxPRMiKobGrU1RHMExNf3wVnRoF42PgHB"
+                }
+              ],
+              "gas_profile": [
+                {
+                  "cost": "BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "3971521665"
+                },
+                {
+                  "cost": "CONTRACT_LOADING_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "35445963"
+                },
+                {
+                  "cost": "CONTRACT_LOADING_BYTES",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "32871655215"
+                },
+                {
+                  "cost": "READ_MEMORY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "5219726400"
+                },
+                {
+                  "cost": "READ_MEMORY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "49417329"
+                },
+                {
+                  "cost": "READ_REGISTER_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "10068660744"
+                },
+                {
+                  "cost": "READ_REGISTER_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "11137506"
+                },
+                {
+                  "cost": "STORAGE_HAS_KEY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "54039896625"
+                },
+                {
+                  "cost": "STORAGE_HAS_KEY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "123163380"
+                },
+                {
+                  "cost": "WASM_INSTRUCTION",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "15370727592"
+                },
+                {
+                  "cost": "WRITE_MEMORY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "11215179444"
+                },
+                {
+                  "cost": "WRITE_MEMORY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "307786236"
+                },
+                {
+                  "cost": "WRITE_REGISTER_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "11462089944"
+                },
+                {
+                  "cost": "WRITE_REGISTER_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "106443792"
+                }
+              ],
+              "version": 4
+            },
+            "receipt_ids": [
+              "9jiHioQvtJzmqkNsNZoXQaaD9yBDvVnVRx4CS8YDWwJy"
+            ],
+            "status": {
+              "SuccessValue": "IjUwMDAwMDAi"
+            },
+            "tokens_burnt": "103313818116900000000"
+          },
+          "proof": [
+            {
+              "direction": "Left",
+              "hash": "C8aeqkz3bTNZQ8kXaxKL6iFp8DAbve6L1vsXBEC9Bgyj"
+            }
+          ]
+        },
+        {
+          "block_hash": "5JEhdDZ66P2dTYukfVqMwDT3iCYcSUph5EkcrwHNUtnF",
+          "id": "9jiHioQvtJzmqkNsNZoXQaaD9yBDvVnVRx4CS8YDWwJy",
+          "outcome": {
+            "executor_id": "alice.test.near",
+            "gas_burnt": 223182562500,
+            "logs": [],
+            "metadata": {
+              "contracts": [
+                null
+              ],
+              "gas_profile": [],
+              "version": 4
+            },
+            "receipt_ids": [],
+            "status": {
+              "SuccessValue": ""
+            },
+            "tokens_burnt": "0"
+          },
+          "proof": []
+        },
+        {
+          "block_hash": "995GA2SRakiJ1HGiFw8oDB3K4BPmSV4dQoRZdzV3TGYN",
+          "id": "CBaFbPkdpydh4j23dxPX52iS5h7PVUnFC9ai2btHBoDQ",
+          "outcome": {
+            "executor_id": "alice.test.near",
+            "gas_burnt": 223182562500,
+            "logs": [],
+            "metadata": {
+              "contracts": [
+                null
+              ],
+              "gas_profile": [],
+              "version": 4
+            },
+            "receipt_ids": [],
+            "status": {
+              "SuccessValue": ""
+            },
+            "tokens_burnt": "0"
+          },
+          "proof": [
+            {
+              "direction": "Left",
+              "hash": "FynKx6VyME9Ljvg31BFzK94cLyP9GB2ZnfSHnq8FdLmu"
+            }
+          ]
+        }
+      ],
+      "status": {
+        "SuccessValue": "IjUwMDAwMDAi"
+      },
+      "transaction": {
+        "actions": [
+          {
+            "FunctionCall": {
+              "args": "eyJyZWNlaXZlcl9pZCI6InZhdWx0LnRlc3QubmVhciIsImFtb3VudCI6IjUwMDAwMDAiLCJtc2ciOiJaVEJfREVQT1NJVF9NU0dfVjE6MTkxNmU4MGUzZmI4ODI5MzkyYmZlYmQyZjJkZjJmOTAxMjlhNDlkYzJiMjM4NzU2YTBjNDUzMGFlNGQ3MTEyNDoxNzUxMDMzMzRjZDU3MTcxN2VhNzE3NDczYTY4MjJhMjVhNmFhNTU3MmIyZTlhYmM5ZjU4ZWJiZTc2ODVkYTFkOmZ1bGwifQ==",
+              "deposit": "1",
+              "gas": 150000000000000,
+              "method_name": "ft_transfer_call"
+            }
+          }
+        ],
+        "hash": "6UuCAz6C4hGVw4Zt9LmQG7yVu3ZNJa67KUWtxjDQVEQV",
+        "nonce": 17000001,
+        "priority_fee": 0,
+        "public_key": "ed25519:4VhdNLNypVbZySUJ45eAKtN4n77sp5xVwKDJNudo664B",
+        "receiver_id": "usdc.test.near",
+        "signature": "ed25519:4uttyvT5FdkmFkJyUJ58G5B2iymWVphyxytgAvC6Ge7AK5EtPSgB5bzqYsBtMiYKs6LYCgZampprQhQ2TK9R65fD",
+        "signer_id": "alice.test.near"
+      },
+      "transaction_outcome": {
+        "block_hash": "CfbVLcB4dWsoPFq9b8U38Xc5qqpo2xJMFsM2ms3Gi2co",
+        "id": "6UuCAz6C4hGVw4Zt9LmQG7yVu3ZNJa67KUWtxjDQVEQV",
+        "outcome": {
+          "executor_id": "alice.test.near",
+          "gas_burnt": 319026754450,
+          "logs": [],
+          "metadata": {
+            "gas_profile": null,
+            "version": 1
+          },
+          "receipt_ids": [
+            "3y1FcwgQH2yhuEnrvYdHeGUkSKBQb2tgYm155hvGkiMC"
+          ],
+          "status": {
+            "SuccessReceiptId": "3y1FcwgQH2yhuEnrvYdHeGUkSKBQb2tgYm155hvGkiMC"
+          },
+          "tokens_burnt": "31902675445000000000"
+        },
+        "proof": []
+      }
+    },
+    "light_client_head_block": {
+      "author": "test.near",
+      "chunks": [
+        {
+          "balance_burnt": "0",
+          "bandwidth_requests": {
+            "V1": {
+              "requests": []
+            }
+          },
+          "chunk_hash": "AwP3jW7wPDAnnZuj84HFjVzKphCcCn6qrTH7fdaZBMmc",
+          "congestion_info": {
+            "allowed_shard": 0,
+            "buffered_receipts_gas": "0",
+            "delayed_receipts_gas": "0",
+            "receipt_bytes": 0
+          },
+          "encoded_length": 8,
+          "encoded_merkle_root": "79Bt7ivt9Qhp3c6dJYnueaTyPVweYxZRpQHASRRAiyuy",
+          "gas_limit": 1000000000000000,
+          "gas_used": 0,
+          "height_created": 131,
+          "height_included": 131,
+          "outcome_root": "11111111111111111111111111111111",
+          "outgoing_receipts_root": "H4Rd6SGeEBTbxkitsCdzfu9xL9HtZ2eHoPCQXUeZ6bW4",
+          "prev_block_hash": "JBbLsxvD9jWhYYmAnP3Fz7vKq5ZBjp9LMZ6GMZSzay53",
+          "prev_state_root": "9ashZLXKkFntzV2MtNNFSPgy3GGsbaJAY2wGdruXMvf6",
+          "proposed_split": null,
+          "rent_paid": "0",
+          "shard_id": 0,
+          "signature": "ed25519:4NvdMrKFX4tiivZ5RHPMttys19YTPFsgFxj8Ks9W6x9fvt9hD1S9RNKdRKK6tiPaHVXfP5zcpQfK2x2kzFZoWSTy",
+          "tx_root": "11111111111111111111111111111111",
+          "validator_proposals": [],
+          "validator_reward": "0"
+        }
+      ],
+      "header": {
+        "approvals": [
+          "ed25519:2dJNctw12foefgeQfNL2Xk17MZ3EFmbspArFTjt81MSEte3gWLhWNTvczrDccyhfyndT5jozKW781uBSRspU3zU6"
+        ],
+        "block_body_hash": "7vdh4ko8SiXFa349qLCki1yDySsgdiVfLJirxPx4n7Sh",
+        "block_merkle_root": "2fKjB2AEkBVAMcsR62edVr4KdaJ8jbRh39FskCNKYTKb",
+        "block_ordinal": 132,
+        "challenges_result": [],
+        "challenges_root": "11111111111111111111111111111111",
+        "chunk_endorsements": [
+          [
+            1
+          ]
+        ],
+        "chunk_headers_root": "DAvTn4TjYZNwW76n6SMo1ZgZPYzFE2UBHBnRyu9JcaMV",
+        "chunk_mask": [
+          true
+        ],
+        "chunk_receipts_root": "9ETNjrt6MkwTgSVMMbpukfxRshSD1avBUUa4R4NuqwHv",
+        "chunk_tx_root": "7tkzFg8RHBmMw1ncRJZCCZAizgq4rwCftTKYLce8RU8t",
+        "chunks_included": 1,
+        "epoch_id": "3UYWFqHU4dAPbPTjKV4gn5UwJkFrj3gXqwTNwM1XuDA3",
+        "epoch_sync_data_hash": null,
+        "gas_price": "100000000",
+        "hash": "B6XbopQAmpyNQLWBMNmqmx39Ay8GeiJGq8QYrqo4qbub",
+        "height": 131,
+        "last_ds_final_block": "JBbLsxvD9jWhYYmAnP3Fz7vKq5ZBjp9LMZ6GMZSzay53",
+        "last_final_block": "P3U8BXQhY9WXNdXzybGtdsUR7jTh3TZC6wosBt7NAkP",
+        "latest_protocol_version": 88,
+        "next_bp_hash": "5qKxEhGzFpDnYCgcxg5v68XqmV37xgGgYJWJCJCsNPkb",
+        "next_epoch_id": "5c1NTFtXXsmxiaQyHmZbe4crpKAUYUGsESK35VpPL1KN",
+        "outcome_root": "7tkzFg8RHBmMw1ncRJZCCZAizgq4rwCftTKYLce8RU8t",
+        "prev_hash": "JBbLsxvD9jWhYYmAnP3Fz7vKq5ZBjp9LMZ6GMZSzay53",
+        "prev_height": 130,
+        "prev_state_root": "9Xe8fXyEJwjkQNnnQHTjgMKb8MREnmUAvsM5KCPbgSkN",
+        "random_value": "7J3u1U1mPJYfw8ayw7CsmnqfuiJo8r8LABAB7iU7Koeu",
+        "rent_paid": "0",
+        "shard_split": null,
+        "signature": "ed25519:33JHkND8uRt8YEbtayFUmWjwmJjTzZ975avKj3LTXbArdLNunZpRs1yrBef8GiBDsSWFqQucdrDKtdVFsPE4fX1B",
+        "timestamp": 1798646921864032500,
+        "timestamp_nanosec": "1798646921864032566",
+        "total_supply": "2050000055411146117968489580414335",
+        "validator_proposals": [],
+        "validator_reward": "0"
+      }
+    },
+    "light_client_chain": {
+      "genesis_block_hash_b58": "41gEviqEMzCo1h2dprw52adph2vHcaR3r4FoMpBpHz3z",
+      "genesis_block_hash_hex": "2cbf6e017839306d1a9437e55f9822bece15e852e99f736268715fd1adf6d421",
+      "genesis_header": {
+        "approvals": [],
+        "block_body_hash": "oUyRm9F3XPTCGPPu9jPL4EQ68iHwLK9LyYbXn5zEHeR",
+        "block_merkle_root": "11111111111111111111111111111111",
+        "block_ordinal": 1,
+        "challenges_result": [],
+        "challenges_root": "11111111111111111111111111111111",
+        "chunk_endorsements": [],
+        "chunk_headers_root": "EvcSgGAHceBZrszsQHCs7TtwjnubxbB5ihzdGqjKuNu4",
+        "chunk_mask": [
+          true
+        ],
+        "chunk_receipts_root": "7tkzFg8RHBmMw1ncRJZCCZAizgq4rwCftTKYLce8RU8t",
+        "chunk_tx_root": "7tkzFg8RHBmMw1ncRJZCCZAizgq4rwCftTKYLce8RU8t",
+        "chunks_included": 1,
+        "epoch_id": "11111111111111111111111111111111",
+        "epoch_sync_data_hash": null,
+        "gas_price": "100000000",
+        "hash": "41gEviqEMzCo1h2dprw52adph2vHcaR3r4FoMpBpHz3z",
+        "height": 0,
+        "last_ds_final_block": "11111111111111111111111111111111",
+        "last_final_block": "11111111111111111111111111111111",
+        "latest_protocol_version": 88,
+        "next_bp_hash": "7KcF9PS37nPwK1xXW2zTDKP9HjPKiRWB4CeMNxpDs7by",
+        "next_epoch_id": "11111111111111111111111111111111",
+        "outcome_root": "11111111111111111111111111111111",
+        "prev_hash": "11111111111111111111111111111111",
+        "prev_height": 0,
+        "prev_state_root": "GokTNscGx4b7J7HRcPruLqcMqzftvK4DM2W5DrnHEKAa",
+        "random_value": "11111111111111111111111111111111",
+        "rent_paid": "0",
+        "shard_split": null,
+        "signature": "ed25519:1111111111111111111111111111111111111111111111111111111111111111",
+        "timestamp": 1798646903096127500,
+        "timestamp_nanosec": "1798646903096127375",
+        "total_supply": "2050000000000000000000000000000000",
+        "validator_proposals": [],
+        "validator_reward": "0"
+      },
+      "genesis_validators": [
+        {
+          "account_id": "test.near",
+          "public_key": "ed25519:9DpLuryHmUFahTh9KESHorWwkXhXaHkiyeAVTiskYWoJ",
+          "stake": "50000000000000000000000000000000",
+          "validator_stake_struct_version": "V1"
+        }
+      ],
+      "updates": [
+        {
+          "approvals_after_next": [
+            "ed25519:5MhG9YkgmrGbkt8cVZWKSd6U8Sv1ZQVbKYJhBb3eZWzptoumNxsAkE5dfksK4EZEZ5AZGnXT3SpkBqrZTr52u2kv"
+          ],
+          "inner_lite": {
+            "block_merkle_root": "7sSqLnqZ6FkoYcNZpt4ZHmBSd7GEXZyXZH6b7hnvyBep",
+            "epoch_id": "11111111111111111111111111111111",
+            "height": 18,
+            "next_bp_hash": "7KcF9PS37nPwK1xXW2zTDKP9HjPKiRWB4CeMNxpDs7by",
+            "next_epoch_id": "41gEviqEMzCo1h2dprw52adph2vHcaR3r4FoMpBpHz3z",
+            "outcome_root": "HArpxenNqvjuEsCaiM2zVyY2JjcxP2K4fgc4c35VFDb3",
+            "prev_state_root": "8N2f4dkR2RQ3crnwzqC5AZCTxg22pktKYtdPs5Q7LCuZ",
+            "timestamp": 1798646907814633000,
+            "timestamp_nanosec": "1798646907814633081"
+          },
+          "inner_rest_hash": "4vfj612PgXEPwaR6vUBTJmDqsK6KqZ5DvtjNiMVgGsdm",
+          "next_block_inner_hash": "HcsR2yNFmdp4y7miSasWHAyEXznxvSSTbCSKDKUzLpY1",
+          "next_bps": [
+            {
+              "account_id": "test.near",
+              "public_key": "ed25519:9DpLuryHmUFahTh9KESHorWwkXhXaHkiyeAVTiskYWoJ",
+              "stake": "50000000000000000000000000000000",
+              "validator_stake_struct_version": "V1"
+            }
+          ],
+          "prev_block_hash": "DTJzKC4ga2BMMa8jaUpsxASPs7BXgCSWdaCAXv5KdABp"
+        },
+        {
+          "approvals_after_next": [
+            "ed25519:3JeGV8Un1MzB6rbQhT94qRpSgqorHn29H348iCDfkXLeLisnY91ngWiDCAYLExMeTZSf5gE2sVnX5FvyKYNzQRMJ"
+          ],
+          "inner_lite": {
+            "block_merkle_root": "3oRF6ZoS9aYXt6rgzNkvS5vQ5puefX6jUGs6DyTETmqp",
+            "epoch_id": "41gEviqEMzCo1h2dprw52adph2vHcaR3r4FoMpBpHz3z",
+            "height": 38,
+            "next_bp_hash": "45nZ5zJb6Ya8nTRBdtdoMC4YVpvx4zzkHJGxpyNCF3Kd",
+            "next_epoch_id": "EEbh5TrEqFfR4uU79HaDBonFb25cVZK8hLrXbMVU6iNi",
+            "outcome_root": "CgeHCKQSsyRGEzunyt4FivtP53eiH1hLno9Z9wWH35qN",
+            "prev_state_root": "ExdT7obqkmmdBTNrAJCEGMfyCQktxbDdGonYNMz7Te9y",
+            "timestamp": 1798646910300148500,
+            "timestamp_nanosec": "1798646910300148520"
+          },
+          "inner_rest_hash": "M1xod1cJQdPKezA7HaqBH6dPzE43bWMcrm41LmnTEtY",
+          "next_block_inner_hash": "2XWebZJQpiqdyy2AevhGsRJQyEQdH9kxHKg4cQWzqrps",
+          "next_bps": [
+            {
+              "account_id": "test.near",
+              "public_key": "ed25519:9DpLuryHmUFahTh9KESHorWwkXhXaHkiyeAVTiskYWoJ",
+              "stake": "50000013449354356188357967383419",
+              "validator_stake_struct_version": "V1"
+            }
+          ],
+          "prev_block_hash": "9JwYwmF1wqKsqDFkXXkVVar2pDW81TYVoJc7skMTUhE3"
+        },
+        {
+          "approvals_after_next": [
+            "ed25519:2x6jRXmDAESN6FFn44zSDLnDEVZdWxmxhLf1xPFWxxedn7LhrhkAVrMC4eVB7HW3ZisqkK9hvPkJxsdATmoavwZX"
+          ],
+          "inner_lite": {
+            "block_merkle_root": "2nfmaw91BZVZ3JqALpe8vKvD12xSwvLLtMSiXrV9xVch",
+            "epoch_id": "EEbh5TrEqFfR4uU79HaDBonFb25cVZK8hLrXbMVU6iNi",
+            "height": 58,
+            "next_bp_hash": "AyrgBg2zwWVPwzGRDSRFs5VXxhZAY4Sg12snrwjfEGY2",
+            "next_epoch_id": "CcPSHLgYRyAK6QBThdESz5X4qVhBSJ6wUof6RccAf5tK",
+            "outcome_root": "7tkzFg8RHBmMw1ncRJZCCZAizgq4rwCftTKYLce8RU8t",
+            "prev_state_root": "9Ym8mrLqmAFT6VsV8KhdMCta4zbvwKsfAoUV7vc9ogxc",
+            "timestamp": 1798646912787079000,
+            "timestamp_nanosec": "1798646912787078842"
+          },
+          "inner_rest_hash": "64iue5joHzUDzLzyySM6XYsoBprsoeGE719wDQ7GL5Yw",
+          "next_block_inner_hash": "7pPBTj8YL9fVqJvxdrw8xDMT6PzjEvd5TVcQF4bfmGJx",
+          "next_bps": [
+            {
+              "account_id": "test.near",
+              "public_key": "ed25519:9DpLuryHmUFahTh9KESHorWwkXhXaHkiyeAVTiskYWoJ",
+              "stake": "50000020731720286971558880967969",
+              "validator_stake_struct_version": "V1"
+            }
+          ],
+          "prev_block_hash": "AWe3su2knWAKrDKR2hojoTYNk2Lt8hirV6x1nSscwgKY"
+        },
+        {
+          "approvals_after_next": [
+            "ed25519:4GT9VSWSjbHQ98YH1rx1o9gjKMqHzud6Z5dNqt2k2r248uHBobN9NL41H4M3pJLBZp1PrpLTem1k8Z6WRopDTPQ4"
+          ],
+          "inner_lite": {
+            "block_merkle_root": "Hb1G8G3kF9RGdNCpQSznQKRTec2WYPuTQR4iHHyezZ2B",
+            "epoch_id": "CcPSHLgYRyAK6QBThdESz5X4qVhBSJ6wUof6RccAf5tK",
+            "height": 78,
+            "next_bp_hash": "wcruux415jA3HDuD5dUUtfTCo28krhvCgBQ3oGh1GA2",
+            "next_epoch_id": "DrzyisXkn9Sb7VVRih7gyj9LbUxbuW45tSAXGunHNEWb",
+            "outcome_root": "58UqZLKCWQ76uwdrQtFiLXyLbPxtNUCBxKzc5MMtTw5B",
+            "prev_state_root": "89b6wQw6bGe9P2QHupsEkz7QYhjWMTN57rixwGEXfykC",
+            "timestamp": 1798646915281723400,
+            "timestamp_nanosec": "1798646915281723295"
+          },
+          "inner_rest_hash": "BuLF5bhLu5JmqT93YvCKrZunotd3C2EsRWGrUL96Z8YF",
+          "next_block_inner_hash": "DNnkyWKkfgHEPXQDfBuAprjcrqrKHYHWeNSYDz59zyE4",
+          "next_bps": [
+            {
+              "account_id": "test.near",
+              "public_key": "ed25519:9DpLuryHmUFahTh9KESHorWwkXhXaHkiyeAVTiskYWoJ",
+              "stake": "50000027998606882897066776577374",
+              "validator_stake_struct_version": "V1"
+            }
+          ],
+          "prev_block_hash": "5v32gx8mGVWzXz9T8jPwWyj7bexYwkNJkFiJxBk7RZPi"
+        },
+        {
+          "approvals_after_next": [
+            "ed25519:54wbxfo3eBJZoXsYcARmTxjSjT4imqefxbyR7srnYQoaUTKgmDUbwhrf8s8Zp9Maa8cECKWu1mzAZJCn4XPsqCPd"
+          ],
+          "inner_lite": {
+            "block_merkle_root": "BbLZ9Jb7d8rVkfe8oqZBURnFY8RguoeVsVQdLjBbVQ7L",
+            "epoch_id": "DrzyisXkn9Sb7VVRih7gyj9LbUxbuW45tSAXGunHNEWb",
+            "height": 98,
+            "next_bp_hash": "B4wjQmbgBrRFRZ6KjNVuLwWbHuihmfAg2uCjwq5qCpn3",
+            "next_epoch_id": "7E4EVEkHugmXf7PxeLyH9TRzLqXW9AJxMV2EmXqKEWwB",
+            "outcome_root": "7tkzFg8RHBmMw1ncRJZCCZAizgq4rwCftTKYLce8RU8t",
+            "prev_state_root": "3Fsr2pMU1Ng5YBCnURdwBKLH1P45XcMNGcs2V3nB1Mtx",
+            "timestamp": 1798646917765521200,
+            "timestamp_nanosec": "1798646917765521027"
+          },
+          "inner_rest_hash": "26DBGvHm1V1bcm6TgMDKJYmFXtoPUpnq5P7jszVUMQcj",
+          "next_block_inner_hash": "eGmZr2eZj6hro3g8PuJNDCqaSrsQgDLbwtsJcRY35bL",
+          "next_bps": [
+            {
+              "account_id": "test.near",
+              "public_key": "ed25519:9DpLuryHmUFahTh9KESHorWwkXhXaHkiyeAVTiskYWoJ",
+              "stake": "50000035296649254633807784177477",
+              "validator_stake_struct_version": "V1"
+            }
+          ],
+          "prev_block_hash": "GJeqyEsjNzZaSjjt5yweyVQgegj3CtAZ4F4LGjSPsTtg"
+        },
+        {
+          "approvals_after_next": [
+            "ed25519:35Pqwk7fDyw7RAtkmD4qHkoBxjuMdThXSBAwHSEacYcHGZLm6XVmPqvcDZMJaUy9muobqZajK4jpAg5N4hMgES9v"
+          ],
+          "inner_lite": {
+            "block_merkle_root": "8i5SMrB6TzoczxSmMq8qyDVPNW5JZdYNffdy9T4oMAPD",
+            "epoch_id": "7E4EVEkHugmXf7PxeLyH9TRzLqXW9AJxMV2EmXqKEWwB",
+            "height": 118,
+            "next_bp_hash": "CdhKCbQfD4FxVv3zvjTg249kyYAxpFqL7iVPfELPrB6A",
+            "next_epoch_id": "3UYWFqHU4dAPbPTjKV4gn5UwJkFrj3gXqwTNwM1XuDA3",
+            "outcome_root": "D9YezTffLCw2CDxPHRBAZzHczbGjN8VdmvAJfKXfFBMN",
+            "prev_state_root": "7GUH7PY7gyyEZvVVimtp2LU9ojtBaUQYABea3ps4zUpz",
+            "timestamp": 1798646920248824800,
+            "timestamp_nanosec": "1798646920248824912"
+          },
+          "inner_rest_hash": "4AAyRX2sAaQnV3x9gc6NSXWbd8RiqrQ4tc4cn5tsvhgr",
+          "next_block_inner_hash": "9THiyUnasnhn9rGh2FZW4ZjpG9a1fAzVtzeLcms2mMTm",
+          "next_bps": [
+            {
+              "account_id": "test.near",
+              "public_key": "ed25519:9DpLuryHmUFahTh9KESHorWwkXhXaHkiyeAVTiskYWoJ",
+              "stake": "50000042552645575236364010568394",
+              "validator_stake_struct_version": "V1"
+            }
+          ],
+          "prev_block_hash": "4ghBj2ovuVms1kqXcez2iKasVNtQhph6xtaLvW7KyBxh"
+        },
+        {
+          "approvals_after_next": [
+            "ed25519:3uNQYkeUaZQ6Y8Aj2w7BYXWfGUXSjsZ7FvUj3pQAPJ8ykLYs6o7WqYWddmNdgATGeARffdKZbTP2wh4r953GqpMq"
+          ],
+          "inner_lite": {
+            "block_merkle_root": "2fKjB2AEkBVAMcsR62edVr4KdaJ8jbRh39FskCNKYTKb",
+            "epoch_id": "3UYWFqHU4dAPbPTjKV4gn5UwJkFrj3gXqwTNwM1XuDA3",
+            "height": 131,
+            "next_bp_hash": "5qKxEhGzFpDnYCgcxg5v68XqmV37xgGgYJWJCJCsNPkb",
+            "next_epoch_id": "5c1NTFtXXsmxiaQyHmZbe4crpKAUYUGsESK35VpPL1KN",
+            "outcome_root": "7tkzFg8RHBmMw1ncRJZCCZAizgq4rwCftTKYLce8RU8t",
+            "prev_state_root": "9Xe8fXyEJwjkQNnnQHTjgMKb8MREnmUAvsM5KCPbgSkN",
+            "timestamp": 1798646921864032500,
+            "timestamp_nanosec": "1798646921864032566"
+          },
+          "inner_rest_hash": "6GLp8a7NboErJzJ2q51f1oaaCJDEj2Qxbyb1rCRDs5RR",
+          "next_block_inner_hash": "7f9ZR8WP9MR7yt1Wm2v4qEaeHUPnNyNymz8dAEQChTg6",
+          "next_bps": [
+            {
+              "account_id": "test.near",
+              "public_key": "ed25519:9DpLuryHmUFahTh9KESHorWwkXhXaHkiyeAVTiskYWoJ",
+              "stake": "50000049817687444273687858633837",
+              "validator_stake_struct_version": "V1"
+            }
+          ],
+          "prev_block_hash": "JBbLsxvD9jWhYYmAnP3Fz7vKq5ZBjp9LMZ6GMZSzay53"
+        }
+      ]
+    },
+    "receipt_blocks": {
+      "GPi36KmPQcWqFpk8CNqouiDPC4Cq9iXzk1Qey2khyrdy": {
+        "author": "test.near",
+        "chunks": [
+          {
+            "balance_burnt": "31902675445000000000",
+            "bandwidth_requests": {
+              "V1": {
+                "requests": []
+              }
+            },
+            "chunk_hash": "2Cipb68y9izj6Tg6hCT1temCKST9YEwoJjkMMJqKrq4U",
+            "congestion_info": {
+              "allowed_shard": 0,
+              "buffered_receipts_gas": "0",
+              "delayed_receipts_gas": "0",
+              "receipt_bytes": 0
+            },
+            "encoded_length": 421,
+            "encoded_merkle_root": "61bTPYSPnFLLGD2TaNqmk5C4oU4r91f9HFTHVwNjfXbK",
+            "gas_limit": 1000000000000000,
+            "gas_used": 319026754450,
+            "height_created": 124,
+            "height_included": 124,
+            "outcome_root": "4pFKMcGnjEZKusdX8ZtPV49KidMGYJdP1veK3f6339HY",
+            "outgoing_receipts_root": "5RazuM3jswZAb2zaio9MUxNR8GxXDXeoYxqJZLLwzSDL",
+            "prev_block_hash": "CfbVLcB4dWsoPFq9b8U38Xc5qqpo2xJMFsM2ms3Gi2co",
+            "prev_state_root": "58pCXR9kHkbMfLY8d9We9bEkerfK4K1naxkoSsvfUPV2",
+            "proposed_split": null,
+            "rent_paid": "0",
+            "shard_id": 0,
+            "signature": "ed25519:2RHks5MdtstGHjavmTMHWYmEugoGX2ZFgzw5jdbuXaEwphMvdk1GXcraeeXc4yUnsPJpcghC5KvCy26j53FV7oan",
+            "tx_root": "11111111111111111111111111111111",
+            "validator_proposals": [],
+            "validator_reward": "0"
+          }
+        ],
+        "header": {
+          "approvals": [
+            "ed25519:3YJrjwQUpaR782aCzvDQqo4K5PqLjpddk2NXwVB6x8SxfKifRACpwezfAMbdyzZm6uBaHEsEufdGYEDPnTmGkkSc"
+          ],
+          "block_body_hash": "DNEHHj8cRqZxJZs27C4xCz4zTus6d7uNHepBvVXENmjH",
+          "block_merkle_root": "GpsxjU3gWu85LL7UcyuaDQdL3Go2KiyGfbfceA8Jw9wQ",
+          "block_ordinal": 125,
+          "challenges_result": [],
+          "challenges_root": "11111111111111111111111111111111",
+          "chunk_endorsements": [
+            [
+              1
+            ]
+          ],
+          "chunk_headers_root": "FZNTFvQZyZo4Km7caR8hc6uuxRo4jtZwE76aNi7f1AY5",
+          "chunk_mask": [
+            true
+          ],
+          "chunk_receipts_root": "9hSVDU7uwroULVh7F4azfx2ydibpY3XGXkvT34cdKpUq",
+          "chunk_tx_root": "7tkzFg8RHBmMw1ncRJZCCZAizgq4rwCftTKYLce8RU8t",
+          "chunks_included": 1,
+          "epoch_id": "3UYWFqHU4dAPbPTjKV4gn5UwJkFrj3gXqwTNwM1XuDA3",
+          "epoch_sync_data_hash": null,
+          "gas_price": "100000000",
+          "hash": "GPi36KmPQcWqFpk8CNqouiDPC4Cq9iXzk1Qey2khyrdy",
+          "height": 124,
+          "last_ds_final_block": "CfbVLcB4dWsoPFq9b8U38Xc5qqpo2xJMFsM2ms3Gi2co",
+          "last_final_block": "fBm2Ms4uPeQ869rRyr3W2xBN4nGvnELqHwSZabBHKiJ",
+          "latest_protocol_version": 88,
+          "next_bp_hash": "5qKxEhGzFpDnYCgcxg5v68XqmV37xgGgYJWJCJCsNPkb",
+          "next_epoch_id": "5c1NTFtXXsmxiaQyHmZbe4crpKAUYUGsESK35VpPL1KN",
+          "outcome_root": "94QmijmPVwH2vhuzUbB5xBnTnSUuQo19699LTveLFsK8",
+          "prev_hash": "CfbVLcB4dWsoPFq9b8U38Xc5qqpo2xJMFsM2ms3Gi2co",
+          "prev_height": 123,
+          "prev_state_root": "8q22kw7adpMLSyhy9LGWKSTohKTnBGewFHqMBV9mLKF1",
+          "random_value": "8mfk3NvRhfqYZw1D3d6cqm4Hh1MSqSJLaaXvv9rxgA4m",
+          "rent_paid": "0",
+          "shard_split": null,
+          "signature": "ed25519:2AWN84dUe9hCVJY8fjMqs2dJw7MbiVmXaE7xB7WdHbMv8dN9m8g6nvqKxNmei4Q5sEUsBxgfaLPKGEPU37aX41Rd",
+          "timestamp": 1798646920988381400,
+          "timestamp_nanosec": "1798646920988381439",
+          "total_supply": "2050000055411684408091451180414335",
+          "validator_proposals": [],
+          "validator_reward": "0"
+        }
+      },
+      "995GA2SRakiJ1HGiFw8oDB3K4BPmSV4dQoRZdzV3TGYN": {
+        "author": "test.near",
+        "chunks": [
+          {
+            "balance_burnt": "233259788656200000000",
+            "bandwidth_requests": {
+              "V1": {
+                "requests": []
+              }
+            },
+            "chunk_hash": "GQtSfVP9xcWM91YszmkFT28RmADjd7TrX74WKXRsaNBK",
+            "congestion_info": {
+              "allowed_shard": 0,
+              "buffered_receipts_gas": "0",
+              "delayed_receipts_gas": "0",
+              "receipt_bytes": 0
+            },
+            "encoded_length": 943,
+            "encoded_merkle_root": "HvUQk81b62hAjjcZLQ1s3c8uUi8PCgZMoafR56wqzvac",
+            "gas_limit": 1000000000000000,
+            "gas_used": 2332597886562,
+            "height_created": 125,
+            "height_included": 125,
+            "outcome_root": "HUFGxTnqGJUkGvbWApCFifYsg8uCEjQ4Fny8wM2PTzFa",
+            "outgoing_receipts_root": "8oYrc1c3JjZ4PrTuGBrrm2Rpmg3JMcs3VrVawRgCSBQM",
+            "prev_block_hash": "GPi36KmPQcWqFpk8CNqouiDPC4Cq9iXzk1Qey2khyrdy",
+            "prev_state_root": "8bc65L9cYLMpeiojJK4HZ2R1EaEAddqMjhaZ1fuFRzv7",
+            "proposed_split": null,
+            "rent_paid": "0",
+            "shard_id": 0,
+            "signature": "ed25519:2KMCoHExuJkwzRZAxGany4KagHTTHsryEJfN5PpYrGGcrMtopehQqcTHSZ45EksuYZ1q7HncE3wjZXXySoj9AyXy",
+            "tx_root": "11111111111111111111111111111111",
+            "validator_proposals": [],
+            "validator_reward": "0"
+          }
+        ],
+        "header": {
+          "approvals": [
+            "ed25519:4qsPftCg3JqN33tLYEJRCUjebSPNVsDA84VWkooega8qRLv16LSwb9PnpMgZqmZempJPKesWNdy8NFDhH8QU5FRm"
+          ],
+          "block_body_hash": "83eXhNpYhusnRB2uA4VToYi8VVRUk4sqnTYj684qnaFY",
+          "block_merkle_root": "FkEUapyVCJUwefnHfW8XWnwppshsGhHeTtmYzE96vnYe",
+          "block_ordinal": 126,
+          "challenges_result": [],
+          "challenges_root": "11111111111111111111111111111111",
+          "chunk_endorsements": [
+            [
+              1
+            ]
+          ],
+          "chunk_headers_root": "yVBup1AMH86RDVaJ5ivjt5uTNgKpp3HRZ6ZpuEo4SBd",
+          "chunk_mask": [
+            true
+          ],
+          "chunk_receipts_root": "3QxV38SZAnrXquN39sjfRSAUQPEUjpMVFKZga4jT68xy",
+          "chunk_tx_root": "7tkzFg8RHBmMw1ncRJZCCZAizgq4rwCftTKYLce8RU8t",
+          "chunks_included": 1,
+          "epoch_id": "3UYWFqHU4dAPbPTjKV4gn5UwJkFrj3gXqwTNwM1XuDA3",
+          "epoch_sync_data_hash": null,
+          "gas_price": "100000000",
+          "hash": "995GA2SRakiJ1HGiFw8oDB3K4BPmSV4dQoRZdzV3TGYN",
+          "height": 125,
+          "last_ds_final_block": "GPi36KmPQcWqFpk8CNqouiDPC4Cq9iXzk1Qey2khyrdy",
+          "last_final_block": "CfbVLcB4dWsoPFq9b8U38Xc5qqpo2xJMFsM2ms3Gi2co",
+          "latest_protocol_version": 88,
+          "next_bp_hash": "5qKxEhGzFpDnYCgcxg5v68XqmV37xgGgYJWJCJCsNPkb",
+          "next_epoch_id": "5c1NTFtXXsmxiaQyHmZbe4crpKAUYUGsESK35VpPL1KN",
+          "outcome_root": "5yE8BbeSAx2FRuSNfVoFg73cCDmGcAaF4YkPGuvkQjh",
+          "prev_hash": "GPi36KmPQcWqFpk8CNqouiDPC4Cq9iXzk1Qey2khyrdy",
+          "prev_height": 124,
+          "prev_state_root": "8WGxP5Uu5qMHVdwkvtPZ8tgX9h5E2co6CzkXYtTJxUTm",
+          "random_value": "9uAWMyeoChpWTbDYqM1pWEAQMTuFiwqvUnTXF2AbaahW",
+          "rent_paid": "0",
+          "shard_split": null,
+          "signature": "ed25519:4D1PynGbpDamJdscEj18C3DyUbnbkC6zkCr5MvLSivTYUvxbsjaDwaBidcKs1SQSZbKgZ9C7dRSXWBAh2abdaZmf",
+          "timestamp": 1798646921111444700,
+          "timestamp_nanosec": "1798646921111444694",
+          "total_supply": "2050000055411451148302794980414335",
+          "validator_proposals": [],
+          "validator_reward": "0"
+        }
+      },
+      "ALxDwmWUSd3bt8qDidzNNLzAvtjf99nhxQ5u8d9DiHSi": {
+        "author": "test.near",
+        "chunks": [
+          {
+            "balance_burnt": "201716516188500000000",
+            "bandwidth_requests": {
+              "V1": {
+                "requests": []
+              }
+            },
+            "chunk_hash": "AGjkAxXzLEU3wqoBUFs6ptGeR9DQhpAK9QL8tMC6TFPC",
+            "congestion_info": {
+              "allowed_shard": 0,
+              "buffered_receipts_gas": "0",
+              "delayed_receipts_gas": "0",
+              "receipt_bytes": 0
+            },
+            "encoded_length": 277,
+            "encoded_merkle_root": "9ksHnx965Vi9vs6qW21fwV49DezEWF1FDZtAP4jUzPJK",
+            "gas_limit": 1000000000000000,
+            "gas_used": 2240347724385,
+            "height_created": 126,
+            "height_included": 126,
+            "outcome_root": "95jXyqFP5TnddvYYMwoTUZbnJ5NByBBeW27U3crMP56D",
+            "outgoing_receipts_root": "9rR17gPujrwMYWW1EzRoh5EPsdy666JogYwNi8Dgbigr",
+            "prev_block_hash": "995GA2SRakiJ1HGiFw8oDB3K4BPmSV4dQoRZdzV3TGYN",
+            "prev_state_root": "DEfhV4KN9rrN3CoEh5FjQUNuNsn3uPjZM5m7LrGZLV3k",
+            "proposed_split": null,
+            "rent_paid": "0",
+            "shard_id": 0,
+            "signature": "ed25519:5kQn1nmaRGWDLbu4757gfqU3rWZTiPWhMTMeH3hnGvjfj8H53vJw7yLJQupvdNxHTiV5RsTs8DxorR4a8CRe7omM",
+            "tx_root": "11111111111111111111111111111111",
+            "validator_proposals": [],
+            "validator_reward": "0"
+          }
+        ],
+        "header": {
+          "approvals": [
+            "ed25519:5QYWRSyUJM3p9X2b8CmJDkmL8EZwC1KJ9VNKpFuhFjQCX4QGPLh4pqtvrGb871RGiih4eXbHfoC1bHXRKMD9vr4k"
+          ],
+          "block_body_hash": "BiTWTWDcCno6mGxLYze3yppJn1C11tu5BWx8WeVdQqSV",
+          "block_merkle_root": "DnKsuAcn2wkoxmqWXSGD9eeDt7jACG3KsbSWPVudiazW",
+          "block_ordinal": 127,
+          "challenges_result": [],
+          "challenges_root": "11111111111111111111111111111111",
+          "chunk_endorsements": [
+            [
+              1
+            ]
+          ],
+          "chunk_headers_root": "GLau8zrJomaBozrikQQe6uoQdmh5zrZ3ozv5EQ3YiKyU",
+          "chunk_mask": [
+            true
+          ],
+          "chunk_receipts_root": "8JwK7GV37QvsENTm8zeo83HRfebkThrngJbTwAgKHQdH",
+          "chunk_tx_root": "7tkzFg8RHBmMw1ncRJZCCZAizgq4rwCftTKYLce8RU8t",
+          "chunks_included": 1,
+          "epoch_id": "3UYWFqHU4dAPbPTjKV4gn5UwJkFrj3gXqwTNwM1XuDA3",
+          "epoch_sync_data_hash": null,
+          "gas_price": "100000000",
+          "hash": "ALxDwmWUSd3bt8qDidzNNLzAvtjf99nhxQ5u8d9DiHSi",
+          "height": 126,
+          "last_ds_final_block": "995GA2SRakiJ1HGiFw8oDB3K4BPmSV4dQoRZdzV3TGYN",
+          "last_final_block": "GPi36KmPQcWqFpk8CNqouiDPC4Cq9iXzk1Qey2khyrdy",
+          "latest_protocol_version": 88,
+          "next_bp_hash": "5qKxEhGzFpDnYCgcxg5v68XqmV37xgGgYJWJCJCsNPkb",
+          "next_epoch_id": "5c1NTFtXXsmxiaQyHmZbe4crpKAUYUGsESK35VpPL1KN",
+          "outcome_root": "5sM9MoFNVfZpMN24pCC8MygxAJw2pH9em6Ur3zNH49w",
+          "prev_hash": "995GA2SRakiJ1HGiFw8oDB3K4BPmSV4dQoRZdzV3TGYN",
+          "prev_height": 125,
+          "prev_state_root": "DH27EzhRc4PZ5aFyfK22tHNYQzLWcxtbSUhi6gXmUUYU",
+          "random_value": "SVrsvoNNVSCFnHA9m2DzLXF5He8Lt5g6JjXm26zmuh5",
+          "rent_paid": "0",
+          "shard_split": null,
+          "signature": "ed25519:3WmVMwnzNH6M12yQfp5P2Cnjx8o1WtYcDZKmeBuDpjfs1sAMgJUEuRf8ahi7Q276YT9UpziHw9BsfA79zAGT1dKc",
+          "timestamp": 1798646921236327400,
+          "timestamp_nanosec": "1798646921236327531",
+          "total_supply": "2050000055411249431786606480414335",
+          "validator_proposals": [],
+          "validator_reward": "0"
+        }
+      }
+    },
+    "receipt_chunks": {
+      "2Cipb68y9izj6Tg6hCT1temCKST9YEwoJjkMMJqKrq4U": {
+        "author": "test.near",
+        "header": {
+          "balance_burnt": "31902675445000000000",
+          "bandwidth_requests": {
+            "V1": {
+              "requests": []
+            }
+          },
+          "chunk_hash": "2Cipb68y9izj6Tg6hCT1temCKST9YEwoJjkMMJqKrq4U",
+          "congestion_info": {
+            "allowed_shard": 0,
+            "buffered_receipts_gas": "0",
+            "delayed_receipts_gas": "0",
+            "receipt_bytes": 0
+          },
+          "encoded_length": 421,
+          "encoded_merkle_root": "61bTPYSPnFLLGD2TaNqmk5C4oU4r91f9HFTHVwNjfXbK",
+          "gas_limit": 1000000000000000,
+          "gas_used": 319026754450,
+          "height_created": 124,
+          "height_included": 0,
+          "outcome_root": "4pFKMcGnjEZKusdX8ZtPV49KidMGYJdP1veK3f6339HY",
+          "outgoing_receipts_root": "5RazuM3jswZAb2zaio9MUxNR8GxXDXeoYxqJZLLwzSDL",
+          "prev_block_hash": "CfbVLcB4dWsoPFq9b8U38Xc5qqpo2xJMFsM2ms3Gi2co",
+          "prev_state_root": "58pCXR9kHkbMfLY8d9We9bEkerfK4K1naxkoSsvfUPV2",
+          "proposed_split": null,
+          "rent_paid": "0",
+          "shard_id": 0,
+          "signature": "ed25519:2RHks5MdtstGHjavmTMHWYmEugoGX2ZFgzw5jdbuXaEwphMvdk1GXcraeeXc4yUnsPJpcghC5KvCy26j53FV7oan",
+          "tx_root": "11111111111111111111111111111111",
+          "validator_proposals": [],
+          "validator_reward": "0"
+        },
+        "receipts": [
+          {
+            "predecessor_id": "alice.test.near",
+            "priority": 0,
+            "receipt": {
+              "Action": {
+                "actions": [
+                  {
+                    "FunctionCall": {
+                      "args": "eyJyZWNlaXZlcl9pZCI6InZhdWx0LnRlc3QubmVhciIsImFtb3VudCI6IjUwMDAwMDAiLCJtc2ciOiJaVEJfREVQT1NJVF9NU0dfVjE6MTkxNmU4MGUzZmI4ODI5MzkyYmZlYmQyZjJkZjJmOTAxMjlhNDlkYzJiMjM4NzU2YTBjNDUzMGFlNGQ3MTEyNDoxNzUxMDMzMzRjZDU3MTcxN2VhNzE3NDczYTY4MjJhMjVhNmFhNTU3MmIyZTlhYmM5ZjU4ZWJiZTc2ODVkYTFkOmZ1bGwifQ==",
+                      "deposit": "1",
+                      "gas": 150000000000000,
+                      "method_name": "ft_transfer_call"
+                    }
+                  }
+                ],
+                "gas_price": "1000000000",
+                "input_data_ids": [],
+                "is_promise_yield": false,
+                "output_data_receivers": [],
+                "signer_id": "alice.test.near",
+                "signer_public_key": "ed25519:4VhdNLNypVbZySUJ45eAKtN4n77sp5xVwKDJNudo664B"
+              }
+            },
+            "receipt_id": "3y1FcwgQH2yhuEnrvYdHeGUkSKBQb2tgYm155hvGkiMC",
+            "receiver_id": "usdc.test.near"
+          }
+        ],
+        "transactions": []
+      },
+      "GQtSfVP9xcWM91YszmkFT28RmADjd7TrX74WKXRsaNBK": {
+        "author": "test.near",
+        "header": {
+          "balance_burnt": "233259788656200000000",
+          "bandwidth_requests": {
+            "V1": {
+              "requests": []
+            }
+          },
+          "chunk_hash": "GQtSfVP9xcWM91YszmkFT28RmADjd7TrX74WKXRsaNBK",
+          "congestion_info": {
+            "allowed_shard": 0,
+            "buffered_receipts_gas": "0",
+            "delayed_receipts_gas": "0",
+            "receipt_bytes": 0
+          },
+          "encoded_length": 943,
+          "encoded_merkle_root": "HvUQk81b62hAjjcZLQ1s3c8uUi8PCgZMoafR56wqzvac",
+          "gas_limit": 1000000000000000,
+          "gas_used": 2332597886562,
+          "height_created": 125,
+          "height_included": 0,
+          "outcome_root": "HUFGxTnqGJUkGvbWApCFifYsg8uCEjQ4Fny8wM2PTzFa",
+          "outgoing_receipts_root": "8oYrc1c3JjZ4PrTuGBrrm2Rpmg3JMcs3VrVawRgCSBQM",
+          "prev_block_hash": "GPi36KmPQcWqFpk8CNqouiDPC4Cq9iXzk1Qey2khyrdy",
+          "prev_state_root": "8bc65L9cYLMpeiojJK4HZ2R1EaEAddqMjhaZ1fuFRzv7",
+          "proposed_split": null,
+          "rent_paid": "0",
+          "shard_id": 0,
+          "signature": "ed25519:2KMCoHExuJkwzRZAxGany4KagHTTHsryEJfN5PpYrGGcrMtopehQqcTHSZ45EksuYZ1q7HncE3wjZXXySoj9AyXy",
+          "tx_root": "11111111111111111111111111111111",
+          "validator_proposals": [],
+          "validator_reward": "0"
+        },
+        "receipts": [
+          {
+            "predecessor_id": "usdc.test.near",
+            "priority": 0,
+            "receipt": {
+              "Action": {
+                "actions": [
+                  {
+                    "FunctionCall": {
+                      "args": "eyJzZW5kZXJfaWQiOiJhbGljZS50ZXN0Lm5lYXIiLCJhbW91bnQiOiI1MDAwMDAwIiwibXNnIjoiWlRCX0RFUE9TSVRfTVNHX1YxOjE5MTZlODBlM2ZiODgyOTM5MmJmZWJkMmYyZGYyZjkwMTI5YTQ5ZGMyYjIzODc1NmEwYzQ1MzBhZTRkNzExMjQ6MTc1MTAzMzM0Y2Q1NzE3MTdlYTcxNzQ3M2E2ODIyYTI1YTZhYTU1NzJiMmU5YWJjOWY1OGViYmU3Njg1ZGExZDpmdWxsIn0=",
+                      "deposit": "0",
+                      "gas": 45000000000000,
+                      "method_name": "ft_on_transfer"
+                    }
+                  }
+                ],
+                "gas_price": "1000000000",
+                "input_data_ids": [],
+                "is_promise_yield": false,
+                "output_data_receivers": [
+                  {
+                    "data_id": "Cui9PyvXfqPP4QXLFGnH1eoto1ofqWR4Bzsdy85ssb39",
+                    "receiver_id": "usdc.test.near"
+                  }
+                ],
+                "signer_id": "alice.test.near",
+                "signer_public_key": "ed25519:4VhdNLNypVbZySUJ45eAKtN4n77sp5xVwKDJNudo664B"
+              }
+            },
+            "receipt_id": "5E5zVUg4fQifXkjzhoFwK4bGbP9v2dUohKPVVLQpCWKD",
+            "receiver_id": "vault.test.near"
+          },
+          {
+            "predecessor_id": "usdc.test.near",
+            "priority": 0,
+            "receipt": {
+              "Action": {
+                "actions": [
+                  {
+                    "FunctionCall": {
+                      "args": "eyJzZW5kZXJfaWQiOiJhbGljZS50ZXN0Lm5lYXIiLCJyZWNlaXZlcl9pZCI6InZhdWx0LnRlc3QubmVhciIsImFtb3VudCI6IjUwMDAwMDAifQ==",
+                      "deposit": "0",
+                      "gas": 25000000000000,
+                      "method_name": "ft_resolve_transfer"
+                    }
+                  }
+                ],
+                "gas_price": "1000000000",
+                "input_data_ids": [
+                  "Cui9PyvXfqPP4QXLFGnH1eoto1ofqWR4Bzsdy85ssb39"
+                ],
+                "is_promise_yield": false,
+                "output_data_receivers": [],
+                "signer_id": "alice.test.near",
+                "signer_public_key": "ed25519:4VhdNLNypVbZySUJ45eAKtN4n77sp5xVwKDJNudo664B"
+              }
+            },
+            "receipt_id": "2AWFuND51zVxCBUs2zzdtTaHFAXYHqCRM9EH1rxeEZTU",
+            "receiver_id": "usdc.test.near"
+          },
+          {
+            "predecessor_id": "system",
+            "priority": 0,
+            "receipt": {
+              "Action": {
+                "actions": [
+                  {
+                    "Transfer": {
+                      "deposit": "78878463825745800000000"
+                    }
+                  }
+                ],
+                "gas_price": "0",
+                "input_data_ids": [],
+                "is_promise_yield": false,
+                "output_data_receivers": [],
+                "signer_id": "alice.test.near",
+                "signer_public_key": "ed25519:4VhdNLNypVbZySUJ45eAKtN4n77sp5xVwKDJNudo664B"
+              }
+            },
+            "receipt_id": "CBaFbPkdpydh4j23dxPX52iS5h7PVUnFC9ai2btHBoDQ",
+            "receiver_id": "alice.test.near"
+          }
+        ],
+        "transactions": []
+      },
+      "AGjkAxXzLEU3wqoBUFs6ptGeR9DQhpAK9QL8tMC6TFPC": {
+        "author": "test.near",
+        "header": {
+          "balance_burnt": "201716516188500000000",
+          "bandwidth_requests": {
+            "V1": {
+              "requests": []
+            }
+          },
+          "chunk_hash": "AGjkAxXzLEU3wqoBUFs6ptGeR9DQhpAK9QL8tMC6TFPC",
+          "congestion_info": {
+            "allowed_shard": 0,
+            "buffered_receipts_gas": "0",
+            "delayed_receipts_gas": "0",
+            "receipt_bytes": 0
+          },
+          "encoded_length": 277,
+          "encoded_merkle_root": "9ksHnx965Vi9vs6qW21fwV49DezEWF1FDZtAP4jUzPJK",
+          "gas_limit": 1000000000000000,
+          "gas_used": 2240347724385,
+          "height_created": 126,
+          "height_included": 0,
+          "outcome_root": "95jXyqFP5TnddvYYMwoTUZbnJ5NByBBeW27U3crMP56D",
+          "outgoing_receipts_root": "9rR17gPujrwMYWW1EzRoh5EPsdy666JogYwNi8Dgbigr",
+          "prev_block_hash": "995GA2SRakiJ1HGiFw8oDB3K4BPmSV4dQoRZdzV3TGYN",
+          "prev_state_root": "DEfhV4KN9rrN3CoEh5FjQUNuNsn3uPjZM5m7LrGZLV3k",
+          "proposed_split": null,
+          "rent_paid": "0",
+          "shard_id": 0,
+          "signature": "ed25519:5kQn1nmaRGWDLbu4757gfqU3rWZTiPWhMTMeH3hnGvjfj8H53vJw7yLJQupvdNxHTiV5RsTs8DxorR4a8CRe7omM",
+          "tx_root": "11111111111111111111111111111111",
+          "validator_proposals": [],
+          "validator_reward": "0"
+        },
+        "receipts": [
+          {
+            "predecessor_id": "system",
+            "priority": 0,
+            "receipt": {
+              "Action": {
+                "actions": [
+                  {
+                    "Transfer": {
+                      "deposit": "45686848304895500000000"
+                    }
+                  }
+                ],
+                "gas_price": "0",
+                "input_data_ids": [],
+                "is_promise_yield": false,
+                "output_data_receivers": [],
+                "signer_id": "alice.test.near",
+                "signer_public_key": "ed25519:4VhdNLNypVbZySUJ45eAKtN4n77sp5xVwKDJNudo664B"
+              }
+            },
+            "receipt_id": "D4c4ahYFmFjQKX3sTBFX54k5VbVk2ancjt25LAfYgYKH",
+            "receiver_id": "alice.test.near"
+          },
+          {
+            "predecessor_id": "vault.test.near",
+            "priority": 0,
+            "receipt": {
+              "Data": {
+                "data": "IjAi",
+                "data_id": "Cui9PyvXfqPP4QXLFGnH1eoto1ofqWR4Bzsdy85ssb39",
+                "is_promise_resume": false
+              }
+            },
+            "receipt_id": "ERiUrzKP391aptkUjptPwK8zwtCnkmSpgKgAjA6CqriQ",
+            "receiver_id": "usdc.test.near"
+          }
+        ],
+        "transactions": []
+      }
+    },
+    "experimental_light_client_proofs": {
+      "transfer": {
+        "block_header_lite": {
+          "inner_lite": {
+            "block_merkle_root": "FkEUapyVCJUwefnHfW8XWnwppshsGhHeTtmYzE96vnYe",
+            "epoch_id": "3UYWFqHU4dAPbPTjKV4gn5UwJkFrj3gXqwTNwM1XuDA3",
+            "height": 125,
+            "next_bp_hash": "5qKxEhGzFpDnYCgcxg5v68XqmV37xgGgYJWJCJCsNPkb",
+            "next_epoch_id": "5c1NTFtXXsmxiaQyHmZbe4crpKAUYUGsESK35VpPL1KN",
+            "outcome_root": "5yE8BbeSAx2FRuSNfVoFg73cCDmGcAaF4YkPGuvkQjh",
+            "prev_state_root": "8WGxP5Uu5qMHVdwkvtPZ8tgX9h5E2co6CzkXYtTJxUTm",
+            "timestamp": 1798646921111444700,
+            "timestamp_nanosec": "1798646921111444694"
+          },
+          "inner_rest_hash": "5u377GFJ2otDDRC8pKd7BD6Wu74ibKq4MAkVLrDjtfNo",
+          "prev_block_hash": "GPi36KmPQcWqFpk8CNqouiDPC4Cq9iXzk1Qey2khyrdy"
+        },
+        "block_proof": [
+          {
+            "direction": "Left",
+            "hash": "GPi36KmPQcWqFpk8CNqouiDPC4Cq9iXzk1Qey2khyrdy"
+          },
+          {
+            "direction": "Right",
+            "hash": "5BwTkboYYbVKESYfeFeHvdXsjkregrsc7BqDgRniXYHy"
+          },
+          {
+            "direction": "Left",
+            "hash": "4Yz32GHxnqbfZ6qjDcqzH8yUEeQot9sWrtehrXYyjo7B"
+          },
+          {
+            "direction": "Left",
+            "hash": "2vJ3N8atb7KqiuV3b1UF8R5Kyws9PiXUUTr2KJkUxEj5"
+          },
+          {
+            "direction": "Left",
+            "hash": "CqDcQ9XtMyq69hWAKZvacsJJGg3at1QheRYxy5TAfKsQ"
+          },
+          {
+            "direction": "Left",
+            "hash": "6jD4v3TNiA2DgFLhwEkYsf1YreqQ3FTjYmAw2tRfKzFk"
+          },
+          {
+            "direction": "Left",
+            "hash": "HYAhNUF18pZJKi7xUbJH8HN2d1A6opsx3pwW4gRpsmWT"
+          },
+          {
+            "direction": "Right",
+            "hash": "BvJRgCZsoGtqRmuEtutkSoZJbjZdJJeB5wY3tKkiZMaU"
+          }
+        ],
+        "outcome_proof": {
+          "block_hash": "995GA2SRakiJ1HGiFw8oDB3K4BPmSV4dQoRZdzV3TGYN",
+          "id": "3y1FcwgQH2yhuEnrvYdHeGUkSKBQb2tgYm155hvGkiMC",
+          "outcome": {
+            "executor_id": "usdc.test.near",
+            "gas_burnt": 2332597886562,
+            "logs": [
+              "EVENT_JSON:{\"standard\":\"nep141\",\"version\":\"1.0.0\",\"event\":\"ft_transfer\",\"data\":[{\"old_owner_id\":\"alice.test.near\",\"new_owner_id\":\"vault.test.near\",\"amount\":\"5000000\"}]}"
+            ],
+            "metadata": {
+              "contracts": [
+                {
+                  "local": "A2R9yrgvtnduxPRMiKobGrU1RHMExNf3wVnRoF42PgHB"
+                }
+              ],
+              "gas_profile": [
+                {
+                  "cost": "FUNCTION_CALL_BASE",
+                  "cost_category": "ACTION_COST",
+                  "gas_used": "400000000000"
+                },
+                {
+                  "cost": "FUNCTION_CALL_BYTE",
+                  "cost_category": "ACTION_COST",
+                  "gas_used": "11002348924"
+                },
+                {
+                  "cost": "NEW_ACTION_RECEIPT",
+                  "cost_category": "ACTION_COST",
+                  "gas_used": "289092464624"
+                },
+                {
+                  "cost": "BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "7148738997"
+                },
+                {
+                  "cost": "CONTRACT_LOADING_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "35445963"
+                },
+                {
+                  "cost": "CONTRACT_LOADING_BYTES",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "32871655215"
+                },
+                {
+                  "cost": "LOG_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "3543313050"
+                },
+                {
+                  "cost": "LOG_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "2217396888"
+                },
+                {
+                  "cost": "PROMISE_RETURN",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "560152386"
+                },
+                {
+                  "cost": "READ_CACHED_TRIE_NODE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "25080000000"
+                },
+                {
+                  "cost": "READ_MEMORY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "46977537600"
+                },
+                {
+                  "cost": "READ_MEMORY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "2638125102"
+                },
+                {
+                  "cost": "READ_REGISTER_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "12585825930"
+                },
+                {
+                  "cost": "READ_REGISTER_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "27104550"
+                },
+                {
+                  "cost": "STORAGE_HAS_KEY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "162119689875"
+                },
+                {
+                  "cost": "STORAGE_HAS_KEY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "1170052110"
+                },
+                {
+                  "cost": "STORAGE_READ_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "112713691498"
+                },
+                {
+                  "cost": "STORAGE_READ_KEY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "1052386122"
+                },
+                {
+                  "cost": "STORAGE_READ_VALUE_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "179552128"
+                },
+                {
+                  "cost": "STORAGE_WRITE_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "128393472000"
+                },
+                {
+                  "cost": "STORAGE_WRITE_EVICTED_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "1027753824"
+                },
+                {
+                  "cost": "STORAGE_WRITE_KEY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "2396417478"
+                },
+                {
+                  "cost": "STORAGE_WRITE_VALUE_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "992593248"
+                },
+                {
+                  "cost": "TOUCHING_TRIE_NODE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "34200000000"
+                },
+                {
+                  "cost": "UTF8_DECODING_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "9335337183"
+                },
+                {
+                  "cost": "UTF8_DECODING_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "57441354363"
+                },
+                {
+                  "cost": "WASM_INSTRUCTION",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "61194123012"
+                },
+                {
+                  "cost": "WRITE_MEMORY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "16822769166"
+                },
+                {
+                  "cost": "WRITE_MEMORY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "792617652"
+                },
+                {
+                  "cost": "WRITE_REGISTER_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "20058657402"
+                },
+                {
+                  "cost": "WRITE_REGISTER_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "353545452"
+                }
+              ],
+              "version": 4
+            },
+            "receipt_ids": [
+              "5E5zVUg4fQifXkjzhoFwK4bGbP9v2dUohKPVVLQpCWKD",
+              "2AWFuND51zVxCBUs2zzdtTaHFAXYHqCRM9EH1rxeEZTU",
+              "CBaFbPkdpydh4j23dxPX52iS5h7PVUnFC9ai2btHBoDQ"
+            ],
+            "status": {
+              "SuccessReceiptId": "2AWFuND51zVxCBUs2zzdtTaHFAXYHqCRM9EH1rxeEZTU"
+            },
+            "tokens_burnt": "233259788656200000000"
+          },
+          "proof": []
+        },
+        "outcome_root_proof": []
+      },
+      "receiver": {
+        "block_header_lite": {
+          "inner_lite": {
+            "block_merkle_root": "DnKsuAcn2wkoxmqWXSGD9eeDt7jACG3KsbSWPVudiazW",
+            "epoch_id": "3UYWFqHU4dAPbPTjKV4gn5UwJkFrj3gXqwTNwM1XuDA3",
+            "height": 126,
+            "next_bp_hash": "5qKxEhGzFpDnYCgcxg5v68XqmV37xgGgYJWJCJCsNPkb",
+            "next_epoch_id": "5c1NTFtXXsmxiaQyHmZbe4crpKAUYUGsESK35VpPL1KN",
+            "outcome_root": "5sM9MoFNVfZpMN24pCC8MygxAJw2pH9em6Ur3zNH49w",
+            "prev_state_root": "DH27EzhRc4PZ5aFyfK22tHNYQzLWcxtbSUhi6gXmUUYU",
+            "timestamp": 1798646921236327400,
+            "timestamp_nanosec": "1798646921236327531"
+          },
+          "inner_rest_hash": "CaCnvpV2bT85xNY41RPiHxFUwjSj694xNGNBEN2qJBUb",
+          "prev_block_hash": "995GA2SRakiJ1HGiFw8oDB3K4BPmSV4dQoRZdzV3TGYN"
+        },
+        "block_proof": [
+          {
+            "direction": "Right",
+            "hash": "5JEhdDZ66P2dTYukfVqMwDT3iCYcSUph5EkcrwHNUtnF"
+          },
+          {
+            "direction": "Left",
+            "hash": "J1rYVGTRDpAyVF6cay8NC8XrHuzfYELKjUYCNzHY573"
+          },
+          {
+            "direction": "Left",
+            "hash": "4Yz32GHxnqbfZ6qjDcqzH8yUEeQot9sWrtehrXYyjo7B"
+          },
+          {
+            "direction": "Left",
+            "hash": "2vJ3N8atb7KqiuV3b1UF8R5Kyws9PiXUUTr2KJkUxEj5"
+          },
+          {
+            "direction": "Left",
+            "hash": "CqDcQ9XtMyq69hWAKZvacsJJGg3at1QheRYxy5TAfKsQ"
+          },
+          {
+            "direction": "Left",
+            "hash": "6jD4v3TNiA2DgFLhwEkYsf1YreqQ3FTjYmAw2tRfKzFk"
+          },
+          {
+            "direction": "Left",
+            "hash": "HYAhNUF18pZJKi7xUbJH8HN2d1A6opsx3pwW4gRpsmWT"
+          },
+          {
+            "direction": "Right",
+            "hash": "BvJRgCZsoGtqRmuEtutkSoZJbjZdJJeB5wY3tKkiZMaU"
+          }
+        ],
+        "outcome_proof": {
+          "block_hash": "ALxDwmWUSd3bt8qDidzNNLzAvtjf99nhxQ5u8d9DiHSi",
+          "id": "5E5zVUg4fQifXkjzhoFwK4bGbP9v2dUohKPVVLQpCWKD",
+          "outcome": {
+            "executor_id": "vault.test.near",
+            "gas_burnt": 2017165161885,
+            "logs": [
+              "ZTB_DEPOSIT_V1:1916e80e3fb8829392bfebd2f2df2f90129a49dc2b238756a0c4530ae4d71124:1:alice.test.near:175103334cd571717ea717473a6822a25a6aa5572b2e9abc9f58ebbe7685da1d:5000000:0"
+            ],
+            "metadata": {
+              "contracts": [
+                {
+                  "local": "mGAECTFNHfezg5y6V1t4fdZH8eiJQ2ZWM6P2w1CweGT"
+                }
+              ],
+              "gas_profile": [
+                {
+                  "cost": "NEW_DATA_RECEIPT_BYTE",
+                  "cost_category": "ACTION_COST",
+                  "gas_used": "194687178"
+                },
+                {
+                  "cost": "BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "9531651996"
+                },
+                {
+                  "cost": "CONTRACT_LOADING_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "35445963"
+                },
+                {
+                  "cost": "CONTRACT_LOADING_BYTES",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "73809539905"
+                },
+                {
+                  "cost": "LOG_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "3543313050"
+                },
+                {
+                  "cost": "LOG_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "2270192052"
+                },
+                {
+                  "cost": "READ_CACHED_TRIE_NODE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "45600000000"
+                },
+                {
+                  "cost": "READ_MEMORY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "44367674400"
+                },
+                {
+                  "cost": "READ_MEMORY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "1805633175"
+                },
+                {
+                  "cost": "READ_REGISTER_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "25171651860"
+                },
+                {
+                  "cost": "READ_REGISTER_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "29470038"
+                },
+                {
+                  "cost": "STORAGE_HAS_KEY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "54039896625"
+                },
+                {
+                  "cost": "STORAGE_HAS_KEY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "184745070"
+                },
+                {
+                  "cost": "STORAGE_READ_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "450854765992"
+                },
+                {
+                  "cost": "STORAGE_READ_KEY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "2290487442"
+                },
+                {
+                  "cost": "STORAGE_READ_VALUE_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "409603292"
+                },
+                {
+                  "cost": "STORAGE_WRITE_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "192590208000"
+                },
+                {
+                  "cost": "STORAGE_WRITE_EVICTED_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "513876912"
+                },
+                {
+                  "cost": "STORAGE_WRITE_KEY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "2325934611"
+                },
+                {
+                  "cost": "STORAGE_WRITE_VALUE_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "5800466793"
+                },
+                {
+                  "cost": "TOUCHING_TRIE_NODE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "38760000000"
+                },
+                {
+                  "cost": "UTF8_DECODING_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "3111779061"
+                },
+                {
+                  "cost": "UTF8_DECODING_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "50151842388"
+                },
+                {
+                  "cost": "WASM_INSTRUCTION",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "57577287636"
+                },
+                {
+                  "cost": "WRITE_MEMORY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "28037948610"
+                },
+                {
+                  "cost": "WRITE_MEMORY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "814407828"
+                },
+                {
+                  "cost": "WRITE_REGISTER_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "34386269832"
+                },
+                {
+                  "cost": "WRITE_REGISTER_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "391561092"
+                }
+              ],
+              "version": 4
+            },
+            "receipt_ids": [
+              "D4c4ahYFmFjQKX3sTBFX54k5VbVk2ancjt25LAfYgYKH"
+            ],
+            "status": {
+              "SuccessValue": "IjAi"
+            },
+            "tokens_burnt": "201716516188500000000"
+          },
+          "proof": [
+            {
+              "direction": "Right",
+              "hash": "A1N87fuuD6u9ky4Qrj1BV193JLq2j7KvKJpoeB8rQh83"
+            }
+          ]
+        },
+        "outcome_root_proof": []
+      },
+      "resolver": {
+        "block_header_lite": {
+          "inner_lite": {
+            "block_merkle_root": "3wjmvDGrUzie9sqXDQpQHK5p5TD8ELj46aDWwFqEbxBA",
+            "epoch_id": "3UYWFqHU4dAPbPTjKV4gn5UwJkFrj3gXqwTNwM1XuDA3",
+            "height": 127,
+            "next_bp_hash": "5qKxEhGzFpDnYCgcxg5v68XqmV37xgGgYJWJCJCsNPkb",
+            "next_epoch_id": "5c1NTFtXXsmxiaQyHmZbe4crpKAUYUGsESK35VpPL1KN",
+            "outcome_root": "F9kDieZx1NZUXQ1hb7xuPUwUuaECLDE2GyTf5UFDtA7D",
+            "prev_state_root": "9Ca5cM1TJyoftmLGDfq5FUWEBEkaHdhr9aKsYNvkGynt",
+            "timestamp": 1798646921362192100,
+            "timestamp_nanosec": "1798646921362192025"
+          },
+          "inner_rest_hash": "A1rUAP2YrgAcBEG4eWRdCc4VrJjzgW4KEtGzjr5eDezF",
+          "prev_block_hash": "ALxDwmWUSd3bt8qDidzNNLzAvtjf99nhxQ5u8d9DiHSi"
+        },
+        "block_proof": [
+          {
+            "direction": "Left",
+            "hash": "ALxDwmWUSd3bt8qDidzNNLzAvtjf99nhxQ5u8d9DiHSi"
+          },
+          {
+            "direction": "Left",
+            "hash": "J1rYVGTRDpAyVF6cay8NC8XrHuzfYELKjUYCNzHY573"
+          },
+          {
+            "direction": "Left",
+            "hash": "4Yz32GHxnqbfZ6qjDcqzH8yUEeQot9sWrtehrXYyjo7B"
+          },
+          {
+            "direction": "Left",
+            "hash": "2vJ3N8atb7KqiuV3b1UF8R5Kyws9PiXUUTr2KJkUxEj5"
+          },
+          {
+            "direction": "Left",
+            "hash": "CqDcQ9XtMyq69hWAKZvacsJJGg3at1QheRYxy5TAfKsQ"
+          },
+          {
+            "direction": "Left",
+            "hash": "6jD4v3TNiA2DgFLhwEkYsf1YreqQ3FTjYmAw2tRfKzFk"
+          },
+          {
+            "direction": "Left",
+            "hash": "HYAhNUF18pZJKi7xUbJH8HN2d1A6opsx3pwW4gRpsmWT"
+          },
+          {
+            "direction": "Right",
+            "hash": "BvJRgCZsoGtqRmuEtutkSoZJbjZdJJeB5wY3tKkiZMaU"
+          }
+        ],
+        "outcome_proof": {
+          "block_hash": "5JEhdDZ66P2dTYukfVqMwDT3iCYcSUph5EkcrwHNUtnF",
+          "id": "2AWFuND51zVxCBUs2zzdtTaHFAXYHqCRM9EH1rxeEZTU",
+          "outcome": {
+            "executor_id": "usdc.test.near",
+            "gas_burnt": 1033138181169,
+            "logs": [],
+            "metadata": {
+              "contracts": [
+                {
+                  "local": "A2R9yrgvtnduxPRMiKobGrU1RHMExNf3wVnRoF42PgHB"
+                }
+              ],
+              "gas_profile": [
+                {
+                  "cost": "BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "3971521665"
+                },
+                {
+                  "cost": "CONTRACT_LOADING_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "35445963"
+                },
+                {
+                  "cost": "CONTRACT_LOADING_BYTES",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "32871655215"
+                },
+                {
+                  "cost": "READ_MEMORY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "5219726400"
+                },
+                {
+                  "cost": "READ_MEMORY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "49417329"
+                },
+                {
+                  "cost": "READ_REGISTER_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "10068660744"
+                },
+                {
+                  "cost": "READ_REGISTER_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "11137506"
+                },
+                {
+                  "cost": "STORAGE_HAS_KEY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "54039896625"
+                },
+                {
+                  "cost": "STORAGE_HAS_KEY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "123163380"
+                },
+                {
+                  "cost": "WASM_INSTRUCTION",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "15370727592"
+                },
+                {
+                  "cost": "WRITE_MEMORY_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "11215179444"
+                },
+                {
+                  "cost": "WRITE_MEMORY_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "307786236"
+                },
+                {
+                  "cost": "WRITE_REGISTER_BASE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "11462089944"
+                },
+                {
+                  "cost": "WRITE_REGISTER_BYTE",
+                  "cost_category": "WASM_HOST_COST",
+                  "gas_used": "106443792"
+                }
+              ],
+              "version": 4
+            },
+            "receipt_ids": [
+              "9jiHioQvtJzmqkNsNZoXQaaD9yBDvVnVRx4CS8YDWwJy"
+            ],
+            "status": {
+              "SuccessValue": "IjUwMDAwMDAi"
+            },
+            "tokens_burnt": "103313818116900000000"
+          },
+          "proof": [
+            {
+              "direction": "Left",
+              "hash": "C8aeqkz3bTNZQ8kXaxKL6iFp8DAbve6L1vsXBEC9Bgyj"
+            }
+          ]
+        },
+        "outcome_root_proof": []
+      }
+    },
+    "next_light_client_block": {
+      "ok": true,
+      "result": {
+        "approvals_after_next": [
+          "ed25519:3uNQYkeUaZQ6Y8Aj2w7BYXWfGUXSjsZ7FvUj3pQAPJ8ykLYs6o7WqYWddmNdgATGeARffdKZbTP2wh4r953GqpMq"
+        ],
+        "inner_lite": {
+          "block_merkle_root": "2fKjB2AEkBVAMcsR62edVr4KdaJ8jbRh39FskCNKYTKb",
+          "epoch_id": "3UYWFqHU4dAPbPTjKV4gn5UwJkFrj3gXqwTNwM1XuDA3",
+          "height": 131,
+          "next_bp_hash": "5qKxEhGzFpDnYCgcxg5v68XqmV37xgGgYJWJCJCsNPkb",
+          "next_epoch_id": "5c1NTFtXXsmxiaQyHmZbe4crpKAUYUGsESK35VpPL1KN",
+          "outcome_root": "7tkzFg8RHBmMw1ncRJZCCZAizgq4rwCftTKYLce8RU8t",
+          "prev_state_root": "9Xe8fXyEJwjkQNnnQHTjgMKb8MREnmUAvsM5KCPbgSkN",
+          "timestamp": 1798646921864032500,
+          "timestamp_nanosec": "1798646921864032566"
+        },
+        "inner_rest_hash": "6GLp8a7NboErJzJ2q51f1oaaCJDEj2Qxbyb1rCRDs5RR",
+        "next_block_inner_hash": "7f9ZR8WP9MR7yt1Wm2v4qEaeHUPnNyNymz8dAEQChTg6",
+        "next_bps": [
+          {
+            "account_id": "test.near",
+            "public_key": "ed25519:9DpLuryHmUFahTh9KESHorWwkXhXaHkiyeAVTiskYWoJ",
+            "stake": "50000049817687444273687858633837",
+            "validator_stake_struct_version": "V1"
+          }
+        ],
+        "prev_block_hash": "JBbLsxvD9jWhYYmAnP3Fz7vKq5ZBjp9LMZ6GMZSzay53"
+      }
+    }
+  },
+  "authority_flags": {
+    "sandbox_only": true,
+    "live_light_client_outcome_proof_verified": true,
+    "live_sandbox_light_client_chain_verified": true,
+    "native_near_finality_verified": false,
+    "nova_verified": false,
+    "economic_authorized": false,
+    "can_mint": false,
+    "production_ready": false
+  }
+}

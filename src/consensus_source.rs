@@ -351,6 +351,7 @@ pub(crate) fn execute_block_unverified(
                 let (disposition, reason) = match zk {
                     ZkExec::Absent => return Err(ConsensusSourceError::InvalidInput),
                     ZkExec::Live(verifier) => {
+                        enforce_recorded_verdict_boundary(stage.state(), tx, verifier)?;
                         stage.apply_zk_row_unverified(tx, &zk_ctx, &mut zk_budget, verifier)
                     }
                     ZkExec::Recorded(recorded) => {
@@ -358,11 +359,14 @@ pub(crate) fn execute_block_unverified(
                             .iter()
                             .find(|r| r.position == tx.position && r.txid == tx.txid)
                             .map_or("", |r| r.reason.as_str());
+                        let recorded_verifier =
+                            crate::zk_verify::RecordedZkVerifier::from_reason(verdict);
+                        enforce_recorded_verdict_boundary(stage.state(), tx, &recorded_verifier)?;
                         stage.apply_zk_row_unverified(
                             tx,
                             &zk_ctx,
                             &mut zk_budget,
-                            &crate::zk_verify::RecordedZkVerifier::from_reason(verdict),
+                            &recorded_verifier,
                         )
                     }
                 };
@@ -505,6 +509,31 @@ pub(crate) fn execute_block_unverified(
 
 fn evaluation_commitment(bytes: &[u8]) -> [u8; 32] {
     double_sha256_parts(&[b"TradeLayer/SourceConsensusEvaluation/v1/", bytes])
+}
+
+/// Fail-closed H2 guard on the source block runner: never accept a recorded verdict
+/// (`ZkVerifier::is_recorded() == true`) for a registered program whose effect moves value.
+fn enforce_recorded_verdict_boundary(
+    state: &EconomicState,
+    tx: &SourceTransaction,
+    verifier: &dyn crate::zk_verify::ZkVerifier,
+) -> Result<()> {
+    if !verifier.is_recorded() {
+        return Ok(());
+    }
+    let Some(raw) = crate::zk_verify::parse_zk_row_payload(&tx.payload) else {
+        return Ok(());
+    };
+    let Ok(crate::zk_verify::ZkNodeFrame::Verify(payload)) =
+        crate::zk_verify::ZkNodeFrame::decode(&raw)
+    else {
+        return Ok(());
+    };
+    if let Some(program) = state.joint().registry().zk_program(&payload.program_id) {
+        crate::zk_verify::assert_recorded_verdict_allowed(program.effect, verifier)
+            .map_err(|_| ConsensusSourceError::InvalidInput)?;
+    }
+    Ok(())
 }
 fn full_evaluation_commitment(
     evaluation: &crate::types_source::TypesEvaluation,

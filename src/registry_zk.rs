@@ -4,10 +4,11 @@ use super::*;
 use crate::codec::Cursor;
 use crate::ledger::PropertyId;
 use crate::zk_verify::{
-    binding_element, check_nova_key, program_id_of_ext, public_inputs_hash, split_proof_envelope,
-    ZkBindingContext, ZkBlockBudget, ZkBudgetError, ZkOutcome, ZkProgramExt, ZkRejectReason,
-    ZkVerifier, ZkVerifyPayload, MAX_ZK_BLOCK_VERIFY_MS, MAX_ZK_KEY_BYTES, MAX_ZK_PROGRAMS,
-    MAX_ZK_PUBLIC_INPUTS, MAX_ZK_RECEIPTS, MAX_ZK_TX_PROOF_BYTES,
+    assert_recorded_verdict_allowed, binding_element, check_nova_key, program_id_of_ext,
+    public_inputs_hash, split_proof_envelope, ZkBindingContext, ZkBlockBudget, ZkBudgetError,
+    ZkOutcome, ZkProgramExt, ZkRejectReason, ZkVerifier, ZkVerifyPayload, MAX_ZK_BLOCK_VERIFY_MS,
+    MAX_ZK_KEY_BYTES, MAX_ZK_PROGRAMS, MAX_ZK_PUBLIC_INPUTS, MAX_ZK_RECEIPTS,
+    MAX_ZK_TX_PROOF_BYTES,
 };
 
 impl Registry {
@@ -217,6 +218,9 @@ impl Registry {
         let Some((num_steps, proof)) = split_proof_envelope(&payload.proof) else {
             return reject(R::ProofEnvelope);
         };
+        if let Err(reason) = assert_recorded_verdict_allowed(program.effect, verifier) {
+            return reject(reason);
+        }
         if let Err(error) = budget.charge(payload.proof.len(), program.max_verify_ms) {
             return reject(match error {
                 ZkBudgetError::Count => R::BudgetCount,

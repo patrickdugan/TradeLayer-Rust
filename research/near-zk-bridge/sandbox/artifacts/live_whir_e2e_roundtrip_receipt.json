@@ -1,0 +1,283 @@
+{
+  "schema": "ZTB_W10_LIVE_WHIR_E2E_ROUNDTRIP_RECEIPT_V1",
+  "runtime": {
+    "neard_version": "2.14.0",
+    "protocol_version": 88,
+    "chain_id": "test-chain-NZg5W",
+    "epoch_length": 20,
+    "genesis_block_hash_b58": "Ed4PM6gww35zoehiCN3FoSSmqTBGZftsHuz5C7WNAoDM"
+  },
+  "compiler": "rustc 1.90.0 (1159e78c4 2025-09-14)",
+  "tradelayer_rust_zero_crate_gate_preserved": true,
+  "companion_whir_verifier": {
+    "repo": "patrickdugan/zk-rusto-no-bitcoino",
+    "path": "NEAR/contracts/whir-verifier",
+    "pr": 96,
+    "pinned_commit": "3c6898b73a398c19ef5556041b1fc6ec2badf957",
+    "standalone_verifier_commit": "10f774556eb554971092ea07eb762a515b94202d",
+    "wasm_bytes": 477191,
+    "wasm_sha256": "43330514acf2a76269a1bdba0090cd317dfdf271feb1044c97c5a8be19d09c46",
+    "account_id": "whir.test.near",
+    "access_keys_after_init": 0,
+    "parameters": {
+      "hash_primitive": "Keccak",
+      "decoding_regime": "Johnson",
+      "security_bits": 128,
+      "witness_size": 4096,
+      "pow_bits": 20,
+      "starting_rate": 4,
+      "folds": [
+        4,
+        4
+      ],
+      "rate_schedule": "Stepping",
+      "field": "Goldilocks Field64 -> Field64_3"
+    }
+  },
+  "tradelayer_wasm_contracts": {
+    "mock_nep141_usdc": {
+      "source": "research/near-zk-bridge/sandbox/contracts/mock_nep141_usdc.rs",
+      "byte_length": 30177,
+      "sha256": "86161339ea914ea9168e9845d543c7b87d3789f09afccca26e5001a5d2b51606",
+      "func_exports": [
+        "ft_balance_of",
+        "ft_metadata",
+        "ft_resolve_transfer",
+        "ft_total_supply",
+        "ft_transfer",
+        "ft_transfer_call",
+        "mint_test",
+        "new",
+        "storage_balance_of",
+        "storage_deposit"
+      ],
+      "import_count": 18,
+      "import_modules": [
+        "env"
+      ],
+      "audit_passed": true
+    },
+    "ztb_escrow_vault": {
+      "source": "research/near-zk-bridge/sandbox/contracts/ztb_escrow_vault.rs",
+      "byte_length": 67759,
+      "sha256": "0b56b22fe4b0976ca41a41c970749dca1579ebbca255641e187aa8b70ba449d4",
+      "func_exports": [
+        "anchor_tl_statement",
+        "anchor_whir_tl_statement",
+        "begin_payout",
+        "ft_on_transfer",
+        "get_candidate",
+        "get_exit",
+        "new",
+        "on_payout_complete",
+        "on_whir_anchor_verified",
+        "pause",
+        "reconcile_reserve",
+        "recover_payout_from_receipt",
+        "register_verified_exit",
+        "submit_btc_header",
+        "vault_state"
+      ],
+      "import_count": 21,
+      "import_modules": [
+        "env"
+      ],
+      "w9_no_admin_transfer_or_upgrade_verified": true,
+      "audit_passed": true
+    }
+  },
+  "custody_gates": {
+    "wasm_export_audit_passed": true,
+    "w9_no_admin_transfer_or_upgrade_verified": true,
+    "zero_full_access_keys_verified": true,
+    "vault_standard_access_keys_count": 0,
+    "vault_zk_access_keys_count": 0,
+    "verifier_access_keys_count": 0,
+    "onchain_code_hashes_match_sha256": true,
+    "no_recorded_verdict_used": true,
+    "no_trusted_relay_used": true
+  },
+  "standard_leg": {
+    "vault_account": "vault.test.near",
+    "domain_hex": "e5715ab199a524ffad4e8ac1faa09816f04dda70dd8c1e68c3e390b6417fd860",
+    "vk_hash_hex": "dd32cf4805da164ac899a372670d49cef233939bdac9cc36299da86ad1a3f6b9",
+    "pinned_commitment_root_hex": "7c2c23f6065056ddcffc64f28309c698f8b6d6b79f6da87d45c678a18ad01419",
+    "linear_form_hash_hex": "0c601d0da01cead9400d9d97ac849d4c10fb31376522e32f1815edfce7263456",
+    "statement_hash_hex": "7d30b8d60cc050b6a136ddaba19b146532204bde088cea6584329d0b64a9988e",
+    "proof_bytes_len": 41830,
+    "proof_hash_hex": "52c7b84f8af31980f8f3d3e58eff765fc2b2a811e392a3f53d3782549821f900",
+    "commit_ms": 787.45,
+    "prove_ms": 513.55,
+    "anchor_gas": {
+      "tx_conversion_tgas": 2.341,
+      "vault_dispatch_tgas": 5.589,
+      "whir_verifier_tgas": 52.117,
+      "vault_callback_tgas": 2.794,
+      "total_receipt_tgas": 60.501,
+      "total_with_tx_tgas": 63.512,
+      "pct_of_300_tgas_cap": 20.17,
+      "single_near_tx_under_300_tgas": true
+    },
+    "btc_confirmations": 4,
+    "light_client_chain_summary": {
+      "update_count": 8,
+      "epoch_handoffs": 7,
+      "intra_epoch_advances": 1,
+      "verified_signatures": 8,
+      "final_head_height": 142,
+      "final_head_hash_b58": "5mNKuSJqn76ESRX3ejSRMJL8h9mCAVVGFdNcia8chPWn",
+      "final_head_hash_hex": "46cc6aa72aba59951e0f9d24a24954b31eb04d17d3888fd72cdac204768dd067"
+    },
+    "deposit_tx": "6spXhj5XGmbURA5wrZjT6S9B3Ffmo2BTvsqFVdSgdPu4",
+    "anchor_whir_tx": "Eq8XvCUdQdZVwK2VZ8QxT5vKQVys3zqks5GrydiW2Kd1",
+    "register_exit_tx": "Hm7L5f6eKc9ZBey6XNpZ9ccJiRXayRFj3M5sNc8vd6XC",
+    "payout_tx": "5f5zz8SJwNYu2vthesyjmL5Bpu288yfmvHLHsjDdEWFg",
+    "tl_accounting": {
+      "D": "5000000",
+      "M": "5000000",
+      "B": "2000000",
+      "O": "3000000"
+    }
+  },
+  "zk_leg": {
+    "vault_account": "vaultzk.test.near",
+    "domain_hex": "1b4a87cd205cd192593557cd735db2351481a37f87f5f7c3c0b204eea2754acf",
+    "vk_hash_hex": "5b1c01395444cdf62b2f73e15c80cc5285597cb0bd53117786f5faef4066243e",
+    "pinned_commitment_root_hex": "5b9cea8e647a8bb0436b2e73ffb2562f1fb50e40104d3c45dad455c1e2ca78d2",
+    "linear_form_hash_hex": "47afbb64ea5a6a38d9db784271858a3921149136dd9ddb8a358971adf7c80397",
+    "statement_hash_hex": "238dbd6e0b9ab71f4a20b021e49ea7320b567d45780ed6dfed138e0850c3186c",
+    "proof_bytes_len": 97238,
+    "proof_hash_hex": "531aa830f8247a9c69c696654ae97fd8e31d845f6bc2b8d13c09f37ef007b7af",
+    "commit_ms": 388.44,
+    "prove_ms": 324.1,
+    "anchor_gas": {
+      "tx_conversion_tgas": 4.983,
+      "vault_dispatch_tgas": 8.814,
+      "whir_verifier_tgas": 246.747,
+      "vault_callback_tgas": 2.764,
+      "total_receipt_tgas": 258.326,
+      "total_with_tx_tgas": 263.979,
+      "pct_of_300_tgas_cap": 86.11,
+      "single_near_tx_under_300_tgas": true
+    },
+    "btc_confirmations": 4,
+    "light_client_chain_summary": {
+      "update_count": 14,
+      "epoch_handoffs": 13,
+      "intra_epoch_advances": 1,
+      "verified_signatures": 14,
+      "final_head_height": 271,
+      "final_head_hash_b58": "Aawn6qkUeFXgHsouZe1W8yG1SQKpZwsLqNU2j86pS7jd",
+      "final_head_hash_hex": "8e6b4948a076c6f455a8357a071fa0445eec6b85d450bbe0ebed7dd2f7d50038"
+    },
+    "deposit_tx": "7K7MSmeNwYa2tgguUVoeABonJy2vXtVJpTPCR4vwpBcQ",
+    "anchor_whir_tx": "GrPFbhorxFRedLuyqDbqyypcJcZCf8jDJHY2SRDpDkgz",
+    "register_exit_tx": "CDspGWmETV1pW81MnLHoXyHWaYqWjDw7HdF2V4DkpiCm",
+    "payout_tx": "7j5FzC5SezLZEry9viiiFryNV4Fs7BSuMDX32G22NiZx",
+    "tl_accounting": {
+      "D": "5000000",
+      "M": "5000000",
+      "B": "2000000",
+      "O": "3000000"
+    }
+  },
+  "adversarial_controls": {
+    "weakened_whir_policy_pow19": {
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "error": "{\"ActionError\":{\"index\":0,\"kind\":{\"FunctionCallError\":{\"ExecutionError\":\"Smart contract panicked: policy validation failed: policy invariant violation: policy summary fields disagr"
+    },
+    "legacy_spv_bypass_rejected": {
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "error": "{\"ActionError\":{\"index\":0,\"kind\":{\"FunctionCallError\":{\"ExecutionError\":\"Smart contract panicked: whir verifier required: use anchor_whir_tl_statement\"}}}}"
+    },
+    "btc_64byte_stripped_tx_rejected": {
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "error": "{\"ActionError\":{\"index\":0,\"kind\":{\"FunctionCallError\":{\"ExecutionError\":\"Smart contract panicked: 64-byte stripped btc tx forbidden\"}}}}"
+    },
+    "direct_private_callback_spoof_rejected": {
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "error": "{\"ActionError\":{\"index\":0,\"kind\":{\"FunctionCallError\":{\"ExecutionError\":\"Smart contract panicked: on_whir_anchor_verified is a private callback\"}}}}"
+    },
+    "corrupted_1bit_whir_proof_rejected": {
+      "expected": "REJECT_NO_ANCHOR",
+      "observed": "REJECT_NO_ANCHOR",
+      "callback_return": {
+        "anchored": false,
+        "reason": "whir_verifier_rejected",
+        "statement_hash": "7d30b8d60cc050b6a136ddaba19b146532204bde088cea6584329d0b64a9988e"
+      },
+      "gas": {
+        "tx_conversion_tgas": 2.341,
+        "vault_dispatch_tgas": 5.589,
+        "whir_verifier_tgas": 39.885,
+        "vault_callback_tgas": 1.434,
+        "total_receipt_tgas": 46.909,
+        "total_with_tx_tgas": 49.92,
+        "pct_of_300_tgas_cap": 15.64,
+        "single_near_tx_under_300_tgas": true
+      }
+    },
+    "payout_commitment_substitution_rejected": {
+      "expected": "REJECT_NO_ANCHOR",
+      "observed": "REJECT_NO_ANCHOR",
+      "callback_return": {
+        "anchored": false,
+        "reason": "whir_verifier_rejected",
+        "statement_hash": "7d30b8d60cc050b6a136ddaba19b146532204bde088cea6584329d0b64a9988e"
+      },
+      "gas": {
+        "tx_conversion_tgas": 2.356,
+        "vault_dispatch_tgas": 5.608,
+        "whir_verifier_tgas": 16.63,
+        "vault_callback_tgas": 1.434,
+        "total_receipt_tgas": 23.673,
+        "total_with_tx_tgas": 26.699,
+        "pct_of_300_tgas_cap": 7.89,
+        "single_near_tx_under_300_tgas": true
+      }
+    },
+    "post_redemption_replays_rejected": {
+      "expected": "ALL_REJECT",
+      "observed": "ALL_REJECT",
+      "anchor_replay_error": "{\"ActionError\":{\"index\":0,\"kind\":{\"FunctionCallError\":{\"ExecutionError\":\"Smart contract panicked: TL root CAS mismatch\"}}}}",
+      "exit_register_replay_rejected": true,
+      "payout_replay_rejected": true
+    }
+  },
+  "cross_chain_conservation": {
+    "near_balances": {
+      "alice": "5000000",
+      "vault_standard": "3000000",
+      "vault_zk": "3000000",
+      "bob": "4000000",
+      "total_supply": "15000000"
+    },
+    "std_peg_exact_match_O_eq_vault": true,
+    "zk_peg_exact_match_O_eq_vault": true
+  },
+  "statement_boundary": {
+    "statement_scope": "slot01_linear_form_opening_v1_not_full_tl_consensus",
+    "transcript_binding": "payout_commitment = SHA-256(TLSTMT02_576B), vault_id = TLBRIDGE/DOMAIN/V1, nonce = statement.epoch",
+    "full_tl_consensus_verified": false,
+    "bitcoin_difficulty_retarget_verified": false,
+    "note": "Native 128-bit Keccak-WHIR proof verifies Slot 0x01 linear-form opening cryptographically bound to TLSTMT02 on NEAR WASM with zero recorded verdict and zero trusted relay. Full TradeLayer consensus arithmetic circuit proving and Bitcoin 2016-block difficulty retarget remain separate follow-on increments."
+  },
+  "authority_flags": {
+    "sandbox_only": true,
+    "live_whir_e2e_roundtrip_verified": true,
+    "whir_native_verifier_passed": true,
+    "whir_standard_single_call_under_300_tgas": true,
+    "whir_zk_single_call_under_300_tgas": true,
+    "slot01_whir_statement_bound": true,
+    "full_tl_consensus_verified": false,
+    "bitcoin_difficulty_retarget_verified": false,
+    "economic_authorized": false,
+    "can_mint": false,
+    "can_redeem": false,
+    "production_ready": false
+  }
+}

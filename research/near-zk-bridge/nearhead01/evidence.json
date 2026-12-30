@@ -1,0 +1,472 @@
+{
+  "experiment": "BRIDGE-SEC-02-T2 / NEARHEAD01",
+  "checks": 46,
+  "categories": {
+    "benign": 5,
+    "authority": 11,
+    "replay": 6,
+    "checkpoint": 5,
+    "integrity": 19
+  },
+  "chain_id": "testnet",
+  "protocol_version": 89,
+  "nearcore_version": "2.15.2",
+  "nearcore_commit": "9f1d56366df7f77f2c3508336a602348ffda236a",
+  "vectors_sha256": "48792290194b66e5bba1e722a55106e0d3da8b7652b55dd71efbcb285579ea1e",
+  "blocks_verified": 8,
+  "epoch_handoffs": 3,
+  "intra_epoch_advances": 4,
+  "total_verified_signatures": 122,
+  "protocol_parameters": {
+    "genesis_height": 42376888,
+    "epoch_length_blocks": 43200,
+    "num_block_producer_seats": 20,
+    "observed_producer_set_size": 20,
+    "unbonding_epochs_reference": 4,
+    "unbonding_blocks_nominal": 172800
+  },
+  "steps": [
+    {
+      "index": 0,
+      "role": "checkpoint",
+      "height": "284384452",
+      "epoch_id": "6dEcn7CfPDxN3uLVfLM4ScyYc47eMRktLnxSTbg6t2EN",
+      "next_epoch_id": "69JpFAAiUw3sTqDkkzMMd4CtLuVMECS2Kn3CngrG2eSV",
+      "block_hash_b58": "69FdebWShqWVff5LGgsYxMv69c6TFR7Qrqa7kNDm2fcA",
+      "block_hash_hex": "4c67a01ab03529d67873be314aa239003136f3a182d5479a547c22dd3e251677",
+      "inner_lite_hash_hex": "512066b6ad5ca44e4f070dabf0214ca9a868c6daf50fc8a2bad56ff4ac5f6581",
+      "next_block_hash_b58": "2oBmwXe65P7fkFH8hK7XZBeE7XYYkZXvdjzHujQTzVZy",
+      "next_bp_hash": "HneTHxjCPao1v3UUu969EFJuaS3Lm3Wm5Ugbjx2aU7Wx",
+      "approval_message_sha256_hex": "d42aac1c8e6086bd180df855d4560142f4987bd33dd4c1ab8e0d7ce600aeea73",
+      "outcome_root": "GqkgLbvmkkTGmhxoZqUugTNAzHJyKrkue7mCG2o6JPEA",
+      "block_merkle_root": "EmSKCko8Rf6fJFzJM9raZytRM3hh1ujikgSgAALCyxU1",
+      "next_bps_count": 20
+    },
+    {
+      "index": 1,
+      "role": "epoch_handoff",
+      "height": "284427652",
+      "epoch_id": "69JpFAAiUw3sTqDkkzMMd4CtLuVMECS2Kn3CngrG2eSV",
+      "next_epoch_id": "yUf4pZuVk2aZUvcutx7JhSHvAyaiUVJuTZbZhSaCcnv",
+      "block_hash_b58": "2hZToXV9yjr5HrTiAXBows9P32JKweWsEqFfGN4YH9Xh",
+      "block_hash_hex": "193f9fd2c73b716a0bd5e4cb8d1e12519d0d723962440956d28c4f66a31aa324",
+      "inner_lite_hash_hex": "92279d166da893f29ffdea0b74b16d63ab06eae7b595a0feaefb23fb35ab484b",
+      "next_block_hash_b58": "5RYuJJSCXVgxjKcBKyWuT5LdQXxnCGhNJsb4Sap2WqCj",
+      "next_bp_hash": "7DhNuegnC4Uzs67DkTDn8t8iFXCPpQz2NBBXrxwN8Dbk",
+      "approval_message_sha256_hex": "d67a7d7799aa175f8b101b9424a707b10e24b1d16e6eaa7ef66c9dc3d75ff59a",
+      "outcome_root": "M6XVQJFqhR3B2W6qhejS5QHs6S2pYhymFJKLgQ1J7kJ",
+      "block_merkle_root": "2j1daSQmu8EVnT23ZQV1KcCpYdpZD3EYEQAZ67nK5Mg8",
+      "producer_count": 20,
+      "valid_signatures": 19,
+      "signed_stake": "508229619074404325460412028216953",
+      "total_stake": "614671253130798961670930564805585",
+      "stake_bps_ratio": 8268
+    },
+    {
+      "index": 2,
+      "role": "epoch_handoff",
+      "height": "284470852",
+      "epoch_id": "yUf4pZuVk2aZUvcutx7JhSHvAyaiUVJuTZbZhSaCcnv",
+      "next_epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+      "block_hash_b58": "9SeKKZjD521DVu5Y3Xq9ue6tX99STGrT9JMXHXo2uS9u",
+      "block_hash_hex": "7d6f3575278e7d48dbce3fb25ad4899e458c28087f4ebc170948daa361ee17f8",
+      "inner_lite_hash_hex": "54ea4893277908f886aea7e0a81b8679aea5a764469b66d05a17ab327bc0c616",
+      "next_block_hash_b58": "B7EiGnJoqTD5Kc2WFizxtru6Z2GZuY9XjXS21abMjs1Y",
+      "next_bp_hash": "7H8Gyhy7H1V8FecDgnGocqobfW6fzFX2TQQ2Wz2adP1S",
+      "approval_message_sha256_hex": "cf57a5f32ec1e18e8008f7994e9bf83e9b4c1dea7038ced6342a15ca93ca6e33",
+      "outcome_root": "5dyZrA51XeJhQY2QJCPbGuuQEsgykgPAZD8vRpXXiWY",
+      "block_merkle_root": "Xw7UYD62qFzTv6YCuqvVoK4eKeAMSrqKGQMFJvLhKFA",
+      "producer_count": 20,
+      "valid_signatures": 18,
+      "signed_stake": "409917405910061000142189500645388",
+      "total_stake": "614718004387267926751700211445923",
+      "stake_bps_ratio": 6668
+    },
+    {
+      "index": 3,
+      "role": "epoch_handoff",
+      "height": "284478737",
+      "epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+      "next_epoch_id": "4f5jQPVDy4BMzopjm6uiHezZcYqz7XxGDzrqcymmPPrf",
+      "block_hash_b58": "9yTxJYjc4zj8S68TYfR5iwZCEpKbNgAe2k3AVgUS6dCk",
+      "block_hash_hex": "85547f43e2c835ef1847e7f4d8cb1a0100d9660fb0ba4c0400972fcd277947b1",
+      "inner_lite_hash_hex": "a943e9e4f2df5730b87d64fa3ad2aa18acc8328e0bf94840ef2cfc563fcf208e",
+      "next_block_hash_b58": "Co6PVwcSzfrbr4Gc1GZk4JAdDqcapyckQM3uv5Ux4vmw",
+      "next_bp_hash": "8U69TuNBREz1QbYhT6fQPKAAtRZbJLWutwHAqMK7Yk4A",
+      "approval_message_sha256_hex": "b212a769a10e96035058cb41ad0e52099e985be0b39503b25f1900740f4a8414",
+      "outcome_root": "4YVzNT4GnyedYUvDPKLLaz6CYLzDbbbxrWSZ9VhX67Y5",
+      "block_merkle_root": "6FeRweFv4N9QLeR2EU5MmHC2vCoxHeQBTDG4UtDdpNtP",
+      "producer_count": 20,
+      "valid_signatures": 16,
+      "signed_stake": "486238689964886326274812049337799",
+      "total_stake": "614764963638091103555543843091020",
+      "stake_bps_ratio": 7909
+    },
+    {
+      "index": 4,
+      "role": "intra_epoch",
+      "height": "284478739",
+      "epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+      "next_epoch_id": "4f5jQPVDy4BMzopjm6uiHezZcYqz7XxGDzrqcymmPPrf",
+      "block_hash_b58": "5cD4JrqELyR42y2XpUSg1Dm2GfT3KiNutmiBobUPKuox",
+      "block_hash_hex": "4473b57dfe69db9fdc276fdad2c73af0fcce38809b55b88075232e6030b52783",
+      "inner_lite_hash_hex": "78301d3ff6bb9c3a9ba7338d183c57a145ab2c50a2f30eef6d223bd33853279c",
+      "next_block_hash_b58": "CvYPGBPZhg31UGfas8kDmMAwy7iVJarPiXnD6zwuoQ9e",
+      "next_bp_hash": "8U69TuNBREz1QbYhT6fQPKAAtRZbJLWutwHAqMK7Yk4A",
+      "approval_message_sha256_hex": "651c1ab89363d4120cad3f27288e338f8945f33110bc639572812fb66b0cf120",
+      "outcome_root": "CoCsWdSk8v85VuB7CoXT4KxPFNDJKThjmuAbVKu2Q4zL",
+      "block_merkle_root": "HNrsERDZDsLXYcvZg1TYrkG1SjGHcNRCwRezRecySugV",
+      "producer_count": 20,
+      "valid_signatures": 17,
+      "signed_stake": "491310992020298429882719962398839",
+      "total_stake": "614764963638091103555543843091020",
+      "stake_bps_ratio": 7991
+    },
+    {
+      "index": 5,
+      "role": "intra_epoch",
+      "height": "284478740",
+      "epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+      "next_epoch_id": "4f5jQPVDy4BMzopjm6uiHezZcYqz7XxGDzrqcymmPPrf",
+      "block_hash_b58": "CvYPGBPZhg31UGfas8kDmMAwy7iVJarPiXnD6zwuoQ9e",
+      "block_hash_hex": "b127d32ad270ba7549e426cc026735ad99fe5e1177885b888498f9473879d121",
+      "inner_lite_hash_hex": "11d38c0e159c51f2462385344bd59a7d9891f5ccc53e3459fa99b1a8432eb976",
+      "next_block_hash_b58": "7CFdzZk1234B9n65Zm7vGi4zMbYp1voguneTivRkFN9k",
+      "next_bp_hash": "8U69TuNBREz1QbYhT6fQPKAAtRZbJLWutwHAqMK7Yk4A",
+      "approval_message_sha256_hex": "6c22fb6152fcc19f9a38d0a487a5a581435b6cae173b3b5da8eb22fe32318bff",
+      "outcome_root": "GSKeHVUM5B8RH6FkQkTKgnahxPvbaoz1KuWX7o2RRFDh",
+      "block_merkle_root": "2umwaNsaqwnqm4i4WtZESgJf1kyBJiwtC4fghFAkDjxA",
+      "producer_count": 20,
+      "valid_signatures": 17,
+      "signed_stake": "491310992020298429882719962398839",
+      "total_stake": "614764963638091103555543843091020",
+      "stake_bps_ratio": 7991
+    },
+    {
+      "index": 6,
+      "role": "intra_epoch",
+      "height": "284478741",
+      "epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+      "next_epoch_id": "4f5jQPVDy4BMzopjm6uiHezZcYqz7XxGDzrqcymmPPrf",
+      "block_hash_b58": "7CFdzZk1234B9n65Zm7vGi4zMbYp1voguneTivRkFN9k",
+      "block_hash_hex": "5c080fbcb0f0ef8375a3015de43c6990b29023b582abb6694b2c31afef6e768f",
+      "inner_lite_hash_hex": "3245c1886fdca8c72787cb3ab4ee446d78beb2eb0bd0bf8afcc0a4d3a145b161",
+      "next_block_hash_b58": "8vPuFGUBwuoEDdPwJVdgGNmCY9mGTkqX4i67peKrrhGR",
+      "next_bp_hash": "8U69TuNBREz1QbYhT6fQPKAAtRZbJLWutwHAqMK7Yk4A",
+      "approval_message_sha256_hex": "5fdc21fa66517fb40a375ec3748bb3c80f0729a7c267fd71de2652461180a70a",
+      "outcome_root": "FtXtmtEn25dYcdFQH34KjANpv8YHQZTbY3Pox2PE8wwK",
+      "block_merkle_root": "3HFH1s2DcTSvEbyEM4okycCdJMqDGdqAycUmSguAWP3S",
+      "producer_count": 20,
+      "valid_signatures": 17,
+      "signed_stake": "491310992020298429882719962398839",
+      "total_stake": "614764963638091103555543843091020",
+      "stake_bps_ratio": 7991
+    },
+    {
+      "index": 7,
+      "role": "intra_epoch",
+      "height": "284478752",
+      "epoch_id": "5DUmK9m9TG6tJUdRVYpxLRRvybGn5F4YeCqSmD7Uc1rm",
+      "next_epoch_id": "4f5jQPVDy4BMzopjm6uiHezZcYqz7XxGDzrqcymmPPrf",
+      "block_hash_b58": "TwpzvcfBfpoP7iaJDMwjUH69VHjqLwKKwnYg63m4aVa",
+      "block_hash_hex": "06e718422f565f22e03ef9f4844520b38f488594a7aec077b4607e7dc6ef8255",
+      "inner_lite_hash_hex": "3a29a0a01515141c280f368b16126c76dd7081a6cf3b6e85cd8fa2b511df4766",
+      "next_block_hash_b58": "GT2nfP79DE8XbxpJqikjjmKsQVnTu8MGoQapMXnG1Nae",
+      "next_bp_hash": "8U69TuNBREz1QbYhT6fQPKAAtRZbJLWutwHAqMK7Yk4A",
+      "approval_message_sha256_hex": "d5893559d66349a3d9eab410701ac098a77ddb1782454b856ca5d600cf15d891",
+      "outcome_root": "DwbMBhNview8eY9WghrD9AxLFQCtrBX9QGghjR6faCSJ",
+      "block_merkle_root": "2o7zebikJqPoL9EvdUqgCKzYxCvn6hB37p9WXrrxoTxG",
+      "producer_count": 20,
+      "valid_signatures": 18,
+      "signed_stake": "503234407598300636444283075168540",
+      "total_stake": "614764963638091103555543843091020",
+      "stake_bps_ratio": 8185
+    }
+  ],
+  "arms": [
+    {
+      "id": "B0-chain-verify",
+      "category": "benign",
+      "outcome": "PASS",
+      "detail": "verified 8 real testnet blocks, 3 epoch hand-offs, 4 intra-epoch advances, 122 real Ed25519 sigs"
+    },
+    {
+      "id": "B1-manifest-block-hashes",
+      "category": "benign",
+      "outcome": "PASS",
+      "detail": "all 8 raw block JSON SHA-256 digests match manifest"
+    },
+    {
+      "id": "B2-consecutive-next-block-hash",
+      "category": "benign",
+      "outcome": "PASS",
+      "detail": "computed next_block_hash on LCB[4] and LCB[5] equals next block's computed block_hash"
+    },
+    {
+      "id": "B3-intra-epoch-null-next-bps",
+      "category": "benign",
+      "outcome": "PASS",
+      "detail": "real intra-epoch block with next_bps=null accepted with real Ed25519 approvals"
+    },
+    {
+      "id": "B4-authenticated-head-ring",
+      "category": "benign",
+      "outcome": "PASS",
+      "detail": "authenticated light-client head ring exposes verified outcome_root and block_merkle_root"
+    },
+    {
+      "id": "A2a-all-forged-admin-relayer-sigs",
+      "category": "authority",
+      "outcome": "PASS",
+      "detail": "rejected with \"invalid approval signature\" (got: invalid approval signature at validator index 0 (node0))"
+    },
+    {
+      "id": "A2b-single-substituted-forged-sig",
+      "category": "authority",
+      "outcome": "PASS",
+      "detail": "rejected with \"invalid approval signature\" (got: invalid approval signature at validator index 1 (node1))"
+    },
+    {
+      "id": "A2c-forged-sig-in-null-slot",
+      "category": "authority",
+      "outcome": "PASS",
+      "detail": "rejected with \"invalid approval signature\" (got: invalid approval signature at validator index 0 (node0))"
+    },
+    {
+      "id": "A2d-bit-flipped-real-sig",
+      "category": "authority",
+      "outcome": "PASS",
+      "detail": "rejected with \"invalid approval signature\" (got: invalid approval signature at validator index 1 (node1))"
+    },
+    {
+      "id": "A2e-non-canonical-ed25519-S-ge-L",
+      "category": "authority",
+      "outcome": "PASS",
+      "detail": "rejected with \"invalid approval signature\" (got: invalid approval signature at validator index 1 (node1))"
+    },
+    {
+      "id": "A3a-sub-quorum-stripped-approvals",
+      "category": "authority",
+      "outcome": "PASS",
+      "detail": "rejected with \"insufficient finality stake\" (got: insufficient finality stake)"
+    },
+    {
+      "id": "A3a-edge-66.68pct-drop-one-real-sig",
+      "category": "authority",
+      "outcome": "PASS",
+      "detail": "rejected with \"insufficient finality stake\" (got: insufficient finality stake)"
+    },
+    {
+      "id": "A3b-extra-duplicate-approval-length",
+      "category": "authority",
+      "outcome": "PASS",
+      "detail": "rejected with \"approval array length mismatch\" (got: approval array length mismatch: expected 20, got 21)"
+    },
+    {
+      "id": "A3b-short-truncated-approvals-length",
+      "category": "authority",
+      "outcome": "PASS",
+      "detail": "rejected with \"approval array length mismatch\" (got: approval array length mismatch: expected 20, got 19)"
+    },
+    {
+      "id": "A3b-duplicate-sig-copied-to-null-slot",
+      "category": "authority",
+      "outcome": "PASS",
+      "detail": "rejected with \"duplicate approval signature\" (got: duplicate approval signature at index 1)"
+    },
+    {
+      "id": "A3b-all-null-approvals",
+      "category": "authority",
+      "outcome": "PASS",
+      "detail": "rejected with \"insufficient finality stake\" (got: insufficient finality stake)"
+    },
+    {
+      "id": "R2a-replay-previous-epoch-block",
+      "category": "replay",
+      "outcome": "PASS",
+      "detail": "rejected with \"epoch continuity\" (got: epoch continuity: unexpected epoch_id)"
+    },
+    {
+      "id": "R2b-replay-checkpoint-epoch-block",
+      "category": "replay",
+      "outcome": "PASS",
+      "detail": "rejected with \"epoch continuity\" (got: epoch continuity: unexpected epoch_id)"
+    },
+    {
+      "id": "R3a-skip-epoch-handoff",
+      "category": "replay",
+      "outcome": "PASS",
+      "detail": "rejected with \"epoch continuity\" (got: epoch continuity: unexpected epoch_id)"
+    },
+    {
+      "id": "R3b-retired-producers-sign-next-epoch",
+      "category": "replay",
+      "outcome": "PASS",
+      "detail": "rejected with \"invalid approval signature\" (got: invalid approval signature at validator index 0 (val0.testnet))"
+    },
+    {
+      "id": "R3c-retired-next-bps-substituted-into-next-epoch",
+      "category": "replay",
+      "outcome": "PASS",
+      "detail": "rejected with \"next_bp_hash mismatch\" (got: next_bp_hash mismatch)"
+    },
+    {
+      "id": "R3d-previous-epoch-approvals-replayed",
+      "category": "replay",
+      "outcome": "PASS",
+      "detail": "rejected with \"invalid approval signature\" (got: invalid approval signature at validator index 1 (node1))"
+    },
+    {
+      "id": "K1a-stale-same-height-real-head",
+      "category": "checkpoint",
+      "outcome": "PASS",
+      "detail": "rejected with \"height regression\" (got: height regression)"
+    },
+    {
+      "id": "K1b-non-monotonic-earlier-real-height",
+      "category": "checkpoint",
+      "outcome": "PASS",
+      "detail": "rejected with \"height regression\" (got: height regression)"
+    },
+    {
+      "id": "K1c-equivocating-quorum-same-height",
+      "category": "checkpoint",
+      "outcome": "PASS",
+      "detail": "rejected with \"conflicting finalized checkpoints\" (got: conflicting finalized checkpoints)"
+    },
+    {
+      "id": "K1d-slashable-equivocation-evidence",
+      "category": "checkpoint",
+      "outcome": "PASS",
+      "detail": "equivocation froze light client and recorded slashable conflict evidence"
+    },
+    {
+      "id": "K2-frozen-client-refuses-valid-head",
+      "category": "checkpoint",
+      "outcome": "PASS",
+      "detail": "rejected with \"light client frozen on equivocation\" (got: light client frozen on equivocation)"
+    },
+    {
+      "id": "M1-mutated-next-bp-hash",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"next_bp_hash mismatch\" (got: next_bp_hash mismatch)"
+    },
+    {
+      "id": "M2-mutated-validator-stake",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"next_bp_hash mismatch\" (got: next_bp_hash mismatch)"
+    },
+    {
+      "id": "M3-substituted-validator-pubkey",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"next_bp_hash mismatch\" (got: next_bp_hash mismatch)"
+    },
+    {
+      "id": "M4-duplicate-validator-account",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"duplicate validator account_id\" (got: duplicate validator account_id in producer set: node0)"
+    },
+    {
+      "id": "M5-missing-next-bps-on-handoff",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"missing next_bps on epoch transition\" (got: missing next_bps on epoch transition)"
+    },
+    {
+      "id": "M6-truncated-borsh-digest-31B",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"expected 32-byte digest\" (got: expected 32-byte digest for prev_block_hash (got 31))"
+    },
+    {
+      "id": "M7-malformed-base58-outcome-root",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"non-base58 character\" (got: invalid inner_lite.outcome_root: non-base58 character)"
+    },
+    {
+      "id": "M8-tampered-outcome-root",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"invalid approval signature\" (got: invalid approval signature at validator index 1 (node1))"
+    },
+    {
+      "id": "M9-tampered-block-merkle-root",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"invalid approval signature\" (got: invalid approval signature at validator index 1 (node1))"
+    },
+    {
+      "id": "M10-tampered-prev-state-root",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"invalid approval signature\" (got: invalid approval signature at validator index 1 (node1))"
+    },
+    {
+      "id": "M11-wrong-inner-rest-hash",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"invalid approval signature\" (got: invalid approval signature at validator index 1 (node1))"
+    },
+    {
+      "id": "M12-wrong-prev-block-hash",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"invalid approval signature\" (got: invalid approval signature at validator index 1 (node1))"
+    },
+    {
+      "id": "M13-wrong-next-block-inner-hash",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"invalid approval signature\" (got: invalid approval signature at validator index 1 (node1))"
+    },
+    {
+      "id": "M14-tampered-timestamp-nanosec-1ns",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"invalid approval signature\" (got: invalid approval signature at validator index 1 (node1))"
+    },
+    {
+      "id": "M15-tampered-height-plus-1",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"invalid approval signature\" (got: invalid approval signature at validator index 1 (node1))"
+    },
+    {
+      "id": "M16-intra-epoch-next-bp-hash-mutation",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"next-set commitment changed within epoch\" (got: next-set commitment changed within epoch)"
+    },
+    {
+      "id": "M17-unsupported-validator-stake-version",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"unsupported validator_stake_struct_version\" (got: unsupported validator_stake_struct_version: V2)"
+    },
+    {
+      "id": "M18-unsupported-spice-chunk-execution-root",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "rejected with \"unsupported chunk_execution_root\" (got: unsupported chunk_execution_root in protocol-89 non-SPICE profile)"
+    },
+    {
+      "id": "M19-versioned-vs-legacy-bp-hash",
+      "category": "integrity",
+      "outcome": "PASS",
+      "detail": "protocol 89 uses versioned ValidatorStake enum discriminant 0x00 (HneTHxjCPao1v3UUu969EFJuaS3Lm3Wm5Ugbjx2aU7Wx != legacy 2FbtfyVPsg7dYhVNV5gH5P8hkj3nxjT4QP3EEspC8eiN)"
+    }
+  ],
+  "native_near_finality_verified": true,
+  "deposit_verified": false,
+  "nova_verified": false,
+  "btc_anchor_verified": false,
+  "tl_state_verified": false,
+  "near_decider_verified": false,
+  "economic_authorized": false,
+  "production_ready": false
+}
