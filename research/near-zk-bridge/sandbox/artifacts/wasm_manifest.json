@@ -7,8 +7,8 @@
   "contracts": {
     "mock_nep141_usdc": {
       "source": "research/near-zk-bridge/sandbox/contracts/mock_nep141_usdc.rs",
-      "byte_length": 29843,
-      "sha256": "57e78a6474c76578ee7ae33e430efc2310d4283560ca8a36addc41fa5690cce7",
+      "byte_length": 30177,
+      "sha256": "86161339ea914ea9168e9845d543c7b87d3789f09afccca26e5001a5d2b51606",
       "func_exports": [
         "ft_balance_of",
         "ft_metadata",
@@ -29,16 +29,18 @@
     },
     "ztb_escrow_vault": {
       "source": "research/near-zk-bridge/sandbox/contracts/ztb_escrow_vault.rs",
-      "byte_length": 57785,
-      "sha256": "453346273902b634d181aad500c955fd8121f1255d229e4b38bd904efe4ad1fb",
+      "byte_length": 67759,
+      "sha256": "0b56b22fe4b0976ca41a41c970749dca1579ebbca255641e187aa8b70ba449d4",
       "func_exports": [
         "anchor_tl_statement",
+        "anchor_whir_tl_statement",
         "begin_payout",
         "ft_on_transfer",
         "get_candidate",
         "get_exit",
         "new",
         "on_payout_complete",
+        "on_whir_anchor_verified",
         "pause",
         "reconcile_reserve",
         "recover_payout_from_receipt",
@@ -46,7 +48,7 @@
         "submit_btc_header",
         "vault_state"
       ],
-      "import_count": 20,
+      "import_count": 21,
       "import_modules": [
         "env"
       ],

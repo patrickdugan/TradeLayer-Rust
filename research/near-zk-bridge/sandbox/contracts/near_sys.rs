@@ -121,6 +121,7 @@ pub mod env {
             register_id: u64,
         ) -> u64;
         pub fn storage_read(key_len: u64, key_ptr: u64, register_id: u64) -> u64;
+        pub fn storage_remove(key_len: u64, key_ptr: u64, register_id: u64) -> u64;
         pub fn storage_has_key(key_len: u64, key_ptr: u64) -> u64;
         pub fn promise_batch_create(account_id_len: u64, account_id_ptr: u64) -> u64;
         pub fn promise_batch_then(
@@ -264,6 +265,10 @@ pub fn storage_write(key: &[u8], val: &[u8]) {
             REG_EVICT,
         );
     }
+}
+
+pub fn storage_remove(key: &[u8]) -> bool {
+    unsafe { env::storage_remove(key.len() as u64, key.as_ptr() as u64, REG_EVICT) != 0 }
 }
 
 pub fn storage_read_u64(key: &[u8]) -> u64 {
@@ -484,6 +489,13 @@ pub enum JsonVal {
 }
 
 impl JsonVal {
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            JsonVal::Str(s) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+
     pub fn as_obj(&self) -> Option<&[(String, JsonVal)]> {
         match self {
             JsonVal::Obj(v) => Some(v),
@@ -600,7 +612,7 @@ impl<'a> JsonParser<'a> {
                     None
                 }
             }
-            b'0'..=b'9' => self.parse_num().map(JsonVal::Num),
+            b'-' | b'0'..=b'9' => self.parse_num().map(JsonVal::Num),
             _ => None,
         }
     }
@@ -647,11 +659,38 @@ impl<'a> JsonParser<'a> {
     fn parse_num(&mut self) -> Option<String> {
         self.skip_ws();
         let start = self.pos;
+        if self.b.get(self.pos) == Some(&b'-') {
+            self.pos += 1;
+        }
+        let digit_start = self.pos;
         while self.pos < self.b.len() && self.b[self.pos].is_ascii_digit() {
             self.pos += 1;
         }
-        if self.pos == start {
+        if self.pos == digit_start {
             return None;
+        }
+        if self.b.get(self.pos) == Some(&b'.') {
+            self.pos += 1;
+            let frac_start = self.pos;
+            while self.pos < self.b.len() && self.b[self.pos].is_ascii_digit() {
+                self.pos += 1;
+            }
+            if self.pos == frac_start {
+                return None;
+            }
+        }
+        if matches!(self.b.get(self.pos), Some(&b'e' | &b'E')) {
+            self.pos += 1;
+            if matches!(self.b.get(self.pos), Some(&b'+' | &b'-')) {
+                self.pos += 1;
+            }
+            let exp_start = self.pos;
+            while self.pos < self.b.len() && self.b[self.pos].is_ascii_digit() {
+                self.pos += 1;
+            }
+            if self.pos == exp_start {
+                return None;
+            }
         }
         String::from_utf8(self.b[start..self.pos].to_vec()).ok()
     }

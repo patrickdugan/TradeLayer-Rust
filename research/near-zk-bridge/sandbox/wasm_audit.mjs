@@ -5,12 +5,14 @@ import { readFileSync } from "node:fs";
 
 export const VAULT_W9_EXPORT_ALLOWLIST = [
   "anchor_tl_statement",
+  "anchor_whir_tl_statement",
   "begin_payout",
   "ft_on_transfer",
   "get_candidate",
   "get_exit",
   "new",
   "on_payout_complete",
+  "on_whir_anchor_verified",
   "pause",
   "reconcile_reserve",
   "recover_payout_from_receipt",

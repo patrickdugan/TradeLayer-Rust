@@ -9,15 +9,22 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use near_sys::*;
 
-// Strictly allowlisted W9 exports (ZERO admin transfer/withdraw/upgrade/unpause methods):
+// Strictly allowlisted W9/W10 exports (ZERO admin transfer/withdraw/upgrade/unpause methods):
 //   new, ft_on_transfer, vault_state, get_candidate, get_exit,
-//   submit_btc_header, anchor_tl_statement, register_verified_exit,
+//   submit_btc_header, anchor_tl_statement, anchor_whir_tl_statement,
+//   on_whir_anchor_verified, register_verified_exit,
 //   begin_payout, on_payout_complete, recover_payout_from_receipt,
 //   pause, reconcile_reserve
 
 const TRANSFER_GAS: u64 = 20_000_000_000_000; // 20 TGas for usdc.ft_transfer
 const MAX_CALLBACK_GAS: u64 = 25_000_000_000_000; // 25 TGas for on_payout_complete
 const LOCAL_GAS_RESERVE: u64 = 3_000_000_000_000; // 3 TGas headroom to finish begin_payout
+const WHIR_CALLBACK_GAS: u64 = 15_000_000_000_000; // 15 TGas for on_whir_anchor_verified
+const WHIR_LOCAL_RESERVE: u64 = 12_000_000_000_000; // 12 TGas headroom for 2 cross-contract calls (up to 97 KB ZK proof)
+const WHIR_MIN_VERIFIER_GAS: u64 = 40_000_000_000_000; // 40 TGas minimum for near_whir_verifier
+const WHIR_CHAIN_ID: &str = "TLBT";
+const MAX_WHIR_PROOF_BYTES: usize = 262_144;
+const MAX_BTC_TX_BYTES: usize = 200_000;
 
 const KEY_INIT: &[u8] = b"v:init";
 const KEY_DOMAIN: &[u8] = b"v:domain";
@@ -36,6 +43,9 @@ const KEY_TL_ROOT: &[u8] = b"v:tl_root";
 const KEY_BTC_BEST_HASH: &[u8] = b"v:btc_best";
 const KEY_BTC_BEST_HEIGHT: &[u8] = b"v:btc_height";
 const KEY_BTC_BEST_WORK: &[u8] = b"v:btc_work";
+const KEY_WHIR_VERIFIER: &[u8] = b"v:whir_ver";
+const KEY_WHIR_VK_HASH: &[u8] = b"v:whir_vk";
+const KEY_PENDING_ANCHOR: &[u8] = b"v:pend_anc";
 
 const EXIT_PENDING: u8 = 0;
 const EXIT_INFLIGHT: u8 = 1;
@@ -548,6 +558,29 @@ pub extern "C" fn new() {
 
     let allow_partial = args.get_bool("allow_partial_test").unwrap_or(false);
 
+    let whir_verifier_opt = match args.get("whir_verifier_account") {
+        None | Some(JsonVal::Null) => None,
+        Some(JsonVal::Str(s)) => {
+            require(is_valid_account_id(s), "invalid whir_verifier_account");
+            require(s.as_str() != current_account_id().as_str(), "whir_verifier_account cannot be self");
+            Some(s.as_str())
+        }
+        _ => panic_str("invalid whir_verifier_account"),
+    };
+    let whir_vk_opt = match args.get("whir_vk_hash_hex") {
+        None | Some(JsonVal::Null) => None,
+        Some(JsonVal::Str(s)) => {
+            let vk = hex_decode_32(s).unwrap_or_else(|| panic_str("invalid whir_vk_hash_hex"));
+            require(vk != [0u8; 32], "whir_vk_hash_hex must be non-zero");
+            Some(vk)
+        }
+        _ => panic_str("invalid whir_vk_hash_hex"),
+    };
+    require(
+        whir_verifier_opt.is_some() == whir_vk_opt.is_some(),
+        "whir_verifier_account and whir_vk_hash_hex must be configured together",
+    );
+
     storage_write(KEY_DOMAIN, &domain);
     storage_write_string(KEY_TOKEN, token);
     storage_write_string(KEY_GUARDIAN, guardian);
@@ -561,6 +594,10 @@ pub extern "C" fn new() {
     storage_write_u64(KEY_RESERVED, 0);
     storage_write_u64(KEY_PAID_TOTAL, 0);
     storage_write(KEY_TL_ROOT, &tl_root);
+    if let (Some(whir_ver), Some(whir_vk)) = (whir_verifier_opt, whir_vk_opt) {
+        storage_write_string(KEY_WHIR_VERIFIER, whir_ver);
+        storage_write(KEY_WHIR_VK_HASH, &whir_vk);
+    }
 
     let gen_rec = BtcHeaderRec {
         height: btc_gen_height,
@@ -723,6 +760,22 @@ pub extern "C" fn vault_state() {
     s.push_str(if quarantined { "true" } else { "false" });
     s.push_str(",\"allow_partial_test\":");
     s.push_str(if allow_partial { "true" } else { "false" });
+    let whir_ver = storage_read_string(KEY_WHIR_VERIFIER);
+    s.push_str(",\"whir_decider_required\":");
+    s.push_str(if whir_ver.is_some() { "true" } else { "false" });
+    s.push_str(",\"whir_verifier_account\":");
+    match &whir_ver {
+        Some(v) => s.push_str(&json_escape(v)),
+        None => s.push_str("null"),
+    }
+    s.push_str(",\"whir_vk_hash_hex\":");
+    if storage_has(KEY_WHIR_VK_HASH) {
+        s.push_str(&json_escape(&hex_encode(&read_32(KEY_WHIR_VK_HASH))));
+    } else {
+        s.push_str("null");
+    }
+    s.push_str(",\"pending_whir_anchor\":");
+    s.push_str(if storage_has(KEY_PENDING_ANCHOR) { "true" } else { "false" });
     s.push('}');
     value_return_str(&s);
 }
@@ -824,32 +877,30 @@ pub extern "C" fn submit_btc_header() {
     value_return_str(&s);
 }
 
-// ---------- Export 7: anchor_tl_statement ----------
+// ---------- Shared BTC SPV + TLSTMT01/02 Validation & Borsh/WHIR Helpers ----------
 
-#[no_mangle]
-pub extern "C" fn anchor_tl_statement() {
-    assert_init();
-    require(!storage_read_bool(KEY_QUARANTINED), "vault quarantined");
+struct ValidatedAnchor {
+    block_hash: [u8; 32],
+    conf: u64,
+    stmt_version: u8,
+    stmt_epoch: u64,
+    stmt_hash: [u8; 32],
+    prev_root: [u8; 32],
+    next_root: [u8; 32],
+    exit_root: [u8; 32],
+    exit_count: u64,
+}
 
-    let args = parse_json(&read_input()).unwrap_or_else(|| panic_str("invalid json"));
-    let block_hash = hex_decode_32(
-        args.get_str("block_hash_hex").unwrap_or_else(|| panic_str("missing block_hash_hex")),
-    )
-    .unwrap_or_else(|| panic_str("invalid block_hash_hex"));
-
-    let tx_bytes = hex_decode_lower(
-        args.get_str("tx_hex").unwrap_or_else(|| panic_str("missing tx_hex")),
-    )
-    .unwrap_or_else(|| panic_str("invalid tx_hex"));
-    let tx_index = args.get_u64("tx_index").unwrap_or_else(|| panic_str("missing tx_index"));
-    let branch_strs =
-        args.get_str_arr("merkle_branch_hex").unwrap_or_else(|| panic_str("missing merkle_branch_hex"));
-    require(branch_strs.len() <= 32, "merkle branch too deep");
-
-    let stmt_bytes = hex_decode_lower(
-        args.get_str("statement_hex").unwrap_or_else(|| panic_str("missing statement_hex")),
-    )
-    .unwrap_or_else(|| panic_str("invalid statement_hex"));
+fn validate_btc_and_statement(
+    block_hash: [u8; 32],
+    tx_bytes: &[u8],
+    tx_index: u64,
+    merkle_branch: &[[u8; 32]],
+    stmt_bytes: &[u8],
+    require_v2: bool,
+) -> ValidatedAnchor {
+    require(tx_bytes.len() != 64, "64-byte stripped btc tx forbidden");
+    require(merkle_branch.len() <= 32, "merkle branch too deep");
 
     // 1. Canonical BTC chain & confirmation depth check
     let min_conf = storage_read_u64(KEY_MIN_CONF);
@@ -859,17 +910,16 @@ pub extern "C" fn anchor_tl_statement() {
     let hdr = get_btc_header(&block_hash).unwrap_or_else(|| panic_str("missing btc header"));
 
     // 2. Verify BTC tx SHA-256d Merkle inclusion into header.merkle_root
-    let mut cur = dsha256(&tx_bytes);
+    let mut cur = dsha256(tx_bytes);
     let mut idx = tx_index;
-    for sib_hex in &branch_strs {
-        let sib = hex_decode_32(sib_hex).unwrap_or_else(|| panic_str("invalid merkle sibling"));
+    for sib in merkle_branch {
         let mut pair = [0u8; 64];
         if (idx & 1) == 1 {
-            pair[0..32].copy_from_slice(&sib);
+            pair[0..32].copy_from_slice(sib);
             pair[32..64].copy_from_slice(&cur);
         } else {
             pair[0..32].copy_from_slice(&cur);
-            pair[32..64].copy_from_slice(&sib);
+            pair[32..64].copy_from_slice(sib);
         }
         cur = dsha256(&pair);
         idx >>= 1;
@@ -881,14 +931,16 @@ pub extern "C" fn anchor_tl_statement() {
     let pinned_domain = read_32(KEY_DOMAIN);
     let current_root = read_32(KEY_TL_ROOT);
 
-    let (bridge_magic, stmt_version, prev_root, next_root, exit_root, exit_count): (
+    let (bridge_magic, stmt_version, stmt_epoch, prev_root, next_root, exit_root, exit_count): (
         &[u8; 8],
         u8,
+        u64,
         [u8; 32],
         [u8; 32],
         [u8; 32],
         u64,
     ) = if &stmt_bytes[0..8] == b"TLSTMT01" {
+        require(!require_v2, "whir anchor requires TLSTMT02");
         require(stmt_bytes.len() == 392, "TLSTMT01 must be 392 bytes");
         require(&stmt_bytes[8..40] == &pinned_domain[..], "statement domain mismatch");
         let mut pr = [0u8; 32];
@@ -906,7 +958,7 @@ pub extern "C" fn anchor_tl_statement() {
         let burned = u64::from_le_bytes(stmt_bytes[384..392].try_into().unwrap());
         require(epoch > 0 && first_h <= last_h, "invalid TLSTMT01 interval");
         require(deposited >= minted && minted >= burned, "invalid TLSTMT01 supply");
-        (b"TLBRDG01", 1u8, pr, nr, er, exit_cnt)
+        (b"TLBRDG01", 1u8, epoch, pr, nr, er, exit_cnt)
     } else if &stmt_bytes[0..8] == b"TLSTMT02" {
         require(stmt_bytes.len() == 576, "TLSTMT02 must be 576 bytes");
         require(&stmt_bytes[8..40] == &pinned_domain[..], "statement domain mismatch");
@@ -946,7 +998,7 @@ pub extern "C" fn anchor_tl_statement() {
             deposited >= minted && minted >= burned && burned >= paid,
             "invalid TLSTMT02 supply",
         );
-        (b"TLBRDG02", 2u8, pr, nr, er, exit_cnt)
+        (b"TLBRDG02", 2u8, epoch, pr, nr, er, exit_cnt)
     } else {
         panic_str("unsupported statement magic");
     };
@@ -956,40 +1008,482 @@ pub extern "C" fn anchor_tl_statement() {
     require(exit_count <= MAX_EXIT_COUNT, "exit count exceeds bound");
 
     // 4. Verify 40-byte OP_RETURN packet (TLBRDG01/02 || sha256(statement)) inside tx outputs
-    let stmt_hash = sha256(&stmt_bytes);
+    let stmt_hash = sha256(stmt_bytes);
     let mut packet = [0u8; 40];
     packet[0..8].copy_from_slice(bridge_magic);
     packet[8..40].copy_from_slice(&stmt_hash);
     require(
-        tx_contains_op_return_packet(&tx_bytes, &packet),
+        tx_contains_op_return_packet(tx_bytes, &packet),
         "btc tx missing matching OP_RETURN anchor",
     );
 
-    // 5. Commit CAS state update and bind anchor to block_hash
-    storage_write(KEY_TL_ROOT, &next_root);
+    ValidatedAnchor {
+        block_hash,
+        conf,
+        stmt_version,
+        stmt_epoch,
+        stmt_hash,
+        prev_root,
+        next_root,
+        exit_root,
+        exit_count,
+    }
+}
+
+struct BorshReader<'a> {
+    buf: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> BorshReader<'a> {
+    fn new(buf: &'a [u8]) -> Self {
+        Self { buf, pos: 0 }
+    }
+
+    fn read_fixed<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let end = self.pos.checked_add(N)?;
+        if end > self.buf.len() {
+            return None;
+        }
+        let mut out = [0u8; N];
+        out.copy_from_slice(&self.buf[self.pos..end]);
+        self.pos = end;
+        Some(out)
+    }
+
+    fn read_u32(&mut self) -> Option<u32> {
+        Some(u32::from_le_bytes(self.read_fixed::<4>()?))
+    }
+
+    fn read_u64(&mut self) -> Option<u64> {
+        Some(u64::from_le_bytes(self.read_fixed::<8>()?))
+    }
+
+    fn read_bytes(&mut self, max_len: usize) -> Option<&'a [u8]> {
+        let len = self.read_u32()? as usize;
+        if len > max_len {
+            return None;
+        }
+        let end = self.pos.checked_add(len)?;
+        if end > self.buf.len() {
+            return None;
+        }
+        let slice = &self.buf[self.pos..end];
+        self.pos = end;
+        Some(slice)
+    }
+
+    fn read_vec_32(&mut self, max_items: usize) -> Option<Vec<[u8; 32]>> {
+        let count = self.read_u32()? as usize;
+        if count > max_items {
+            return None;
+        }
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            out.push(self.read_fixed::<32>()?);
+        }
+        Some(out)
+    }
+
+    fn is_eof(&self) -> bool {
+        self.pos == self.buf.len()
+    }
+}
+
+struct PendingWhirAnchor {
+    block_hash: [u8; 32],
+    prev_root: [u8; 32],
+    next_root: [u8; 32],
+    exit_root: [u8; 32],
+    stmt_hash: [u8; 32],
+    exit_count: u64,
+    stmt_epoch: u64,
+}
+
+fn encode_pending_whir(p: &PendingWhirAnchor) -> [u8; 176] {
+    let mut b = [0u8; 176];
+    b[0..32].copy_from_slice(&p.block_hash);
+    b[32..64].copy_from_slice(&p.prev_root);
+    b[64..96].copy_from_slice(&p.next_root);
+    b[96..128].copy_from_slice(&p.exit_root);
+    b[128..160].copy_from_slice(&p.stmt_hash);
+    b[160..168].copy_from_slice(&p.exit_count.to_le_bytes());
+    b[168..176].copy_from_slice(&p.stmt_epoch.to_le_bytes());
+    b
+}
+
+fn decode_pending_whir(b: &[u8]) -> Option<PendingWhirAnchor> {
+    if b.len() != 176 {
+        return None;
+    }
+    let mut block_hash = [0u8; 32];
+    let mut prev_root = [0u8; 32];
+    let mut next_root = [0u8; 32];
+    let mut exit_root = [0u8; 32];
+    let mut stmt_hash = [0u8; 32];
+    block_hash.copy_from_slice(&b[0..32]);
+    prev_root.copy_from_slice(&b[32..64]);
+    next_root.copy_from_slice(&b[64..96]);
+    exit_root.copy_from_slice(&b[96..128]);
+    stmt_hash.copy_from_slice(&b[128..160]);
+    Some(PendingWhirAnchor {
+        block_hash,
+        prev_root,
+        next_root,
+        exit_root,
+        stmt_hash,
+        exit_count: u64::from_le_bytes(b[160..168].try_into().unwrap()),
+        stmt_epoch: u64::from_le_bytes(b[168..176].try_into().unwrap()),
+    })
+}
+
+fn borsh_encode_verify_proof_args(
+    vk_hash: &[u8; 32],
+    public_inputs_json: &str,
+    proof_bytes: &[u8],
+) -> Vec<u8> {
+    let pi = public_inputs_json.as_bytes();
+    let mut out = Vec::with_capacity(32 + 4 + pi.len() + 4 + proof_bytes.len() + 1);
+    out.extend_from_slice(vk_hash);
+    out.extend_from_slice(&(pi.len() as u32).to_le_bytes());
+    out.extend_from_slice(pi);
+    out.extend_from_slice(&(proof_bytes.len() as u32).to_le_bytes());
+    out.extend_from_slice(proof_bytes);
+    out.push(0u8); // override_compact_lf: Option<Vec<u8>> = None
+    out
+}
+
+// ---------- Export 7: anchor_tl_statement ----------
+
+#[no_mangle]
+pub extern "C" fn anchor_tl_statement() {
+    assert_init();
+    require(!storage_read_bool(KEY_QUARANTINED), "vault quarantined");
+    require(
+        !storage_has(KEY_WHIR_VERIFIER),
+        "whir verifier required: use anchor_whir_tl_statement",
+    );
+
+    let args = parse_json(&read_input()).unwrap_or_else(|| panic_str("invalid json"));
+    let block_hash = hex_decode_32(
+        args.get_str("block_hash_hex").unwrap_or_else(|| panic_str("missing block_hash_hex")),
+    )
+    .unwrap_or_else(|| panic_str("invalid block_hash_hex"));
+
+    let tx_bytes = hex_decode_lower(
+        args.get_str("tx_hex").unwrap_or_else(|| panic_str("missing tx_hex")),
+    )
+    .unwrap_or_else(|| panic_str("invalid tx_hex"));
+    let tx_index = args.get_u64("tx_index").unwrap_or_else(|| panic_str("missing tx_index"));
+    let branch_strs =
+        args.get_str_arr("merkle_branch_hex").unwrap_or_else(|| panic_str("missing merkle_branch_hex"));
+    require(branch_strs.len() <= 32, "merkle branch too deep");
+    let mut merkle_branch = Vec::with_capacity(branch_strs.len());
+    for sib_hex in &branch_strs {
+        merkle_branch
+            .push(hex_decode_32(sib_hex).unwrap_or_else(|| panic_str("invalid merkle sibling")));
+    }
+
+    let stmt_bytes = hex_decode_lower(
+        args.get_str("statement_hex").unwrap_or_else(|| panic_str("missing statement_hex")),
+    )
+    .unwrap_or_else(|| panic_str("invalid statement_hex"));
+
+    let v = validate_btc_and_statement(
+        block_hash,
+        &tx_bytes,
+        tx_index,
+        &merkle_branch,
+        &stmt_bytes,
+        false,
+    );
+
+    // Commit CAS state update and bind anchor to block_hash
+    storage_write(KEY_TL_ROOT, &v.next_root);
     put_anchor(
-        &exit_root,
+        &v.exit_root,
         &AnchorRec {
-            block_hash,
-            exit_count,
-            statement_hash: stmt_hash,
-            stmt_version,
+            block_hash: v.block_hash,
+            exit_count: v.exit_count,
+            statement_hash: v.stmt_hash,
+            stmt_version: v.stmt_version,
         },
     );
 
     let mut s = String::from("{\"statement_hash\":");
-    s.push_str(&json_escape(&hex_encode(&stmt_hash)));
+    s.push_str(&json_escape(&hex_encode(&v.stmt_hash)));
     s.push_str(",\"next_root\":");
-    s.push_str(&json_escape(&hex_encode(&next_root)));
+    s.push_str(&json_escape(&hex_encode(&v.next_root)));
     s.push_str(",\"exit_root\":");
-    s.push_str(&json_escape(&hex_encode(&exit_root)));
+    s.push_str(&json_escape(&hex_encode(&v.exit_root)));
     s.push_str(",\"block_hash\":");
-    s.push_str(&json_escape(&hex_encode(&block_hash)));
+    s.push_str(&json_escape(&hex_encode(&v.block_hash)));
+    s.push_str(",\"confirmations\":");
+    s.push_str(&u64_to_string(v.conf));
+    s.push_str(",\"stmt_version\":");
+    s.push_str(&u64_to_string(v.stmt_version as u64));
+    s.push('}');
+    value_return_str(&s);
+}
+
+// ---------- Export 14: anchor_whir_tl_statement (W10 Native Keccak-WHIR Gate) ----------
+//
+// Borsh binary input layout:
+//   block_hash:      [u8; 32]
+//   tx_bytes:        Vec<u8>
+//   tx_index:        u64
+//   merkle_branch:   Vec<[u8; 32]>
+//   statement_bytes: Vec<u8>  (576-byte TLSTMT02)
+//   claimed_eval_24: [u8; 24] (LE Field64_3 element validated by verifier policy predicate)
+//   proof_bytes:     Vec<u8>  (TLW1 Slot 0x01 Keccak-WHIR proof bytes)
+
+#[no_mangle]
+pub extern "C" fn anchor_whir_tl_statement() {
+    assert_init();
+    require(!storage_read_bool(KEY_QUARANTINED), "vault quarantined");
+    let whir_verifier = storage_read_string(KEY_WHIR_VERIFIER)
+        .unwrap_or_else(|| panic_str("whir verifier not configured"));
+    let whir_vk_hash = read_32(KEY_WHIR_VK_HASH);
+    require(!storage_has(KEY_PENDING_ANCHOR), "whir anchor already in flight");
+
+    let input = read_input();
+    let mut r = BorshReader::new(&input);
+    let block_hash = r.read_fixed::<32>().unwrap_or_else(|| panic_str("borsh: block_hash"));
+    let tx_bytes = r
+        .read_bytes(MAX_BTC_TX_BYTES)
+        .unwrap_or_else(|| panic_str("borsh: tx_bytes"));
+    let tx_index = r.read_u64().unwrap_or_else(|| panic_str("borsh: tx_index"));
+    let merkle_branch = r
+        .read_vec_32(32)
+        .unwrap_or_else(|| panic_str("borsh: merkle_branch"));
+    let stmt_bytes = r
+        .read_bytes(1024)
+        .unwrap_or_else(|| panic_str("borsh: statement_bytes"));
+    let claimed_eval_24 = r
+        .read_fixed::<24>()
+        .unwrap_or_else(|| panic_str("borsh: claimed_eval_24"));
+    let proof_bytes = r
+        .read_bytes(MAX_WHIR_PROOF_BYTES)
+        .unwrap_or_else(|| panic_str("borsh: proof_bytes"));
+    require(r.is_eof(), "borsh: trailing input bytes");
+    require(!proof_bytes.is_empty(), "empty whir proof");
+
+    let v = validate_btc_and_statement(
+        block_hash,
+        tx_bytes,
+        tx_index,
+        &merkle_branch,
+        stmt_bytes,
+        true,
+    );
+
+    // Construct canonical Slot 0x01 PublicInputsJson ON-CHAIN so callers cannot spoof
+    // domain, epoch/nonce, vk_hash, or payout_commitment (= sha256(TLSTMT02_576B)).
+    let pinned_domain = read_32(KEY_DOMAIN);
+    let mut pi_json = String::from("{\"version\":1,\"slot_id\":1,\"chain_id\":\"");
+    pi_json.push_str(WHIR_CHAIN_ID);
+    pi_json.push_str("\",\"vault_id\":");
+    pi_json.push_str(&json_escape(&hex_encode(&pinned_domain)));
+    pi_json.push_str(",\"nonce\":");
+    pi_json.push_str(&u64_to_string(v.stmt_epoch));
+    pi_json.push_str(",\"vk_hash\":");
+    pi_json.push_str(&json_escape(&hex_encode(&whir_vk_hash)));
+    pi_json.push_str(",\"payouts\":null,\"payout_commitment\":");
+    pi_json.push_str(&json_escape(&hex_encode(&v.stmt_hash)));
+    pi_json.push_str(",\"claimed_eval\":");
+    pi_json.push_str(&json_escape(&hex_encode(&claimed_eval_24)));
+    pi_json.push('}');
+
+    let verify_args = borsh_encode_verify_proof_args(&whir_vk_hash, &pi_json, proof_bytes);
+
+    let verifier_gas = prepaid_gas()
+        .saturating_sub(used_gas())
+        .saturating_sub(WHIR_CALLBACK_GAS)
+        .saturating_sub(WHIR_LOCAL_RESERVE);
+    require(
+        verifier_gas >= WHIR_MIN_VERIFIER_GAS,
+        "insufficient prepaid gas for cross-contract WHIR verification",
+    );
+
+    let pending = PendingWhirAnchor {
+        block_hash: v.block_hash,
+        prev_root: v.prev_root,
+        next_root: v.next_root,
+        exit_root: v.exit_root,
+        stmt_hash: v.stmt_hash,
+        exit_count: v.exit_count,
+        stmt_epoch: v.stmt_epoch,
+    };
+    storage_write(KEY_PENDING_ANCHOR, &encode_pending_whir(&pending));
+
+    let current = current_account_id();
+    let p_ver = promise_batch_create(&whir_verifier);
+    promise_batch_action_call(p_ver, "verify_proof", &verify_args, 0u128, verifier_gas);
+    let p_cb = promise_batch_then(p_ver, &current);
+    promise_batch_action_call(
+        p_cb,
+        "on_whir_anchor_verified",
+        b"{}",
+        0u128,
+        WHIR_CALLBACK_GAS,
+    );
+    promise_return(p_cb);
+}
+
+// ---------- Export 15: on_whir_anchor_verified (Private Callback) ----------
+
+fn emit_whir_reject(domain_hex: &str, stmt_hash_hex: &str, reason: &str) {
+    let mut log = String::from("ZTB_WHIR_ANCHOR_REJECTED_V1:");
+    log.push_str(domain_hex);
+    log.push(':');
+    log.push_str(stmt_hash_hex);
+    log.push(':');
+    log.push_str(reason);
+    log_str(&log);
+
+    let mut s = String::from("{\"anchored\":false,\"reason\":");
+    s.push_str(&json_escape(reason));
+    s.push_str(",\"statement_hash\":");
+    s.push_str(&json_escape(stmt_hash_hex));
+    s.push('}');
+    value_return_str(&s);
+}
+
+#[no_mangle]
+pub extern "C" fn on_whir_anchor_verified() {
+    assert_init();
+    require(
+        predecessor_account_id() == current_account_id(),
+        "on_whir_anchor_verified is a private callback",
+    );
+    require(promise_results_count() == 1, "expected exactly 1 promise result");
+
+    let raw_pending =
+        storage_read(KEY_PENDING_ANCHOR).unwrap_or_else(|| panic_str("no pending whir anchor"));
+    let pending = decode_pending_whir(&raw_pending)
+        .unwrap_or_else(|| panic_str("corrupt pending whir anchor"));
+    // Always release in-flight lock so rejected verifications never wedge the vault.
+    storage_remove(KEY_PENDING_ANCHOR);
+
+    let domain_hex = hex_encode(&read_32(KEY_DOMAIN));
+    let stmt_hash_hex = hex_encode(&pending.stmt_hash);
+    let expected_vk_hex = hex_encode(&read_32(KEY_WHIR_VK_HASH));
+
+    let raw_res = match promise_result(0) {
+        PromiseRes::Successful(b) => b,
+        PromiseRes::Failed | PromiseRes::NotReady => {
+            emit_whir_reject(&domain_hex, &stmt_hash_hex, "whir_verifier_rejected");
+            return;
+        }
+    };
+
+    // near_sdk `-> String` serializes its return value as a JSON string literal containing JSON.
+    let inner_json_str = match parse_json(&raw_res) {
+        Some(v) => match v.as_str() {
+            Some(s) => String::from(s),
+            None => {
+                emit_whir_reject(&domain_hex, &stmt_hash_hex, "malformed_verifier_string");
+                return;
+            }
+        },
+        None => {
+            emit_whir_reject(&domain_hex, &stmt_hash_hex, "malformed_verifier_outer_json");
+            return;
+        }
+    };
+    let receipt = match parse_json(inner_json_str.as_bytes()) {
+        Some(r) => r,
+        None => {
+            emit_whir_reject(&domain_hex, &stmt_hash_hex, "malformed_verifier_receipt_json");
+            return;
+        }
+    };
+
+    let got_vk = receipt.get_str("vk_hash_hex").unwrap_or("");
+    let got_pc = receipt.get_str("payout_commitment_hex").unwrap_or("");
+    let got_nonce = receipt.get_u64("nonce");
+    let got_ph_hex = receipt.get_str("proof_hash_hex").unwrap_or("");
+    let got_mode = receipt.get_str("mode").unwrap_or("Unknown");
+
+    if got_vk != expected_vk_hex
+        || got_pc != stmt_hash_hex
+        || got_nonce != Some(pending.stmt_epoch)
+    {
+        emit_whir_reject(&domain_hex, &stmt_hash_hex, "verifier_receipt_binding_mismatch");
+        return;
+    }
+
+    let proof_hash = match hex_decode_32(got_ph_hex) {
+        Some(h) => h,
+        None => {
+            emit_whir_reject(&domain_hex, &stmt_hash_hex, "invalid_verifier_proof_hash");
+            return;
+        }
+    };
+    let wp_key = key_prefixed(b"wp:", &proof_hash);
+    if storage_has(&wp_key) {
+        emit_whir_reject(&domain_hex, &stmt_hash_hex, "whir_proof_replayed");
+        return;
+    }
+
+    if storage_read_bool(KEY_QUARANTINED) {
+        emit_whir_reject(&domain_hex, &stmt_hash_hex, "vault_quarantined_before_callback");
+        return;
+    }
+    if read_32(KEY_TL_ROOT) != pending.prev_root {
+        emit_whir_reject(&domain_hex, &stmt_hash_hex, "tl_root_cas_changed_before_callback");
+        return;
+    }
+    let min_conf = storage_read_u64(KEY_MIN_CONF);
+    let conf = match canonical_confirmations(&pending.block_hash) {
+        Some(c) if c >= min_conf => c,
+        _ => {
+            emit_whir_reject(&domain_hex, &stmt_hash_hex, "btc_finality_lost_before_callback");
+            return;
+        }
+    };
+
+    // Commit consumed WHIR proof nullifier, CAS state transition, and verified exit anchor
+    storage_write(&wp_key, &[1]);
+    storage_write(KEY_TL_ROOT, &pending.next_root);
+    put_anchor(
+        &pending.exit_root,
+        &AnchorRec {
+            block_hash: pending.block_hash,
+            exit_count: pending.exit_count,
+            statement_hash: pending.stmt_hash,
+            stmt_version: 2,
+        },
+    );
+
+    let exit_root_hex = hex_encode(&pending.exit_root);
+    let mut log = String::from("ZTB_WHIR_ANCHOR_VERIFIED_V1:");
+    log.push_str(&domain_hex);
+    log.push(':');
+    log.push_str(&stmt_hash_hex);
+    log.push(':');
+    log.push_str(got_ph_hex);
+    log.push(':');
+    log.push_str(&exit_root_hex);
+    log_str(&log);
+
+    let mut s = String::from("{\"anchored\":true,\"statement_hash\":");
+    s.push_str(&json_escape(&stmt_hash_hex));
+    s.push_str(",\"proof_hash\":");
+    s.push_str(&json_escape(got_ph_hex));
+    s.push_str(",\"vk_hash\":");
+    s.push_str(&json_escape(got_vk));
+    s.push_str(",\"mode\":");
+    s.push_str(&json_escape(got_mode));
+    s.push_str(",\"next_root\":");
+    s.push_str(&json_escape(&hex_encode(&pending.next_root)));
+    s.push_str(",\"exit_root\":");
+    s.push_str(&json_escape(&exit_root_hex));
+    s.push_str(",\"block_hash\":");
+    s.push_str(&json_escape(&hex_encode(&pending.block_hash)));
     s.push_str(",\"confirmations\":");
     s.push_str(&u64_to_string(conf));
-    s.push_str(",\"stmt_version\":");
-    s.push_str(&u64_to_string(stmt_version as u64));
-    s.push('}');
+    s.push_str(",\"stmt_version\":2}");
     value_return_str(&s);
 }
 
