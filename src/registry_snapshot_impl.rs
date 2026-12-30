@@ -20,6 +20,10 @@ const REGISTRY_MAGIC_ZK_SLOT02: &[u8; 5] = b"TLRG\x06";
 /// `next_btc_order_seq_id != 1`, or any payment nullifier was consumed.
 /// Preserves byte-identical v1/v2/v3/v5/v6 bytes otherwise.
 const REGISTRY_MAGIC_ZK_SLOT04: &[u8; 5] = b"TLRG\x07";
+/// Written only when one or more Slot 0x05 CompactRSI challenges/claims exist,
+/// `next_rsi_challenge_seq_id != 1`, or any RSI peak nullifier was consumed.
+/// Preserves byte-identical v1..v7 bytes otherwise.
+const REGISTRY_MAGIC_ZK_SLOT05: &[u8; 5] = b"TLRG\x08";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RegistrySnapshotError {
@@ -169,8 +173,14 @@ impl Registry {
         let has_slot04 = !self.zk_slot04_orders.is_empty()
             || self.next_btc_order_seq_id != 1
             || !self.zk_slot04_consumed_nullifiers.is_empty();
+        let has_slot05 = !self.zk_slot05_challenges.is_empty()
+            || !self.zk_slot05_claims.is_empty()
+            || self.next_rsi_challenge_seq_id != 1
+            || !self.zk_slot05_consumed_nullifiers.is_empty();
         let zk_extended = self.zk_fee.is_some() && self.zk_extended();
-        let mut out = if has_slot04 {
+        let mut out = if has_slot05 {
+            REGISTRY_MAGIC_ZK_SLOT05.to_vec()
+        } else if has_slot04 {
             REGISTRY_MAGIC_ZK_SLOT04.to_vec()
         } else if has_slot02 {
             REGISTRY_MAGIC_ZK_SLOT02.to_vec()
@@ -230,7 +240,33 @@ impl Registry {
         for id in &self.processed {
             out.extend_from_slice(&id.as_bytes());
         }
-        if has_slot04 {
+        if has_slot05 {
+            if self.zk_fee.is_some() {
+                out.push(1);
+                self.put_zk_section(&mut out, true)?;
+            } else {
+                out.push(0);
+            }
+            if has_slot01 {
+                out.push(1);
+                self.put_slot01_vaults(&mut out)?;
+            } else {
+                out.push(0);
+            }
+            if has_slot02 {
+                out.push(1);
+                self.put_slot02_escrows(&mut out)?;
+            } else {
+                out.push(0);
+            }
+            if has_slot04 {
+                out.push(1);
+                self.put_slot04_orders(&mut out)?;
+            } else {
+                out.push(0);
+            }
+            self.put_slot05_challenges(&mut out)?;
+        } else if has_slot04 {
             if self.zk_fee.is_some() {
                 out.push(1);
                 self.put_zk_section(&mut out, true)?;
@@ -289,19 +325,21 @@ impl Registry {
         let magic = r
             .fixed::<5>()
             .map_err(|_| err("registry magic truncated"))?;
-        let (zk, zk_extended, has_slot01, has_slot02, has_slot04) =
-            if magic == *REGISTRY_MAGIC_ZK_SLOT04 {
-                (false, false, false, false, true)
+        let (zk, zk_extended, has_slot01, has_slot02, has_slot04, has_slot05) =
+            if magic == *REGISTRY_MAGIC_ZK_SLOT05 {
+                (false, false, false, false, false, true)
+            } else if magic == *REGISTRY_MAGIC_ZK_SLOT04 {
+                (false, false, false, false, true, false)
             } else if magic == *REGISTRY_MAGIC_ZK_SLOT02 {
-                (false, false, false, true, false)
+                (false, false, false, true, false, false)
             } else if magic == *REGISTRY_MAGIC_ZK_SLOT01 {
-                (false, false, true, false, false)
+                (false, false, true, false, false, false)
             } else if magic == *REGISTRY_MAGIC_ZK_EXT {
-                (true, true, false, false, false)
+                (true, true, false, false, false, false)
             } else if magic == *REGISTRY_MAGIC_ZK {
-                (true, false, false, false, false)
+                (true, false, false, false, false, false)
             } else if magic == *REGISTRY_MAGIC {
-                (false, false, false, false, false)
+                (false, false, false, false, false, false)
             } else {
                 return Err(err("wrong registry magic"));
             };
@@ -394,7 +432,21 @@ impl Registry {
                 return Err(err("duplicate processed id"));
             }
         }
-        if has_slot04 {
+        if has_slot05 {
+            if read_flag(&mut r)? {
+                state.read_zk_section(&mut r, true)?;
+            }
+            if read_flag(&mut r)? {
+                state.read_slot01_vaults(&mut r)?;
+            }
+            if read_flag(&mut r)? {
+                state.read_slot02_escrows(&mut r)?;
+            }
+            if read_flag(&mut r)? {
+                state.read_slot04_orders(&mut r)?;
+            }
+            state.read_slot05_challenges(&mut r)?;
+        } else if has_slot04 {
             if read_flag(&mut r)? {
                 state.read_zk_section(&mut r, true)?;
             }

@@ -51,6 +51,9 @@ impl JointProtocolState {
                     || account
                         .as_str()
                         .starts_with(crate::zk_slot04::ZK_BTC_ORDER_ACCOUNT_PREFIX)
+                    || account
+                        .as_str()
+                        .starts_with(crate::zk_slot05::ZK_RSI_CHALLENGE_ACCOUNT_PREFIX)
                     || (self.native_policy().is_some() && account.as_str().starts_with("~native:")))
             })
         {

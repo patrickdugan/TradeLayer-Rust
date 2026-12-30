@@ -257,6 +257,52 @@ impl EconomicBlockStage {
                     };
                     (SourceDisposition::Applied, reason, true)
                 }),
+            ZkNodeFrame::RsiChallengeCreate(payload) => {
+                let vout = extract_zk_carrier_vout(&tx.reference);
+                joint
+                    .apply_zk_slot05_create_for_economic_unverified(
+                        height, tx.txid, vout, actor, &payload,
+                    )
+                    .map(|challenge_id| {
+                        (
+                            SourceDisposition::Applied,
+                            crate::zk_slot05::slot05_reason_created(&challenge_id),
+                            true,
+                        )
+                    })
+            }
+            ZkNodeFrame::RsiJobClaim(payload) => joint
+                .apply_zk_slot05_claim_for_economic_unverified(height, tx.txid, actor, &payload)
+                .map(|challenge_id| {
+                    (
+                        SourceDisposition::Applied,
+                        crate::zk_slot05::slot05_reason_claimed(&challenge_id),
+                        true,
+                    )
+                }),
+            ZkNodeFrame::RsiJobSettle(payload) => joint
+                .apply_zk_slot05_settle_for_economic_unverified(height, tx.txid, &payload, verifier)
+                .map(|outcome| match outcome {
+                    Ok(settlement) => {
+                        let reason = crate::zk_slot05::encode_slot05_settled_reason(&settlement)
+                            .expect("validated before commit");
+                        (SourceDisposition::Applied, reason, true)
+                    }
+                    Err(reject) => (
+                        SourceDisposition::EconomicRejected,
+                        crate::zk_slot05::slot05_reason_rejected(reject),
+                        false,
+                    ),
+                }),
+            ZkNodeFrame::RsiChallengeClose(payload) => joint
+                .apply_zk_slot05_close_for_economic_unverified(height, tx.txid, actor, &payload)
+                .map(|challenge_id| {
+                    (
+                        SourceDisposition::Applied,
+                        crate::zk_slot05::slot05_reason_closed(&challenge_id),
+                        true,
+                    )
+                }),
         };
         match applied {
             Ok((disposition, reason, commit)) => {
