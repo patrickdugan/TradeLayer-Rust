@@ -2081,3 +2081,105 @@ fn source_config_zk_section_is_all_or_nothing() {
     ))
     .is_err());
 }
+
+#[test]
+fn rollback_to_rejects_equal_height_conflicting_tip() {
+    let branch = Branch::build(&[], 0, &[tx_block(&["admin-activate"])]);
+    let (mut owner, _keep) = economic_owner_at(&branch, BASE_HEIGHT + 1);
+    let current_tip = owner.chain().unwrap().tip();
+    let current_head = owner.head().unwrap();
+    assert_eq!(current_tip.height, BASE_HEIGHT + 1);
+
+    let ing = ingest(SourceBlockMode::IndexedReplay);
+    // Same height and same block id is a clean no-op.
+    assert_eq!(
+        ing.rollback_to(&mut owner, current_tip).unwrap(),
+        current_head
+    );
+
+    // Same height with a conflicting block id must fail closed rather than silently succeeding.
+    let mut conflicting_id = current_tip.id.0;
+    conflicting_id[0] ^= 0xff;
+    let err = ing
+        .rollback_to(
+            &mut owner,
+            Tip {
+                height: current_tip.height,
+                id: BlockId(conflicting_id),
+            },
+        )
+        .unwrap_err();
+    assert!(
+        matches!(err, IngestError::Misaligned(why) if why.contains("conflicts")),
+        "got {err:?}"
+    );
+    assert_eq!(owner.chain().unwrap().tip(), current_tip);
+}
+
+#[test]
+fn node_runner_serve_absorbs_malformed_and_oversized_requests() {
+    let node = MockNode::default();
+    let branch = Branch::build(&[], 0, &[tx_block(&["admin-activate"])]);
+    node.follow(&branch);
+    let dirs = Dirs::new();
+    let actors = actors();
+    let chain = economic_chain(&actors, TradeLayerMainnet::Bitcoin);
+    let tip = chain.tip();
+    let durable = DurableEconomicChain::initialize(&dirs.economic(), chain, tip).unwrap();
+    let store = ObservationStore::initialize(&dirs.observer(), observer_config()).unwrap();
+    let service = NodeHttpService::new(
+        durable,
+        Some("127.0.0.1:0".parse().unwrap()),
+        Duration::from_secs(2),
+        NodeStatus::new(Tip {
+            height: BASE_HEIGHT,
+            id: BASE_ID,
+        }),
+    )
+    .unwrap();
+    let addr = service.local_addr().unwrap().unwrap();
+    let runner = NodeRunner::new(
+        Daemon::new(node, store),
+        service,
+        provider_for(&["admin-activate"]),
+        ingest(SourceBlockMode::IndexedReplay),
+    );
+    let control = BootstrapControl::default();
+
+    let send_raw = |wire: Vec<u8>| {
+        let client = std::thread::spawn(move || {
+            let mut stream = TcpStream::connect(addr).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let _ = stream.write_all(&wire);
+            let _ = stream.shutdown(std::net::Shutdown::Write);
+            let mut resp = String::new();
+            let _ = stream.read_to_string(&mut resp);
+            resp
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !client.is_finished() && std::time::Instant::now() < deadline {
+            runner.serve(&control).unwrap();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        client.join().unwrap()
+    };
+
+    let bad_host = send_raw(b"GET /initstatus HTTP/1.1\r\nHost: evil.example\r\n\r\n".to_vec());
+    assert!(bad_host.starts_with("HTTP/1.1 400 "), "{bad_host:?}");
+
+    let oversized = send_raw(
+        format!(
+            "POST /initstatus HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: 1048577\r\n\r\n"
+        )
+        .into_bytes(),
+    );
+    assert!(oversized.starts_with("HTTP/1.1 413 "), "{oversized:?}");
+
+    let ok = send_raw(
+        format!("GET /initstatus HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n")
+            .into_bytes(),
+    );
+    assert!(ok.starts_with("HTTP/1.1 200 "), "{ok:?}");
+}

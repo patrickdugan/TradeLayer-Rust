@@ -670,6 +670,11 @@ impl NodeIngest {
         let economic = target;
         let tip = durable.chain()?.tip();
         let head = durable.head()?;
+        if tip.height == economic.height && tip.id != economic.id {
+            return Err(IngestError::Misaligned(
+                "economic tip conflicts with rollback target",
+            ));
+        }
         if tip.height <= economic.height {
             return Ok(head);
         }

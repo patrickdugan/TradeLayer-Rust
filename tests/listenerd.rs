@@ -620,3 +620,46 @@ fn head_tokens_round_trip_and_reject_malformed_text() {
         assert_eq!(parse_expected_head(bad), Err(ListenerConfigError::Head));
     }
 }
+
+#[test]
+fn malformed_and_oversized_http_requests_do_not_terminate_listenerd() {
+    let demo = seeded();
+    let daemon = serve_with(
+        &demo.root,
+        &demo.config,
+        &demo.head,
+        demo.base.join("stop"),
+        "127.0.0.1:0",
+    )
+    .map_err(|o| String::from_utf8_lossy(&o.stderr).into_owned())
+    .unwrap();
+
+    for raw in [
+        "GET /walletPositions/DemoAlice HTTP/1.1\r\nHost: evil.example\r\n\r\n".to_owned(),
+        format!(
+            "POST /tl_getAllBalancesForAddress HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: 1048577\r\n\r\n",
+            daemon.addr
+        ),
+        "NOT-HTTP\r\n\r\n".to_owned(),
+    ] {
+        let mut stream = TcpStream::connect(&daemon.addr).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let _ = stream.write_all(raw.as_bytes());
+        let _ = stream.shutdown(std::net::Shutdown::Write);
+        let mut reply = String::new();
+        let _ = stream.read_to_string(&mut reply);
+        assert!(
+            reply.starts_with("HTTP/1.1 400 ") || reply.starts_with("HTTP/1.1 413 "),
+            "unexpected reply: {reply:?}"
+        );
+    }
+
+    let (status, positions) = http(&daemon.addr, "GET", "/walletPositions/DemoAlice", "");
+    assert_eq!(status, 200, "{positions}");
+    assert!(positions.contains("\"contracts\":\"2\""));
+
+    let (code, rest) = daemon.stop();
+    assert_eq!(code, 0, "{rest}");
+}
