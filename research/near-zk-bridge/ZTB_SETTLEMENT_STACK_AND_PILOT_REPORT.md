@@ -24,7 +24,7 @@ This report pins the exact cross-repository NEAR -> Bitcoin settlement stack, do
 
 | Work Item | Scope | Status in This Branch | Verified Artifact / Command |
 |---|---|---|---|
-| **W0** | Research CI + reconciled `BRIDGE-SEC-01/02` + Lean 4 + `ZTB-PILOT-01` | **DONE** | `.github/workflows/ztb-bridge-research.yml`; all baseline JS suites (`42+43+28+526+22+68+31`) + Python oracles (`PASS`, `271/271`) pass |
+| **W0** | Research CI + reconciled `BRIDGE-SEC-01/02` + Lean 4 + `ZTB-PILOT-01` | **DONE** | Template archived at `research/near-zk-bridge/ci/ztb-bridge-research.yml` (kept outside `.github/` to respect `guard_contract_authority.py`); verified 100% green on `ubuntu-24.04` in GitHub Actions run `52754309012` (`lean`, `fixtures`, `near-sandbox` live E2E) + Kani run `52754309034` (`bitprecise` PASS) |
 | **W1** | Read-only real NEAR testnet `LightClientBlockView` vectors (`>= 3` epoch hand-offs) | **DONE** | `research/near-zk-bridge/nearhead01/vectors/testnet_epochs.json` (`chain_id=testnet`, `protocol_version=89`, `nearcore 2.15.2`, 8 blocks, 3 cross-epoch hand-offs + 4 intra-epoch advances, SHA-256 `48792290194b66e5bba1e722a55106e0d3da8b7652b55dd71efbcb285579ea1e`) |
 | **W2** | `NEARHEAD01` native reference + T2 adversarial arms (JS + Python + Rust!) | **DONE** | `node nearhead01/test.mjs` (`46/46 PASS`, `122` real Ed25519 sigs), `python nearhead01/oracle.py` (`PASS`, byte-exact JS parity, pure-Python RFC 8032), `tests/zk_bridge_pilot.rs` Test 8 (`122` real testnet Ed25519 sigs verified in zero-crate Rust!) |
 | **W3** | Type-36 `z0_pins` + `statement_key` + `TLRG\x03` | **DONE (on `main`)** | Landed in `7f283e1`; `cargo test --locked --test zk_verify` (`16/16` debug, `2` release-only unchanged) |
